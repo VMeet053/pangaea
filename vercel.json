@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "framework": null,
+  "installCommand": "npm --prefix client ci",
+  "buildCommand": "npm --prefix client run build",
+  "outputDirectory": "client/dist",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 30,
+      "memory": 1024,
+      "includeFiles": "server/**",
+      "excludeFiles": "{mongodb_data/**,node_modules/**,client/node_modules/**,server/.venv/**,server/.env,server/**/__pycache__/**,server/*.log,api/__pycache__/**,__pycache__/**,.uv-python/**,.npm-cache/**,.tmp/**,scratch/**,.git/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!assets|api).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
