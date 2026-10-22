@@ -118,7 +118,7 @@ export default function LeadDetail() {
 
   // Calculator Modals State
   const [activeCalculator, setActiveCalculator] = useState(null); // 'points' | 'funds' | 'visa' | null
-  const [calculatorCountry, setCalculatorCountry] = useState('CANADA');
+  const [calculatorCountry, setCalculatorCountry] = useState('AUSTRALIA');
 
   // Interactive points calculator inputs
   const [crsAge, setCrsAge] = useState('21-29');
@@ -1728,8 +1728,8 @@ export default function LeadDetail() {
                   onChange={(event) => { setCalculatorCountry(event.target.value); setActiveCalculator(null); }}
                   className="shrink-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
                 >
-                  <option value="CANADA">Canada</option>
                   <option value="AUSTRALIA">Australia</option>
+                  <option value="CANADA">Canada</option>
                 </select>
                 <button
                   onClick={() => setShowAddNoteModal(true)}
