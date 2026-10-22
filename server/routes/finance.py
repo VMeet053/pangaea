@@ -44,6 +44,10 @@ def _issuer_country_for_lead(lead):
             pass
     return (lead or {}).get("country") or "India"
 
+def _country_key(country):
+    value = str(country or "").strip().casefold()
+    return {"au": "australia", "aus": "australia", "in": "india"}.get(value, value)
+
 @router.post("/invoices")
 def create_invoice(invoice: InvoiceCreate, current_user = Depends(get_current_user)):
     inv_number = generate_invoice_number()
@@ -152,9 +156,20 @@ def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
 def get_all_invoices(current_user = Depends(get_current_user)):
     if current_user["role"] not in ["CEO", "DIRECTOR", "ADMIN", "FINANCE"]:
         raise HTTPException(status_code=403, detail="Not authorized")
+    user_country = _country_key(current_user.get("country"))
+    is_global = current_user["role"] == "CEO" or user_country in ("global", "all")
+    if not is_global and not user_country:
+        return []
     cursor = db.invoices.find().sort("createdAt", -1)
     invs = []
     for inv in cursor:
+        if not is_global:
+            issuer_country = inv.get("issuerCountry")
+            if not issuer_country:
+                lead = db.leads.find_one({"_id": inv.get("leadId")})
+                issuer_country = _issuer_country_for_lead(lead)
+            if _country_key(issuer_country) != user_country:
+                continue
         invs.append(_serialise_invoice(inv))
     return invs
 
