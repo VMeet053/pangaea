@@ -158,6 +158,7 @@ def get_all_invoices(current_user = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Not authorized")
     user_country = _country_key(current_user.get("country"))
     is_global = current_user["role"] == "CEO" or user_country in ("global", "all")
+    expected_currency = {"australia": "AUD", "india": "INR"}.get(user_country)
     if not is_global and not user_country:
         return []
     cursor = db.invoices.find().sort("createdAt", -1)
@@ -169,6 +170,8 @@ def get_all_invoices(current_user = Depends(get_current_user)):
                 lead = db.leads.find_one({"_id": inv.get("leadId")})
                 issuer_country = _issuer_country_for_lead(lead)
             if _country_key(issuer_country) != user_country:
+                continue
+            if expected_currency and str(inv.get("currency", "")).strip().upper() != expected_currency:
                 continue
         invs.append(_serialise_invoice(inv))
     return invs
