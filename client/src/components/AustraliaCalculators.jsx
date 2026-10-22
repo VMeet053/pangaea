@@ -74,15 +74,29 @@ function PointsCalculator() {
 }
 
 function FundsCalculator() {
-  const [tuition, setTuition] = useState('0');
-  const [living, setLiving] = useState('0');
-  const [travel, setTravel] = useState('0');
-  const [insurance, setInsurance] = useState('0');
+  const [tuition, setTuition] = useState('30000');
+  const [spouseCount, setSpouseCount] = useState('0');
+  const [childCount, setChildCount] = useState('0');
   const [visa, setVisa] = useState('0');
   const [available, setAvailable] = useState('0');
+  const spouses = Math.floor(number(spouseCount));
+  const children = Math.floor(number(childCount));
+  const living = 29710 + spouses * 10394 + children * 4449;
+  const travel = 2000 + spouses * 2000 + children * 1000;
+  const insurance = 3000 + spouses * 3000 + children * 1500;
   const budget = [tuition, living, travel, insurance, visa].reduce((sum, value) => sum + number(value), 0);
   return <div className="space-y-4"><div className="border-b pb-2"><h3 className="font-extrabold text-slate-800 uppercase">Australia Fund Summary</h3><p className="text-xs text-slate-500">Budget worksheet in AUD</p></div>
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><Field label="Tuition / study costs" value={tuition} onChange={setTuition} /><Field label="Living costs" value={living} onChange={setLiving} /><Field label="Travel / relocation" value={travel} onChange={setTravel} /><Field label="Insurance / health" value={insurance} onChange={setInsurance} /><Field label="Visa and other costs" value={visa} onChange={setVisa} /><Field label="Available funds" value={available} onChange={setAvailable} /></div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <Field label="Additional spouse applicants" value={spouseCount} onChange={value => setSpouseCount(String(Math.floor(number(value))))} />
+      <Field label="Additional child applicants" value={childCount} onChange={value => setChildCount(String(Math.floor(number(value))))} />
+      <Field label="Tuition / study costs (AUD)" value={tuition} onChange={setTuition} />
+      <Field label="Living costs (AUD)" value={String(living)} disabled />
+      <Field label="Travel / relocation (AUD)" value={String(travel)} disabled />
+      <Field label="Insurance / health (AUD)" value={String(insurance)} disabled />
+      <Field label="Visa and other costs (AUD)" value={visa} onChange={setVisa} />
+      <Field label="Available funds (AUD)" value={available} onChange={setAvailable} />
+    </div>
+    <p className="text-xs text-slate-500">Includes one primary applicant. Dependent costs update automatically: spouse living A$10,394, travel A$2,000 and insurance A$3,000; each child living A$4,449, travel A$1,000 and insurance A$1,500.</p>
     <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 text-center"><span className="block text-xs font-bold uppercase text-slate-600">Planned costs</span><strong className="text-3xl font-black text-emerald-700">{money(budget)}</strong><span className="block text-xs text-slate-600">{number(available) >= budget ? `Remaining ${money(number(available) - budget)}` : `Shortfall ${money(budget - number(available))}`}</span></div>
     <p className="text-xs text-slate-500">Planning totals only. Check the <Link href={VISA_LIST_URL}>requirements for the chosen visa</Link>.</p>
   </div>;
