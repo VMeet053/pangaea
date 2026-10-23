@@ -9,6 +9,12 @@ export const AuthProvider = ({ children }) => {
   const resourceCache = useRef(new Map()).current;
 
   useEffect(() => {
+    // The public login/reset-password page has no session yet; avoid a
+    // predictable 401 request there. Successful login still calls checkAuth().
+    if (window.location.pathname.replace(/\/$/, '') === '/login') {
+      setLoading(false);
+      return;
+    }
     checkAuth();
   }, []);
 
