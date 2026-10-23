@@ -386,6 +386,8 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
     # Send email in background — does NOT block the response (fixes 504 timeout)
     def send_email_task(email: str, otp_code: str):
         sent = send_otp_email(email, otp_code)
+        if not sent:
+            print("[OTP EMAIL] Password-reset email was not accepted by the configured provider.")
         if not sent and not _IS_PRODUCTION:
             print(f"\n========================================================")
             print(f"[DEV FALLBACK] PASSWORD RESET OTP FOR {email} IS: {otp_code}")
