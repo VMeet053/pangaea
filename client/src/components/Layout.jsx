@@ -4,7 +4,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock
+  ClipboardList, HeartHandshake, CalendarClock, BadgeCheck
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -173,6 +173,7 @@ export default function Layout() {
                     className={`layout-nav-sublink ${location.search.includes('serviceType=TRA') ? 'active' : ''}`}
                     onClick={() => setSidebarOpen(false)}
                   >
+                    <BadgeCheck size={15} className="layout-tra-icon" aria-hidden="true" />
                     TRA
                   </Link>
                 )}

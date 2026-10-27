@@ -102,6 +102,11 @@
   border-left-color: #0ea5e9;
 }
 
+.layout-tra-icon {
+  flex-shrink: 0;
+  color: #4ade80;
+}
+
 .layout-user-section {
   padding: 1rem;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
