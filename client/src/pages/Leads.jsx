@@ -19,6 +19,32 @@ const getServiceDisplayName = (prod) => {
   return mapping[prod] || prod || 'N/A';
 };
 
+const getLeadServiceNames = (lead) => {
+  const selectedServices = Array.isArray(lead.services) && lead.services.length
+    ? lead.services
+    : [{ productLine: lead.productLine, customServiceName: lead.customServiceName }];
+  const visaType = String(lead.preferredVisa || lead.visaType || lead.serviceType || '').trim();
+  const visaTypeLabel = ({
+    Student: 'Student Visa',
+    Visitor: 'Visitor Visa',
+    PR: 'PR Visa',
+  })[visaType] || visaType;
+  const countries = {
+    CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia',
+  };
+
+  return [...new Set(selectedServices.map(service => {
+    if (service.productLine === 'OTHER') {
+      return service.customServiceName?.trim() || getServiceDisplayName('OTHER');
+    }
+    if (visaTypeLabel) {
+      const country = countries[service.productLine || lead.productLine];
+      return country ? `${visaTypeLabel} - (${country})` : visaTypeLabel;
+    }
+    return getServiceDisplayName(service.productLine || lead.productLine);
+  }).filter(Boolean))];
+};
+
 const formatSource = (src) => {
   if (!src) return 'N/A';
   return src.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
@@ -378,8 +404,10 @@ export default function Leads() {
                 {/* SERVICES */}
                 <div className="xl:col-span-1 space-y-1 min-w-0">
                   <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Service</div>
-                  <div className="text-sm text-slate-700 font-bold">
-                    {lead.productLine === 'OTHER' ? (lead.services?.[0]?.customServiceName || getServiceDisplayName(lead.productLine)) : getServiceDisplayName(lead.productLine)}
+                  <div className="space-y-1 text-sm text-slate-700 font-bold">
+                    {getLeadServiceNames(lead).map((serviceName, serviceIndex) => (
+                      <div key={`${serviceName}-${serviceIndex}`}>{serviceName}</div>
+                    ))}
                   </div>
                 </div>
 
