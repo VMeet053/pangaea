@@ -62,6 +62,13 @@ const getRelatedLeadServiceLabel = (relatedLead) => {
   return serviceLabels[productLine] || productLine || 'Unknown Service';
 };
 
+const TRA_PROGRESS_STEPS = [
+  { code: 'PSA', title: 'Provisional Skills Assessment' },
+  { code: 'JRE', title: 'Job Ready Employment' },
+  { code: 'JRWA', title: 'Workplace Assessment' },
+  { code: 'JRFA', title: 'Final Assessment' },
+];
+
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -83,6 +90,7 @@ export default function LeadDetail() {
   const [usersList, setUsersList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [savingTraStep, setSavingTraStep] = useState(false);
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
@@ -646,6 +654,32 @@ export default function LeadDetail() {
     }
   };
 
+  const completeTraStep = async (stepIndex, currentProgress) => {
+    if (!canEditLeads || savingTraStep || stepIndex < 0) return;
+    setSavingTraStep(true);
+    const today = new Date().toISOString().slice(0, 10);
+    const updatedProgress = TRA_PROGRESS_STEPS.map((step, index) => {
+      const current = currentProgress[index];
+      if (index < stepIndex) return current;
+      if (index === stepIndex) {
+        return { ...current, code: step.code, status: 'COMPLETED', startDate: current.startDate || today, endDate: today };
+      }
+      if (index === stepIndex + 1) {
+        return { ...current, code: step.code, status: 'IN_PROGRESS', startDate: today, endDate: '' };
+      }
+      return { ...current, code: step.code, status: 'LOCKED', startDate: '', endDate: '' };
+    });
+
+    try {
+      await axios.patch(`/api/leads/${id}`, { traProgress: updatedProgress });
+      setLead(previous => ({ ...previous, traProgress: updatedProgress }));
+    } catch (error) {
+      alert(error.response?.data?.detail || 'Could not update TRA progress.');
+    } finally {
+      setSavingTraStep(false);
+    }
+  };
+
   const handleStartEditSecondary = () => {
     setEditingSecondaryApplicants(
       secondaryApplicants.map(sa => ({ ...sa }))
@@ -921,6 +955,21 @@ export default function LeadDetail() {
 
   const isTraLead = [lead.serviceType, lead.preferredVisa, lead.visaType, ...(lead.services || []).map(service => service.serviceType)]
     .some(type => String(type || '').trim().toUpperCase() === 'TRA');
+  let previousTraStepComplete = true;
+  const traProgress = TRA_PROGRESS_STEPS.map((step, index) => {
+    const savedStep = Array.isArray(lead.traProgress)
+      ? lead.traProgress.find(item => item.code === step.code)
+      : null;
+    const savedStatus = String(savedStep?.status || '').toUpperCase();
+    const status = !previousTraStepComplete
+      ? 'LOCKED'
+      : savedStatus === 'COMPLETED'
+        ? 'COMPLETED'
+        : 'IN_PROGRESS';
+    if (status !== 'COMPLETED') previousTraStepComplete = false;
+    return { ...step, status, startDate: savedStep?.startDate || '', endDate: savedStep?.endDate || '' };
+  });
+  const activeTraStepIndex = traProgress.findIndex(step => step.status === 'IN_PROGRESS');
   const isTraView = isTraLead || new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
   const leadsReturnPath = isTraView ? '/leads?serviceType=TRA' : '/leads';
   const allRelatedLeads = lead.relatedLeads?.length ? lead.relatedLeads : [{
@@ -1111,7 +1160,7 @@ export default function LeadDetail() {
       </div>
 
       {/* ─── TAB CONTENT PANELS ────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
+      <div className={`bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm ${isTraLead ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-6 items-start' : ''}`}>
 
         {/* ================= TAB 1: CLIENT INFO ================= */}
         {activeTab === 'client-info' && (
@@ -1129,12 +1178,6 @@ export default function LeadDetail() {
                   { key: 'firstName', label: 'First Name', type: 'text', val: lead.firstName },
                   { key: 'lastName', label: 'Last Name', type: 'text', val: lead.lastName },
                   { key: 'dateOfBirth', label: 'Date of Birth', type: 'date', val: lead.dateOfBirth },
-                  ...(isTraLead ? [
-                    { key: 'traUsername', label: 'Username', type: 'text', val: lead.traUsername },
-                    { key: 'traPassword', label: 'Password', type: 'text', val: lead.traPassword },
-                    { key: 'traSecurityQuestion', label: 'Security Question', type: 'text', val: lead.traSecurityQuestion ?? lead.traSecurityQA },
-                    { key: 'traSecurityAnswer', label: 'Security Answer', type: 'text', val: lead.traSecurityAnswer },
-                  ] : []),
                   {
                     key: 'gender',
                     label: 'Gender',
@@ -2597,6 +2640,64 @@ export default function LeadDetail() {
           </div>
         )} */}
 
+        {isTraLead && (
+          <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:sticky xl:top-4">
+            <h3 className="text-base font-extrabold text-slate-800">TRA Progress</h3>
+            <p className="mt-1 mb-4 text-xs text-slate-500">Finish each step before the next unlocks.</p>
+            <div className="space-y-2">
+              {traProgress.map((step, index) => {
+                const completed = step.status === 'COMPLETED';
+                const inProgress = step.status === 'IN_PROGRESS';
+                const locked = step.status === 'LOCKED';
+                const dateRange = [step.startDate, step.endDate]
+                  .filter(Boolean)
+                  .map(value => new Date(`${value}T00:00:00`).toLocaleDateString())
+                  .join(' – ');
+
+                return (
+                  <div key={step.code} className="relative">
+                    {index < traProgress.length - 1 && (
+                      <span className={`absolute left-[13px] top-8 bottom-[-10px] z-0 w-0.5 ${completed ? 'bg-emerald-500' : 'bg-slate-200'}`} />
+                    )}
+                    <div className={`relative z-10 rounded-xl border p-3 pl-10 ${
+                      completed ? 'border-emerald-200 bg-emerald-50/70' :
+                      inProgress ? 'border-amber-300 bg-amber-50/70' :
+                      'border-slate-200 bg-slate-50 opacity-60'
+                    }`}>
+                      <div className={`absolute left-1.5 top-3 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white ${
+                        completed ? 'bg-emerald-600' : inProgress ? 'bg-amber-500' : 'bg-slate-400'
+                      }`}>
+                        {completed ? <Check className="h-3.5 w-3.5" /> : locked ? <Lock className="h-3 w-3" /> : index + 1}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-slate-800">{step.code}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                          completed ? 'bg-emerald-100 text-emerald-800' :
+                          inProgress ? 'bg-amber-100 text-amber-800' :
+                          'bg-slate-200 text-slate-500'
+                        }`}>
+                          {completed ? 'Completed' : inProgress ? 'In progress' : 'Not started'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug text-slate-600">{step.title}</p>
+                      <p className="mt-1 text-[10px] text-slate-500">{dateRange || (locked ? 'Locked' : completed ? 'Completed' : 'In progress')}</p>
+                      {inProgress && index === activeTraStepIndex && canEditLeads && (
+                        <button
+                          type="button"
+                          disabled={savingTraStep}
+                          onClick={() => completeTraStep(index, traProgress)}
+                          className="mt-2 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60"
+                        >
+                          {savingTraStep ? 'Saving…' : 'Mark complete'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* ─── ADD FILE NOTE SLIDING DRAWER / MODAL (Pic 4 style) ─────────────────────── */}

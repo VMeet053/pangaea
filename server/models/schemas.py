@@ -171,6 +171,13 @@ class LeadService(BaseModel):
     comments: Optional[str] = None
     model_config = {"extra": "ignore"}
 
+class TraProgressStep(BaseModel):
+    code: str
+    status: Literal["IN_PROGRESS", "COMPLETED", "LOCKED"]
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
+    model_config = {"extra": "ignore"}
+
 class LeadContactNumber(BaseModel):
     contactType: Optional[str] = "Personal"
     contactCode: Optional[str] = "+91"
@@ -225,6 +232,7 @@ class LeadCreate(BaseModel):
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
     traSecurityQA: Optional[str] = None
+    traProgress: Optional[List[TraProgressStep]] = None
     visaExpiryDate: Optional[str] = None
     maritalStatus: Optional[str] = None
     passportNumber: Optional[str] = None
@@ -323,6 +331,7 @@ class LeadUpdate(BaseModel):
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
     traSecurityQA: Optional[str] = None
+    traProgress: Optional[List[TraProgressStep]] = None
     visaExpiryDate: Optional[str] = None
     maritalStatus: Optional[str] = None
     passportNumber: Optional[str] = None
