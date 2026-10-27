@@ -69,6 +69,13 @@ const TRA_PROGRESS_STEPS = [
   { code: 'JRFA', title: 'Final Assessment' },
 ];
 
+const TRA_STAGE_FACTORS = {
+  PSA: [
+    { code: 'APPLICATION_SUBMITTED', name: 'Application Submitted', statuses: ['Pending', 'Applied'], completedStatus: 'Applied' },
+    { code: 'OUTCOME_RECEIVED', name: 'Outcome Received', statuses: ['Pending', 'Received'], completedStatus: 'Received' },
+  ],
+};
+
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -91,6 +98,8 @@ export default function LeadDetail() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [savingTraStep, setSavingTraStep] = useState(false);
+  const [traFactorDrafts, setTraFactorDrafts] = useState({});
+  const [quickTraUpdate, setQuickTraUpdate] = useState({ stage: 'PSA', factorCode: 'APPLICATION_SUBMITTED', status: '', date: '' });
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
@@ -131,6 +140,13 @@ export default function LeadDetail() {
     setFeeReminderDetails({});
     setReminderRecipient('');
   }, [id]);
+  useEffect(() => {
+    if (!lead) return;
+    setQuickTraUpdate(previous => {
+      const savedFactor = lead.traProgress?.find(step => step.code === previous.stage)?.factors?.find(factor => factor.code === previous.factorCode);
+      return { ...previous, status: savedFactor?.status || '', date: savedFactor?.date || '' };
+    });
+  }, [lead]);
   const addReminderItem = (value) => {
     const item = value.trim();
     if (!item) return;
@@ -680,6 +696,59 @@ export default function LeadDetail() {
     }
   };
 
+  const updateTraFactor = async (stepCode, factorCode, updates, currentProgress) => {
+    if (!canEditLeads || savingTraStep) return;
+    setSavingTraStep(true);
+    const updatedProgress = currentProgress.map(step => step.code !== stepCode ? step : ({
+      ...step,
+      factors: (step.factors || []).map(factor => factor.code === factorCode ? { ...factor, ...updates } : factor),
+    }));
+    if (stepCode === 'PSA') {
+      const psa = updatedProgress.find(step => step.code === 'PSA');
+      const factorsComplete = (psa?.factors || []).length > 0 && psa.factors.every(factor => factor.status === factor.completedStatus);
+      if (factorsComplete) {
+        const today = new Date().toISOString().slice(0, 10);
+        updatedProgress.forEach((step, index) => {
+          if (step.code === 'PSA') {
+            step.status = 'COMPLETED';
+            step.endDate = step.endDate || today;
+            step.startDate = step.startDate || today;
+          } else if (index === 1 && step.status === 'LOCKED') {
+            step.status = 'IN_PROGRESS';
+            step.startDate = today;
+            step.endDate = '';
+          }
+        });
+      } else if (psa?.status === 'COMPLETED') {
+        psa.status = 'IN_PROGRESS';
+        psa.endDate = '';
+        updatedProgress.forEach((step, index) => {
+          if (index > 0) {
+            step.status = 'LOCKED';
+            step.startDate = '';
+            step.endDate = '';
+          }
+        });
+      }
+    }
+    try {
+      await axios.patch(`/api/leads/${id}`, { traProgress: updatedProgress });
+      setLead(previous => ({ ...previous, traProgress: updatedProgress }));
+      setTraFactorDrafts(previous => {
+        const next = { ...previous };
+        if (next[stepCode]) {
+          next[stepCode] = { ...next[stepCode] };
+          delete next[stepCode][factorCode];
+        }
+        return next;
+      });
+    } catch (error) {
+      alert(error.response?.data?.detail || 'Could not update the TRA factor.');
+    } finally {
+      setSavingTraStep(false);
+    }
+  };
+
   const handleStartEditSecondary = () => {
     setEditingSecondaryApplicants(
       secondaryApplicants.map(sa => ({ ...sa }))
@@ -968,7 +1037,11 @@ export default function LeadDetail() {
         ? 'COMPLETED'
         : 'IN_PROGRESS';
     if (status !== 'COMPLETED') previousTraStepComplete = false;
-    return { ...step, status, startDate: savedStep?.startDate || '', endDate: savedStep?.endDate || '' };
+    const factors = (TRA_STAGE_FACTORS[step.code] || []).map(factor => {
+      const savedFactor = savedStep?.factors?.find(item => item.code === factor.code);
+      return { ...factor, status: savedFactor?.status || '', date: savedFactor?.date || '', notes: savedFactor?.notes || '' };
+    });
+    return { ...step, status, startDate: savedStep?.startDate || '', endDate: savedStep?.endDate || '', factors, savedFactors: savedStep?.factors || [] };
   });
   const activeTraStepIndex = traProgress.findIndex(step => step.status === 'IN_PROGRESS');
   const isTraView = isTraLead || new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
@@ -1806,7 +1879,43 @@ export default function LeadDetail() {
                       </div>
                       <p className="mt-1 text-xs text-slate-600">{step.title}</p>
                       <p className="mt-1 text-[11px] text-slate-500">{dateRange || (locked ? 'Locked' : completed ? 'Completed' : 'In progress')}</p>
-                      {inProgress && index === activeTraStepIndex && canEditLeads && (
+                      {step.factors?.length > 0 && (
+                        <div className="mt-5 space-y-3">
+                          <p className="text-sm text-slate-600">{step.factors.length} factors in this step — update each one below or use Quick Update.</p>
+                          {step.factors.map((factor, factorIndex) => {
+                            const draft = traFactorDrafts[step.code]?.[factor.code] || factor;
+                            const selectedInQuickUpdate = quickTraUpdate.stage === step.code && quickTraUpdate.factorCode === factor.code;
+                            return (
+                              <div key={factor.code} className={`rounded-lg border p-4 ${selectedInQuickUpdate ? 'border-amber-300 bg-amber-50/50' : 'border-slate-200 bg-white'}`}>
+                                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <h4 className="font-semibold text-slate-800">{factorIndex + 1}. {factor.name}</h4>
+                                    <p className="text-xs text-slate-500">{selectedInQuickUpdate ? 'Selected in Quick update' : factor.status ? `Status: ${factor.status}` : 'Click to select'}</p>
+                                  </div>
+                                  <span className="rounded-md border border-slate-200 bg-white px-3 py-1 text-sm font-medium text-slate-700">{factor.status ? `✓ ${factor.status}` : 'Not started'}</span>
+                                </div>
+                                <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
+                                  <label className="block text-sm font-medium text-slate-700">Date
+                                    <input type="date" value={draft.date || ''} disabled={!canEditLeads} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], date: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+                                  </label>
+                                  <label className="block text-sm font-medium text-slate-700">Status
+                                    <select value={draft.status || ''} disabled={!canEditLeads} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], status: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+                                      <option value="">Select status</option>
+                                      {factor.statuses.map(status => <option key={status} value={status}>{status}</option>)}
+                                    </select>
+                                  </label>
+                                  {canEditLeads && <button type="button" disabled={savingTraStep || !draft.date || !draft.status} onClick={() => updateTraFactor(step.code, factor.code, { status: draft.status, date: draft.date, notes: draft.notes || '' }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>}
+                                </div>
+                                <label className="mt-3 block text-sm font-medium text-slate-700">Notes
+                                  <textarea maxLength={500} value={draft.notes || ''} disabled={!canEditLeads} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], notes: event.target.value } } }))} placeholder={`Add any notes related to ${factor.name}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+                                </label>
+                                <div className="mt-1 text-right text-xs text-slate-500">{(draft.notes || '').length}/500</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {inProgress && index === activeTraStepIndex && canEditLeads && !step.factors?.length && (
                         <button type="button" disabled={savingTraStep} onClick={() => completeTraStep(index, traProgress)} className="mt-3 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60">
                           {savingTraStep ? 'Saving…' : 'Mark complete'}
                         </button>
@@ -1815,6 +1924,38 @@ export default function LeadDetail() {
                   );
                 })}
               </div>
+              {TRA_STAGE_FACTORS.PSA && (
+                <div className="mt-5 border-t border-slate-200 bg-[#f5f7f4] p-4">
+                  <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600">Quick Update — One Factor at a Time</h4>
+                  <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1.4fr_1fr_1fr_auto]">
+                    <label className="block text-sm font-medium text-slate-700">Stage
+                      <select value={quickTraUpdate.stage} onChange={event => setQuickTraUpdate(previous => ({ ...previous, stage: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+                        <option value="PSA">PSA</option>
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">Factor
+                      <select value={quickTraUpdate.factorCode} onChange={event => {
+                        const saved = traProgress.find(item => item.code === quickTraUpdate.stage)?.factors?.find(item => item.code === event.target.value);
+                        const draft = traFactorDrafts[quickTraUpdate.stage]?.[event.target.value];
+                        setQuickTraUpdate(previous => ({ ...previous, factorCode: event.target.value, status: draft?.status ?? saved?.status ?? '', date: draft?.date ?? saved?.date ?? '' }));
+                      }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+                        {(TRA_STAGE_FACTORS[quickTraUpdate.stage] || []).map(factor => <option key={factor.code} value={factor.code}>{factor.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">Status
+                      <select value={quickTraUpdate.status} onChange={event => setQuickTraUpdate(previous => ({ ...previous, status: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+                        <option value="">Select status</option>
+                        {(TRA_STAGE_FACTORS[quickTraUpdate.stage] || []).find(factor => factor.code === quickTraUpdate.factorCode)?.statuses.map(status => <option key={status} value={status}>{status}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">Date
+                      <input type="date" value={quickTraUpdate.date} onChange={event => setQuickTraUpdate(previous => ({ ...previous, date: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+                    </label>
+                    <button type="button" disabled={!canEditLeads || savingTraStep || !quickTraUpdate.factorCode || !quickTraUpdate.status || !quickTraUpdate.date} onClick={() => updateTraFactor(quickTraUpdate.stage, quickTraUpdate.factorCode, { status: quickTraUpdate.status, date: quickTraUpdate.date }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>
+                  </div>
+                </div>
+              )}
+              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ Next step: Lodge PSA application and record the outcome when received.</div>
             </div>
           </div>
         ) : (

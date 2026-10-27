@@ -171,11 +171,20 @@ class LeadService(BaseModel):
     comments: Optional[str] = None
     model_config = {"extra": "ignore"}
 
+class TraProgressFactor(BaseModel):
+    code: str
+    name: Optional[str] = None
+    status: Optional[str] = None
+    date: Optional[str] = None
+    notes: Optional[str] = None
+    model_config = {"extra": "ignore"}
+
 class TraProgressStep(BaseModel):
     code: str
     status: Literal["IN_PROGRESS", "COMPLETED", "LOCKED"]
     startDate: Optional[str] = None
     endDate: Optional[str] = None
+    factors: Optional[List[TraProgressFactor]] = None
     model_config = {"extra": "ignore"}
 
 class LeadContactNumber(BaseModel):
