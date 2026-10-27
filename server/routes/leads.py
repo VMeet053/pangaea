@@ -1701,6 +1701,17 @@ def update_lead(
             raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
 
     update_dict = updates.model_dump(exclude_unset=True)
+    if updates.serviceType == "Other" and not (updates.customServiceName or "").strip():
+        raise HTTPException(status_code=400, detail="Other Service Name is required")
+    if updates.serviceType == "TRA" and (
+        not (updates.assessmentBody or "").strip() or not (updates.mainAssessment or "").strip()
+    ):
+        raise HTTPException(status_code=400, detail="Assessment Body and Main Assessment are required for TRA services")
+
+    followup_type = update_dict.pop("followupType", None)
+    send_email = update_dict.pop("sendEmail", False)
+    send_sms = update_dict.pop("sendSms", False)
+    service_comments = (update_dict.get("services") or [{}])[0].get("comments")
     _sync_flat_properties(update_dict)
     if not update_dict:
         return {"message": "No updates provided"}
@@ -1718,6 +1729,30 @@ def update_lead(
 
     from utils.student_pipeline import ensure_student_case
     ensure_student_case(db, {**lead, **update_dict}, current_user["_id"])
+
+    if service_comments:
+        db.notes.insert_one({
+            "leadId": ObjectId(lead_id),
+            "body": service_comments,
+            "sendToClient": bool(send_email),
+            "sendToAssigned": True,
+            "sendToStaff": False,
+            "sendToOthers": False,
+            "createdAt": datetime.now(timezone.utc),
+            "createdBy": ObjectId(current_user["_id"]),
+            "creatorName": current_user.get("name", "Unknown User"),
+        })
+
+    if followup_type:
+        db.activities.insert_one({
+            "leadId": ObjectId(lead_id),
+            "userId": ObjectId(current_user["_id"]),
+            "type": followup_type,
+            "subject": f"Scheduled {followup_type}",
+            "outcome": "Follow Up Later",
+            "body": service_comments or f"Scheduled followup for service {update_dict.get('productLine', lead.get('productLine', ''))}",
+            "createdAt": datetime.now(timezone.utc),
+        })
     return {"message": "Lead updated successfully"}
 
 

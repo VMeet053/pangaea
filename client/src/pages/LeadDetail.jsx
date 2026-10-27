@@ -186,10 +186,6 @@ export default function LeadDetail() {
   const [sendSms, setSendSms] = useState(false);
   const [drawerComments, setDrawerComments] = useState('');
 
-  // Duplicate Service warning modal states
-  const [showDuplicateModal, setShowDuplicateModal] = useState(false);
-  const [duplicateLeads, setDuplicateLeads] = useState([]);
-
   // New Invoice Form State
   const [invoiceDueDate, setInvoiceDueDate] = useState('');
   const [invoiceCurrency, setInvoiceCurrency] = useState('INR');
@@ -433,6 +429,31 @@ export default function LeadDetail() {
     });
   };
 
+  const openServiceDrawer = () => {
+    const currentService = lead?.services?.[0] || {};
+    const currentVisaType = lead?.preferredVisa || lead?.serviceType || currentService.serviceType || '';
+    const serviceTypeValues = {
+      Student: 'Student Visa',
+      Visitor: 'Visitor Visa',
+      PR: 'PR Visa',
+      'Work Permit': 'Work Permit',
+      TRA: 'TRA',
+      Other: 'Other',
+    };
+    setServiceType(serviceTypeValues[currentVisaType] || currentVisaType);
+    setSelectedService(lead?.productLine || currentService.productLine || '');
+    setServiceSearch('');
+    setAssigneeUser(lead?.ownerId || currentService.assignTo || user?._id || '');
+    setCustomServiceName(lead?.customServiceName || currentService.customServiceName || '');
+    setAssessmentBody(lead?.assessmentBody || currentService.assessmentBody || '');
+    setMainAssessment(lead?.mainAssessment || currentService.mainAssessment || '');
+    setDrawerComments(currentService.comments || '');
+    setFollowupType('');
+    setSendEmail(false);
+    setSendSms(false);
+    setShowAddServiceDrawer(true);
+  };
+
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
     if (!serviceType || !selectedService || !assigneeUser ||
@@ -442,41 +463,54 @@ export default function LeadDetail() {
       return;
     }
 
-    try {
-      const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`);
-
-      if (checkRes.data && checkRes.data.length > 0) {
-        setDuplicateLeads(checkRes.data);
-        setShowDuplicateModal(true);
-      } else {
-        await executeDuplication();
-      }
-    } catch (err) {
-      console.error(err);
-      alert(err.response?.data?.detail || 'Failed to check duplicate services');
-    }
+    await executeServiceUpdate();
   };
 
-  const executeDuplication = async () => {
+  const executeServiceUpdate = async () => {
     try {
+      const service = {
+        ...(lead.services?.[0] || {}),
+        productLine: selectedService,
+        serviceType,
+        customServiceName: serviceType === 'Other' ? customServiceName.trim() : '',
+        assignTo: assigneeUser,
+      };
+      if (serviceType === 'TRA') {
+        service.assessmentBody = assessmentBody;
+        service.mainAssessment = mainAssessment;
+      } else {
+        delete service.assessmentBody;
+        delete service.mainAssessment;
+      }
+      if (drawerComments.trim()) service.comments = drawerComments.trim();
+
+      const serviceTypes = {
+        'Student Visa': 'Student',
+        'Visitor Visa': 'Visitor',
+        'PR Visa': 'PR',
+        'Work Permit': 'Work Permit',
+        TRA: 'TRA',
+        Other: 'Other',
+      };
       const payload = {
         productLine: selectedService,
         serviceType,
+        preferredVisa: serviceTypes[serviceType],
         customServiceName: serviceType === 'Other' ? customServiceName.trim() : '',
         assessmentBody: serviceType === 'TRA' ? assessmentBody : '',
         mainAssessment: serviceType === 'TRA' ? mainAssessment : '',
         ownerId: assigneeUser,
+        services: [service, ...(lead.services?.slice(1) || [])],
         comments: drawerComments,
         followupType: followupType || null,
         sendEmail,
         sendSms
       };
 
-      const res = await axios.post(`/api/leads/${id}/duplicate`, payload);
-      alert('Service added and lead duplicated successfully!');
+      await axios.patch(`/api/leads/${id}`, payload);
+      alert('Service updated. The existing lead details have been kept.');
 
       setShowAddServiceDrawer(false);
-      setShowDuplicateModal(false);
       setServiceType('');
       setSelectedService('');
       setCustomServiceName('');
@@ -488,11 +522,10 @@ export default function LeadDetail() {
       setSendEmail(false);
       setSendSms(false);
       setDrawerComments('');
-
-      navigate(`/leads/${res.data.id}`);
+      await fetchData();
     } catch (err) {
       console.error(err);
-      alert(err.response?.data?.detail || 'Failed to duplicate lead for new service');
+      alert(err.response?.data?.detail || 'Failed to update service');
     }
   };
 
@@ -1066,9 +1099,9 @@ export default function LeadDetail() {
 
 
           <button
-            onClick={() => setShowAddServiceDrawer(true)}
+            onClick={openServiceDrawer}
             className="w-8 h-8 shrink-0 rounded-lg bg-[#EEEBFF] text-[#6366F1] flex items-center justify-center hover:bg-indigo-100 shadow-sm transition-all"
-            title="Add Services"
+            title="Change Service"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -3084,7 +3117,7 @@ export default function LeadDetail() {
           <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col transform transition-transform animate-slide-in-right animate-duration-300">
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-slate-200">
-              <h2 className="text-lg font-bold text-[#6366F1]">Add Services</h2>
+              <h2 className="text-lg font-bold text-[#6366F1]">Change Service</h2>
               <button
                 onClick={() => setShowAddServiceDrawer(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full"
@@ -3106,8 +3139,6 @@ export default function LeadDetail() {
                     onChange={(e) => {
                       const nextServiceType = e.target.value;
                       setServiceType(nextServiceType);
-                      setSelectedService('');
-                      setServiceSearch('');
                       setCustomServiceName('');
                       setAssessmentBody('');
                       setMainAssessment('');
@@ -3294,7 +3325,7 @@ export default function LeadDetail() {
                 form="add-service-form"
                 className="px-6 py-2.5 bg-[#6366F1] text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 transition-colors shadow-sm cursor-pointer"
               >
-                Save
+                Update Service
               </button>
               <button
                 type="button"
@@ -3302,85 +3333,6 @@ export default function LeadDetail() {
                 className="px-6 py-2.5 border border-red-200 text-red-500 rounded-lg text-sm font-semibold hover:bg-red-50 transition-colors bg-white cursor-pointer"
               >
                 Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── CONFIRMATION OF DUPLICATE SERVICE MODAL (Centered) ────────────────────────── */}
-      {showDuplicateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-100 flex flex-col animate-scale-up">
-            {/* Header */}
-            <div className="px-6 py-4 bg-[#F3EEFD] border-b border-[#E9E1F9] flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-800 tracking-tight">Confirmation of Duplicate Service</h3>
-              <button
-                onClick={() => setShowDuplicateModal(false)}
-                className="p-1 rounded-full text-slate-450 hover:text-slate-600 hover:bg-slate-200 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Content */}
-            <div className="p-6 space-y-4">
-              <p className="text-sm font-semibold text-slate-600">
-                Lead is already Exist in the following Branches.
-              </p>
-
-              {/* Table */}
-              <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-sm">
-                <table className="min-w-full divide-y divide-slate-200 text-xs">
-                  <thead className="bg-[#FAF9FC]">
-                    <tr>
-                      <th className="px-4 py-3 text-left font-bold text-slate-700 uppercase tracking-wider">No.</th>
-                      <th className="px-4 py-3 text-left font-bold text-slate-700 uppercase tracking-wider">BranchName</th>
-                      <th className="px-4 py-3 text-left font-bold text-slate-700 uppercase tracking-wider">LeadCode</th>
-                      <th className="px-4 py-3 text-left font-bold text-slate-700 uppercase tracking-wider">Created Date</th>
-                      <th className="px-4 py-3 text-left font-bold text-slate-700 uppercase tracking-wider">Service</th>
-                      <th className="px-4 py-3 text-left font-bold text-slate-700 uppercase tracking-wider">Assignee</th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-slate-150 text-slate-600">
-                    {duplicateLeads.map((dup, index) => (
-                      <tr key={dup.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-4 py-2.5">{index + 1}</td>
-                        <td className="px-4 py-2.5">{dup.branchName}</td>
-                        <td className="px-4 py-2.5 font-semibold text-[#6366F1]">{dup.leadCode}</td>
-                        <td className="px-4 py-2.5">
-                          {dup.createdAt ? format(new Date(dup.createdAt), 'dd-MMM-yyyy HH:mm') : 'N/A'}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          {serviceLabels[dup.service] || dup.service}
-                        </td>
-                        <td className="px-4 py-2.5">{dup.assigneeName}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="pt-2 text-sm font-semibold text-slate-700">
-                Do you want to Continue ?
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="px-6 py-4 bg-[#FAF9FC] border-t border-slate-150 flex justify-start space-x-3">
-              <button
-                onClick={executeDuplication}
-                className="inline-flex items-center px-6 py-2 bg-[#6366F1] hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors cursor-pointer"
-              >
-                <Check className="w-4 h-4 mr-2" />
-                Yes
-              </button>
-              <button
-                onClick={() => setShowDuplicateModal(false)}
-                className="inline-flex items-center px-6 py-2 border border-red-200 bg-white hover:bg-red-50 text-red-500 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4 mr-2" />
-                No
               </button>
             </div>
           </div>
