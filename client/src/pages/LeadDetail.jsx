@@ -81,7 +81,7 @@ const TRA_STAGE_FACTORS = {
   ],
 };
 const TRA_STAGE_DOCUMENTS = {
-  PSA: ['PSA'],
+  PSA: ['PSA', 'EVR', 'SPR', 'ECF', 'JRWA'],
   JRE: ['EVR', 'SPR', 'ECF'],
   JRWA: ['JRWA'],
   JRFA: [],
@@ -953,6 +953,7 @@ export default function LeadDetail() {
     fd.append('file', file);
     fd.append('name', file.name);
     fd.append('category', category);
+    if (isTraLead) fd.append('traStage', selectedTraStage);
 
     try {
       await axios.post(`/api/documents/lead/${id}`, fd);
@@ -2343,7 +2344,10 @@ export default function LeadDetail() {
             <div className="space-y-3">
               {(TRA_STAGE_DOCUMENTS[selectedTraStage] || []).map(requiredName => {
                 const category = `TRA - ${requiredName}`;
-                const categoryDocs = documents.filter(document => document.category === category);
+                const categoryDocs = documents.filter(document =>
+                  document.category === category &&
+                  (document.traStage || 'PSA') === selectedTraStage
+                );
                 return (
                   <div key={requiredName} className="flex flex-col gap-3 rounded-lg border border-[#d6ded5] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
