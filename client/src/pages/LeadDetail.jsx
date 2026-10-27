@@ -75,6 +75,7 @@ const TRA_STAGE_FACTORS = {
     { code: 'OUTCOME_RECEIVED', name: 'Outcome Received', statuses: ['Pending', 'Received'], completedStatus: 'Received' },
   ],
 };
+const TRA_REQUIRED_DOCUMENTS = ['PSA', 'EVR', 'SPR', 'ECF', 'JRWA'];
 
 export default function LeadDetail() {
   const { id } = useParams();
@@ -100,6 +101,8 @@ export default function LeadDetail() {
   const [savingTraStep, setSavingTraStep] = useState(false);
   const [traFactorDrafts, setTraFactorDrafts] = useState({});
   const [quickTraUpdate, setQuickTraUpdate] = useState({ stage: 'PSA', factorCode: 'APPLICATION_SUBMITTED', status: '', date: '' });
+  const [traNoteDraft, setTraNoteDraft] = useState('');
+  const [savingTraNote, setSavingTraNote] = useState(false);
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
@@ -991,6 +994,24 @@ export default function LeadDetail() {
     }
   };
 
+  const handleAddTraNote = async (event) => {
+    event.preventDefault();
+    if (!traNoteDraft.trim() || savingTraNote) return;
+    setSavingTraNote(true);
+    try {
+      const formData = new FormData();
+      formData.append('body', traNoteDraft.trim());
+      await axios.post(`/api/leads/${id}/notes`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const response = await axios.get(`/api/leads/${id}/notes`);
+      setNotes(response.data);
+      setTraNoteDraft('');
+    } catch (error) {
+      alert(error.response?.data?.detail || 'Could not add the TRA note.');
+    } finally {
+      setSavingTraNote(false);
+    }
+  };
+
   // CRS point calculator algorithm
   const calculateCRSPoints = () => {
     let agePts = 110;
@@ -1086,6 +1107,37 @@ export default function LeadDetail() {
         ? `${lead.paymentCurrency ? `${lead.paymentCurrency} ` : ''}${agreedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Due`
         : 'Not provided';
     })();
+  const renderTraQuickUpdate = () => (
+    <div className="border-t border-[#d6ded5] bg-[#f5f7f4] p-4">
+      <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600">Quick Update — One Factor at a Time</h4>
+      <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1.4fr_1fr_1fr_auto]">
+        <label className="block text-sm font-medium text-slate-700">Stage
+          <select value={quickTraUpdate.stage} onChange={event => setQuickTraUpdate(previous => ({ ...previous, stage: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+            <option value="PSA">PSA</option>
+          </select>
+        </label>
+        <label className="block text-sm font-medium text-slate-700">Factor
+          <select value={quickTraUpdate.factorCode} onChange={event => {
+            const saved = traProgress.find(item => item.code === quickTraUpdate.stage)?.factors?.find(item => item.code === event.target.value);
+            const draft = traFactorDrafts[quickTraUpdate.stage]?.[event.target.value];
+            setQuickTraUpdate(previous => ({ ...previous, factorCode: event.target.value, status: draft?.status ?? saved?.status ?? '', date: draft?.date ?? saved?.date ?? '' }));
+          }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+            {(TRA_STAGE_FACTORS[quickTraUpdate.stage] || []).map((factor, index) => <option key={factor.code} value={factor.code}>{index + 1}. {factor.name}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm font-medium text-slate-700">Status
+          <select value={quickTraUpdate.status} onChange={event => setQuickTraUpdate(previous => ({ ...previous, status: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+            <option value="">Select status</option>
+            {(TRA_STAGE_FACTORS[quickTraUpdate.stage] || []).find(factor => factor.code === quickTraUpdate.factorCode)?.statuses.map(status => <option key={status} value={status}>{status}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm font-medium text-slate-700">Date
+          <input type="date" value={quickTraUpdate.date} onChange={event => setQuickTraUpdate(previous => ({ ...previous, date: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+        </label>
+        <button type="button" disabled={!canEditLeads || savingTraStep || !quickTraUpdate.factorCode || !quickTraUpdate.status || !quickTraUpdate.date} onClick={() => updateTraFactor(quickTraUpdate.stage, quickTraUpdate.factorCode, { status: quickTraUpdate.status, date: quickTraUpdate.date }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -1924,37 +1976,6 @@ export default function LeadDetail() {
                   );
                 })}
               </div>
-              {TRA_STAGE_FACTORS.PSA && (
-                <div className="mt-5 border-t border-slate-200 bg-[#f5f7f4] p-4">
-                  <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600">Quick Update — One Factor at a Time</h4>
-                  <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1.4fr_1fr_1fr_auto]">
-                    <label className="block text-sm font-medium text-slate-700">Stage
-                      <select value={quickTraUpdate.stage} onChange={event => setQuickTraUpdate(previous => ({ ...previous, stage: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
-                        <option value="PSA">PSA</option>
-                      </select>
-                    </label>
-                    <label className="block text-sm font-medium text-slate-700">Factor
-                      <select value={quickTraUpdate.factorCode} onChange={event => {
-                        const saved = traProgress.find(item => item.code === quickTraUpdate.stage)?.factors?.find(item => item.code === event.target.value);
-                        const draft = traFactorDrafts[quickTraUpdate.stage]?.[event.target.value];
-                        setQuickTraUpdate(previous => ({ ...previous, factorCode: event.target.value, status: draft?.status ?? saved?.status ?? '', date: draft?.date ?? saved?.date ?? '' }));
-                      }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
-                        {(TRA_STAGE_FACTORS[quickTraUpdate.stage] || []).map(factor => <option key={factor.code} value={factor.code}>{factor.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="block text-sm font-medium text-slate-700">Status
-                      <select value={quickTraUpdate.status} onChange={event => setQuickTraUpdate(previous => ({ ...previous, status: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
-                        <option value="">Select status</option>
-                        {(TRA_STAGE_FACTORS[quickTraUpdate.stage] || []).find(factor => factor.code === quickTraUpdate.factorCode)?.statuses.map(status => <option key={status} value={status}>{status}</option>)}
-                      </select>
-                    </label>
-                    <label className="block text-sm font-medium text-slate-700">Date
-                      <input type="date" value={quickTraUpdate.date} onChange={event => setQuickTraUpdate(previous => ({ ...previous, date: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
-                    </label>
-                    <button type="button" disabled={!canEditLeads || savingTraStep || !quickTraUpdate.factorCode || !quickTraUpdate.status || !quickTraUpdate.date} onClick={() => updateTraFactor(quickTraUpdate.stage, quickTraUpdate.factorCode, { status: quickTraUpdate.status, date: quickTraUpdate.date }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>
-                  </div>
-                </div>
-              )}
               <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ Next step: Lodge PSA application and record the outcome when received.</div>
             </div>
           </div>
@@ -1998,7 +2019,26 @@ export default function LeadDetail() {
         ))}
 
         {/* ================= TAB 4: FILE NOTES (Pic 3 & 4 style) ================= */}
-        {selectedTab === 'file-notes' && (
+        {selectedTab === 'file-notes' && (isTraLead ? (
+          <div className="space-y-5 animate-fade-in">
+            <h3 className="text-lg font-semibold text-slate-900">Notes & Follow-up</h3>
+            <form onSubmit={handleAddTraNote} className="space-y-4">
+              <textarea maxLength={5000} value={traNoteDraft} onChange={event => setTraNoteDraft(event.target.value)} placeholder="Add a note about this TRA file" className="min-h-28 w-full rounded-lg border border-[#d6ded5] bg-white p-4 text-sm focus:border-emerald-700 focus:outline-none" />
+              <button type="submit" disabled={savingTraNote || !traNoteDraft.trim()} className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{savingTraNote ? 'Adding…' : 'Add note'}</button>
+            </form>
+            {filteredNotes.length ? (
+              <div className="space-y-3">
+                {filteredNotes.map(note => (
+                  <article key={note._id} className="rounded-lg border border-[#d6ded5] bg-white p-4">
+                    <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span className="font-semibold text-slate-700">{note.creatorName || 'Team member'}</span><time>{note.createdAt ? new Date(note.createdAt).toLocaleString() : ''}</time></div>
+                    <div className="whitespace-pre-wrap text-sm text-slate-700" dangerouslySetInnerHTML={{ __html: note.body || '' }} />
+                    {note.attachment && <a href={`/api/leads/notes/download/${note._id}`} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline"><FileText className="h-3.5 w-3.5" />{note.attachment.filename}</a>}
+                  </article>
+                ))}
+              </div>
+            ) : <p className="py-2 text-sm text-slate-500">No notes yet.</p>}
+          </div>
+        ) : (
           <div className="space-y-6 animate-fade-in">
 
             {/* Header controls (search & + note) */}
@@ -2141,10 +2181,33 @@ export default function LeadDetail() {
               </div>
             )}
           </div>
-        )}
+        ))}
 
         {/* ================= TAB 5: DOCUMENTS ================= */}
-        {selectedTab === 'documents' && (
+        {selectedTab === 'documents' && (isTraLead ? (
+          <div className="space-y-5 animate-fade-in">
+            <p className="text-sm text-slate-600">Upload PSA, EVR, SPR, ECF, and JRWA documents for this file.</p>
+            <div className="space-y-3">
+              {TRA_REQUIRED_DOCUMENTS.map(requiredName => {
+                const category = `TRA - ${requiredName}`;
+                const categoryDocs = documents.filter(document => document.category === category);
+                return (
+                  <div key={requiredName} className="flex flex-col gap-3 rounded-lg border border-[#d6ded5] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <h4 className="font-semibold text-slate-900">{requiredName}</h4>
+                      {categoryDocs.length ? (
+                        <ul className="mt-1 space-y-1">
+                          {categoryDocs.map(document => <li key={document._id} className="flex items-center gap-2 text-sm text-slate-600"><a href={`/api/documents/download/${document._id}`} target="_blank" rel="noreferrer" className="truncate text-emerald-800 hover:underline">{document.name || document.originalFileName}</a>{isCEO && <button type="button" onClick={() => handleDeleteDoc(document._id)} className="shrink-0 text-xs text-red-600 hover:underline">Delete</button>}</li>)}
+                        </ul>
+                      ) : <p className="text-sm text-slate-600">Required — not uploaded</p>}
+                    </div>
+                    <label className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 self-start rounded-lg border border-[#d6ded5] bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 sm:self-center"><UploadCloud className="h-4 w-4" /> Upload<input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" className="hidden" onChange={event => { handleUploadLeadDoc(event, category); event.target.value = ''; }} /></label>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
           <div className="space-y-6">
             <div className="flex items-center space-x-2 border-b pb-2 mb-4">
               <FileText className="w-5 h-5 text-indigo-600" />
@@ -2251,7 +2314,7 @@ export default function LeadDetail() {
               })}
             </div>
           </div>
-        )}
+        ))}
 
         {/* ================= TAB 6: ACCOUNTS ================= */}
         {selectedTab === 'accounts' && (
@@ -2812,6 +2875,8 @@ export default function LeadDetail() {
             </div>
           </div>
         )}
+
+        {isTraLead && ['process', 'documents', 'file-notes'].includes(selectedTab) && renderTraQuickUpdate()}
 
         {/* ================= TAB 10: VISITS ================= */}
         {/* {activeTab === 'visits' && (
