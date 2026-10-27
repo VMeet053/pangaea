@@ -2080,6 +2080,8 @@ def duplicate_lead(
     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+    if req.serviceType == "Other" and not (req.customServiceName or "").strip():
+        raise HTTPException(status_code=400, detail="Other Service Name is required")
 
     new_lead = dict(lead)
     new_lead.pop("_id", None)
@@ -2092,7 +2094,7 @@ def duplicate_lead(
         new_lead["serviceType"] = req.serviceType
         new_lead["preferredVisa"] = {
             "Student Visa": "Student", "Visitor Visa": "Visitor", "PR Visa": "PR",
-            "Work Permit": "Work Permit", "Other": "Other",
+            "Work Permit": "Work Permit", "TRA": "TRA", "Other": "Other",
         }[req.serviceType]
     new_lead["ownerId"] = ObjectId(req.ownerId)
     new_lead["leadStatus"] = "NEW"
@@ -2114,6 +2116,9 @@ def duplicate_lead(
     new_lead["services"] = [new_service]
     if req.serviceType:
         new_service["serviceType"] = req.serviceType
+    if req.serviceType == "Other" and req.customServiceName:
+        new_service["customServiceName"] = req.customServiceName.strip()
+        new_lead["customServiceName"] = req.customServiceName.strip()
 
     result = db.leads.insert_one(new_lead)
     from utils.student_pipeline import ensure_student_case

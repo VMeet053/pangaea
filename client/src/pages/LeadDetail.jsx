@@ -162,6 +162,7 @@ export default function LeadDetail() {
   const [showAddServiceDrawer, setShowAddServiceDrawer] = useState(false);
   const [serviceType, setServiceType] = useState('');
   const [selectedService, setSelectedService] = useState('');
+  const [customServiceName, setCustomServiceName] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [assigneeUser, setAssigneeUser] = useState('');
   const [followupType, setFollowupType] = useState('');
@@ -390,7 +391,7 @@ export default function LeadDetail() {
   };
 
   const getServiceOptions = (search = serviceSearch) => {
-    if (!serviceType) return [];
+    if (!serviceType || serviceType === 'Other') return [];
     const countryMap = new Map(defaultCountries.map(country => [country.code, country]));
     countriesList.forEach(country => countryMap.set(country.code, country));
     const legacyValues = { US: 'USA', GB: 'UK' };
@@ -419,7 +420,7 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
-    if (!serviceType || !selectedService || !assigneeUser) {
+    if (!serviceType || !selectedService || !assigneeUser || (serviceType === 'Other' && !customServiceName.trim())) {
       alert('Please fill all required fields');
       return;
     }
@@ -444,6 +445,7 @@ export default function LeadDetail() {
       const payload = {
         productLine: selectedService,
         serviceType,
+        customServiceName: serviceType === 'Other' ? customServiceName.trim() : '',
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -458,6 +460,7 @@ export default function LeadDetail() {
       setShowDuplicateModal(false);
       setServiceType('');
       setSelectedService('');
+      setCustomServiceName('');
       setServiceSearch('');
       setAssigneeUser('');
       setFollowupType('');
@@ -3072,9 +3075,11 @@ export default function LeadDetail() {
                   <select
                     value={serviceType}
                     onChange={(e) => {
-                      setServiceType(e.target.value);
-                      setSelectedService('');
+                      const nextServiceType = e.target.value;
+                      setServiceType(nextServiceType);
+                      setSelectedService(nextServiceType === 'Other' ? 'OTHER' : '');
                       setServiceSearch('');
+                      setCustomServiceName('');
                     }}
                     className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
                     required
@@ -3084,12 +3089,27 @@ export default function LeadDetail() {
                     <option value="Visitor Visa">Visitor Visa</option>
                     <option value="PR Visa">PR Visa</option>
                     <option value="Work Permit">Work Permit</option>
+                    <option value="TRA">TRA</option>
                     <option value="Other">Other</option>
                   </select>
                 </div>
 
                 {/* Service */}
-                <div>
+                {serviceType === 'Other' ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 mb-1">
+                      <span className="text-red-500 mr-0.5">*</span>Other Service Name
+                    </label>
+                    <input
+                      type="text"
+                      value={customServiceName}
+                      onChange={(e) => setCustomServiceName(e.target.value)}
+                      placeholder="Enter the service name"
+                      className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                      required
+                    />
+                  </div>
+                ) : <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">
                     <span className="text-red-500 mr-0.5">*</span>Service
                   </label>
@@ -3116,7 +3136,7 @@ export default function LeadDetail() {
                       </option>
                     ))}
                   </select>
-                </div>
+                </div>}
 
                 {/* User AssignTo */}
                 <div>
