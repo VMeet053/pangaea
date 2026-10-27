@@ -104,6 +104,8 @@ export default function Layout() {
   ];
 
   const navItems = allNavItems.filter(item => item.roles.includes(user?.role));
+  const isTraPage = location.pathname.startsWith('/leads') &&
+    new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
 
   // Role badge colour
   const roleBadge = {
@@ -146,7 +148,10 @@ export default function Layout() {
         <nav className="layout-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = location.pathname.startsWith(item.path);
+            const isLeadsItem = item.path === '/leads';
+            const isActive = isLeadsItem
+              ? location.pathname.startsWith('/leads') && !isTraPage
+              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
             return (
               <React.Fragment key={item.name}>
                 <Link
@@ -170,7 +175,7 @@ export default function Layout() {
                 {item.path === '/leads' && (
                   <Link
                     to="/leads?serviceType=TRA"
-                    className={`layout-nav-sublink ${location.search.includes('serviceType=TRA') ? 'active' : ''}`}
+                    className={`layout-nav-sublink ${isTraPage ? 'active' : ''}`}
                     onClick={() => setSidebarOpen(false)}
                   >
                     <BadgeCheck size={18} className="layout-tra-icon" aria-hidden="true" />
