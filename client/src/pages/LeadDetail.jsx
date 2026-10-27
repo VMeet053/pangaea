@@ -1164,7 +1164,7 @@ export default function LeadDetail() {
           <div className="space-y-8 animate-fade-in">
 
             {/* Section A: Personal Information */}
-            <div>
+            <div className={isTraLead ? 'hidden' : ''}>
               <div className="flex items-center space-x-2 border-b pb-2 mb-4">
                 <User className="w-5 h-5 text-indigo-600" />
                 <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Personal Information</h3>
@@ -1246,7 +1246,7 @@ export default function LeadDetail() {
             </div>
 
             {/* Section B: Contact Information */}
-            <div>
+            <div className={isTraLead ? 'hidden' : ''}>
               <div className="flex justify-between items-center border-b pb-2 mb-4">
                 <div className="flex items-center space-x-2">
                   <Phone className="w-5 h-5 text-indigo-650" />
@@ -1502,7 +1502,7 @@ export default function LeadDetail() {
             </div>
 
             {/* Section C: Secondary Applicants */}
-            <div className="border border-slate-200 rounded-xl p-6 bg-slate-50/20">
+            <div className={`border border-slate-200 rounded-xl p-6 bg-slate-50/20 ${isTraLead ? 'hidden' : ''}`}>
               <div className="flex items-center justify-between border-b pb-2 mb-4">
                 <div className="flex items-center space-x-2">
                   <Users className="w-5 h-5 text-indigo-600" />
