@@ -469,30 +469,16 @@ export default function LeadDetail() {
         comments: drawerComments,
         followupType: followupType || null,
         sendEmail,
-        sendSms
+        sendSms,
+        relatedLeadId: lead?.relatedLeadId || id,
       };
-
-      const res = await axios.post(`/api/leads/${id}/duplicate`, payload);
-      alert('Service added and lead duplicated successfully!');
 
       setShowAddServiceDrawer(false);
       setShowDuplicateModal(false);
-      setServiceType('');
-      setSelectedService('');
-      setCustomServiceName('');
-      setAssessmentBody('');
-      setMainAssessment('');
-      setServiceSearch('');
-      setAssigneeUser('');
-      setFollowupType('');
-      setSendEmail(false);
-      setSendSms(false);
-      setDrawerComments('');
-
-      navigate(`/leads/${res.data.id}`);
+      navigate('/leads/new', { state: { servicePrefill: payload } });
     } catch (err) {
       console.error(err);
-      alert(err.response?.data?.detail || 'Failed to duplicate lead for new service');
+      alert(err.response?.data?.detail || 'Could not start a new lead for this service');
     }
   };
 

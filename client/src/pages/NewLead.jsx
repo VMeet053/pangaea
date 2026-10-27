@@ -1,6 +1,6 @@
 import RejectedCountries from '../components/RejectedCountries';
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload } from 'lucide-react';
@@ -22,6 +22,8 @@ const parseErrorDetail = (detail) => {
 export default function NewLead() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const servicePrefill = location.state?.servicePrefill || {};
   const [branches, setBranches] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [countriesList, setCountriesList] = useState(defaultCountries);
@@ -41,14 +43,26 @@ export default function NewLead() {
   const [loadingStates, setLoadingStates] = useState({});
   const [loadingCities, setLoadingCities] = useState({});
 
+  const serviceVisaType = ({
+    'Student Visa': 'Student',
+    'Visitor Visa': 'Visitor',
+    'PR Visa': 'PR',
+    'Work Permit': 'Work Permit',
+    TRA: 'TRA',
+    Other: 'Other',
+  })[servicePrefill.serviceType] || '';
+
   const defaultService = {
-    productLine: 'CANADA',
-    customServiceName: '',
-    assignTo: user?._id || '',
+    productLine: servicePrefill.productLine || 'CANADA',
+    customServiceName: servicePrefill.customServiceName || '',
+    serviceType: servicePrefill.serviceType || '',
+    assessmentBody: servicePrefill.assessmentBody || '',
+    mainAssessment: servicePrefill.mainAssessment || '',
+    assignTo: servicePrefill.ownerId || user?._id || '',
     leadStatus: 'NEW',
-    leadQuality: '',
+    leadQuality: '1',
     source: 'WEBSITE',
-    comments: '',
+    comments: servicePrefill.comments || '',
   };
 
   const [formData, setFormData] = useState({
@@ -65,7 +79,11 @@ export default function NewLead() {
     passportExpiryDate: '',
     passportIssuePlace: '',
     placeOfBirth: '',
-    preferredVisa: '',
+    preferredVisa: serviceVisaType,
+    serviceType: servicePrefill.serviceType || '',
+    assessmentBody: servicePrefill.assessmentBody || '',
+    mainAssessment: servicePrefill.mainAssessment || '',
+    relatedLeadId: servicePrefill.relatedLeadId || '',
     currentVisaType: '',
     travelledCountries: '',
     visaRejected: 'No',
@@ -537,7 +555,7 @@ export default function NewLead() {
       } else if (tabIndex === 2) {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
-          if (srv.productLine === 'OTHER' && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
+          if ((srv.productLine === 'OTHER' || srv.serviceType === 'Other') && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
           if (!srv.productLine) newErrors[`service_${idx}_productLine`] = 'Required';
           if (!srv.assignTo) newErrors[`service_${idx}_assignTo`] = 'Required';
           if (!srv.leadStatus) newErrors[`service_${idx}_leadStatus`] = 'Required';
@@ -569,7 +587,7 @@ export default function NewLead() {
       } else if (tabIndex === 2) {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
-          if (srv.productLine === 'OTHER' && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
+          if ((srv.productLine === 'OTHER' || srv.serviceType === 'Other') && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
           if (!srv.productLine) newErrors[`service_${idx}_productLine`] = 'Required';
           if (!srv.assignTo) newErrors[`service_${idx}_assignTo`] = 'Required';
           if (!srv.leadStatus) newErrors[`service_${idx}_leadStatus`] = 'Required';
@@ -960,6 +978,8 @@ export default function NewLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
+                  <option value="TRA">TRA</option>
+                  <option value="Other">Other</option>
                 </select>
               </div>
               <div>
@@ -1457,7 +1477,7 @@ export default function NewLead() {
                       <option value="AUSTRALIA">Application + Student Visa - (Australia)</option>
                       <option value="OTHER">Other</option>
                     </select>
-                    {srv.productLine === 'OTHER' && <div className="mt-3">
+                    {(srv.productLine === 'OTHER' || srv.serviceType === 'Other') && <div className="mt-3">
                       <label className={labelClass}>*Service Name</label>
                       <input type="text" value={srv.customServiceName || ''} placeholder="Enter service name" onChange={e => handleServiceChange(idx, 'customServiceName', e.target.value)} className={getInputClass('service_' + idx + '_customServiceName')} />
                       {errors['service_' + idx + '_customServiceName'] && <p className="text-xs text-red-500">{errors['service_' + idx + '_customServiceName']}</p>}

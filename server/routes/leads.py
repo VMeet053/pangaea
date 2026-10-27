@@ -1015,6 +1015,7 @@ def _serialize_lead(lead: dict) -> dict:
     lead["branchId"] = str(lead["branchId"]) if lead.get("branchId") else None
     lead["ownerId"] = str(lead["ownerId"]) if lead.get("ownerId") else None
     lead["referringPartnerId"] = str(lead["referringPartnerId"]) if lead.get("referringPartnerId") else None
+    lead["relatedLeadId"] = str(lead["relatedLeadId"]) if lead.get("relatedLeadId") else None
     if lead.get("createdBy"):
         lead["createdBy"] = str(lead["createdBy"])
     for field in ("sharedUserIds", "sharedBranchIds"):
@@ -1097,6 +1098,10 @@ async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(g
         lead_dict["ownerId"] = ObjectId(lead.ownerId)
     if lead.referringPartnerId:
         lead_dict["referringPartnerId"] = ObjectId(lead.referringPartnerId)
+    if lead.relatedLeadId:
+        if not ObjectId.is_valid(lead.relatedLeadId):
+            raise HTTPException(status_code=400, detail="Invalid related lead ID")
+        lead_dict["relatedLeadId"] = ObjectId(lead.relatedLeadId)
 
     lead_dict["createdAt"] = datetime.now(timezone.utc)
     lead_dict["updatedAt"] = datetime.now(timezone.utc)
@@ -1215,9 +1220,16 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
         or_clauses.append({"phone": phone})
         or_clauses.append({"phoneNumbers.contactNumber": phone})
 
+    family_root_id = lead.get("relatedLeadId") or lead["_id"]
+    family_ids = [ObjectId(str(family_root_id)), str(family_root_id)]
+    related_clauses = [
+        *or_clauses,
+        {"_id": {"$in": family_ids}},
+        {"relatedLeadId": {"$in": family_ids}},
+    ]
     related_leads = []
-    if or_clauses:
-        related_query = {"$and": [{"$or": or_clauses}, get_lead_scope_query(current_user)]}
+    if related_clauses:
+        related_query = {"$and": [{"$or": related_clauses}, get_lead_scope_query(current_user)]}
         related_cursor = db.leads.find(related_query).sort("createdAt", -1)
         for r_lead in related_cursor:
             primary_service = (r_lead.get("services") or [{}])[0]

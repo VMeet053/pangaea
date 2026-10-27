@@ -161,6 +161,9 @@ class SecondaryApplicant(BaseModel):
 class LeadService(BaseModel):
     customServiceName: Optional[str] = None
     productLine: Optional[str] = None
+    serviceType: Optional[str] = None
+    assessmentBody: Optional[str] = None
+    mainAssessment: Optional[str] = None
     assignTo: Optional[str] = None
     leadStatus: Optional[str] = None
     leadQuality: Optional[str] = None
@@ -199,6 +202,10 @@ class LeadCreate(BaseModel):
     source: str = "WEBSITE"
     leadStatus: str = "NEW"
     productLine: str = "UK"
+    serviceType: Optional[str] = None
+    assessmentBody: Optional[str] = None
+    mainAssessment: Optional[str] = None
+    relatedLeadId: Optional[str] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: str
