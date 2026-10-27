@@ -1220,16 +1220,26 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
         related_query = {"$and": [{"$or": or_clauses}, get_lead_scope_query(current_user)]}
         related_cursor = db.leads.find(related_query).sort("createdAt", -1)
         for r_lead in related_cursor:
+            primary_service = (r_lead.get("services") or [{}])[0]
             related_leads.append({
                 "id": str(r_lead["_id"]),
                 "productLine": r_lead.get("productLine", "Unknown"),
+                "preferredVisa": r_lead.get("preferredVisa"),
+                "serviceType": r_lead.get("serviceType") or primary_service.get("serviceType"),
+                "customServiceName": r_lead.get("customServiceName") or primary_service.get("customServiceName"),
+                "services": r_lead.get("services") or [],
                 "fullName": r_lead.get("fullName", "Unknown")
             })
 
     if not any(r["id"] == str(lead["_id"]) for r in related_leads):
+        primary_service = (lead.get("services") or [{}])[0]
         related_leads.append({
             "id": str(lead["_id"]),
             "productLine": lead.get("productLine", "Unknown"),
+            "preferredVisa": lead.get("preferredVisa"),
+            "serviceType": lead.get("serviceType") or primary_service.get("serviceType"),
+            "customServiceName": lead.get("customServiceName") or primary_service.get("customServiceName"),
+            "services": lead.get("services") or [],
             "fullName": lead.get("fullName", "Unknown")
         })
 

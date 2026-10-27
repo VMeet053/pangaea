@@ -49,6 +49,19 @@ const serviceLabels = {
   OTHER: 'Other Visa Service'
 };
 
+const getRelatedLeadServiceLabel = (relatedLead) => {
+  const service = relatedLead.services?.[0] || {};
+  const productLine = relatedLead.productLine || service.productLine;
+  const country = ({ CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia' })[productLine];
+  const customName = relatedLead.customServiceName || service.customServiceName;
+  const visaType = relatedLead.preferredVisa || relatedLead.serviceType || service.serviceType;
+  const visaTypeLabel = ({ Student: 'Student Visa', Visitor: 'Visitor Visa', PR: 'PR Visa' })[visaType] || visaType;
+
+  if (customName) return country ? `${customName} - (${country})` : customName;
+  if (visaTypeLabel) return country ? `${country} ${visaTypeLabel}` : visaTypeLabel;
+  return serviceLabels[productLine] || productLine || 'Unknown Service';
+};
+
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -998,10 +1011,18 @@ export default function LeadDetail() {
           >
             {(lead.relatedLeads && lead.relatedLeads.length > 0
               ? lead.relatedLeads
-              : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
+              : [{
+                id,
+                productLine: lead.productLine,
+                preferredVisa: lead.preferredVisa,
+                serviceType: lead.serviceType,
+                customServiceName: lead.customServiceName,
+                services: lead.services,
+                fullName: lead.fullName,
+              }]
             ).map((r) => (
               <option key={r.id} value={r.id}>
-                {`${serviceLabels[r.productLine] || r.productLine} - (${r.fullName})`}
+                {`${getRelatedLeadServiceLabel(r)} - (${r.fullName})`}
               </option>
             ))}
           </select>
