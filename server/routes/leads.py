@@ -2109,6 +2109,7 @@ def duplicate_lead(
 
     new_lead = dict(lead)
     new_lead.pop("_id", None)
+    new_lead["relatedLeadId"] = lead.get("relatedLeadId") or lead["_id"]
     max_lead = db.leads.find_one(sort=[("leadNo", -1)])
     new_lead["leadNo"] = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
     _assign_branch_lead_code(new_lead)
