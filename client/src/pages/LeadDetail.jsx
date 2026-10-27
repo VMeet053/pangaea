@@ -962,12 +962,12 @@ export default function LeadDetail() {
       </div>
 
       {/* ─── Top CRM Information Header (Pic 2 style) ──────────────────────────────── */}
-      <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-6 shadow-sm flex flex-col gap-4">
         <div className="flex items-start space-x-4">
           <div className="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center border-2 border-indigo-200 text-indigo-700 font-bold text-xl uppercase shadow-inner">
             {lead.firstName ? lead.firstName[0] : (lead.fullName ? lead.fullName[0] : 'L')}
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center space-x-3">
               <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tight">
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
@@ -980,49 +980,51 @@ export default function LeadDetail() {
             <div className="text-xs text-slate-500 font-bold mt-1 text-indigo-700/80">
               LEAD ID: {lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}
             </div>
-
-            {isTraLead ? (
-              <div className="mt-4 rounded-xl border border-[#F2ECE4] bg-white/90 p-4 shadow-sm">
-                <div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
-                  {[
-                    ['Mobile', lead.phone || lead.phoneNumbers?.find(phone => phone.isPreferred)?.contactNumber],
-                    ['Email', lead.email || lead.emailAddresses?.find(email => email.isPreferred)?.emailAddress],
-                    ['Current Visa', lead.currentVisaType],
-                    ['Service Fees', serviceFeeSummary],
-                    ['Username', lead.traUsername],
-                    ['Password', lead.traPassword],
-                    ['Security Q&A', [
-                      lead.traSecurityQuestion ?? lead.traSecurityQA ? `Q: ${lead.traSecurityQuestion ?? lead.traSecurityQA}` : '',
-                      lead.traSecurityAnswer ? `A: ${lead.traSecurityAnswer}` : '',
-                    ].filter(Boolean).join(' · ')],
-                  ].map(([label, value]) => (
-                    <div key={label} className="min-w-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
-                      <div className="mt-1 break-words text-sm font-semibold text-slate-800">{value || '—'}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 mt-4 text-xs font-semibold text-slate-600">
-                <div className="flex items-center text-slate-700">
-                  <Phone className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.phone || 'No phone'}
-                </div>
-                <div className="flex items-center text-slate-700">
-                  <Mail className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.email || 'No email'}
-                </div>
-                <div className="flex items-center text-slate-700">
-                  <Calendar className="w-3.5 h-3.5 mr-2 text-indigo-500" /> DOB: {lead.dateOfBirth || 'N/A'}
-                </div>
-                <div className="flex items-center text-slate-700 font-bold">
-                  <User className="w-3.5 h-3.5 mr-2 text-indigo-500" /> Gender: {lead.gender || 'N/A'}
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
-        <div className="max-w-full self-end md:self-center">
+        {isTraLead ? (
+          <div className="w-full rounded-xl border border-[#F2ECE4] bg-white/90 p-4 shadow-sm">
+            <div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
+              {[
+                ['Mobile', lead.phone || lead.phoneNumbers?.find(phone => phone.isPreferred)?.contactNumber],
+                ['Email', lead.email || lead.emailAddresses?.find(email => email.isPreferred)?.emailAddress],
+                ['Current Visa', lead.currentVisaType],
+                ['Service Fees', serviceFeeSummary],
+                ['Username', lead.traUsername],
+                ['Password', lead.traPassword],
+                ['Security Q&A', [
+                  lead.traSecurityQuestion ?? lead.traSecurityQA ? `Q: ${lead.traSecurityQuestion ?? lead.traSecurityQA}` : '',
+                  lead.traSecurityAnswer ? `A: ${lead.traSecurityAnswer}` : '',
+                ].filter(Boolean).join(' · ')],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
+                  <div className="mt-1 break-words text-sm font-semibold text-slate-800">{value || '—'}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 text-xs font-semibold text-slate-600">
+            <div className="flex items-center text-slate-700">
+              <Phone className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.phone || 'No phone'}
+            </div>
+            <div className="flex items-center text-slate-700">
+              <Mail className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.email || 'No email'}
+            </div>
+            <div className="flex items-center text-slate-700">
+              <Calendar className="w-3.5 h-3.5 mr-2 text-indigo-500" /> DOB: {lead.dateOfBirth || 'N/A'}
+            </div>
+            <div className="flex items-center text-slate-700 font-bold">
+              <User className="w-3.5 h-3.5 mr-2 text-indigo-500" /> Gender: {lead.gender || 'N/A'}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end -mt-3">
+        <div className="max-w-full">
           <select
             value={id}
             onChange={(e) => navigate(`/leads/${e.target.value}`)}
