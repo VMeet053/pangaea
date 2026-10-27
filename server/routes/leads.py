@@ -2082,6 +2082,8 @@ def duplicate_lead(
         raise HTTPException(status_code=404, detail="Lead not found")
     if req.serviceType == "Other" and not (req.customServiceName or "").strip():
         raise HTTPException(status_code=400, detail="Other Service Name is required")
+    if req.serviceType == "TRA" and (not (req.assessmentBody or "").strip() or not (req.mainAssessment or "").strip()):
+        raise HTTPException(status_code=400, detail="Assessment Body and Main Assessment are required for TRA services")
 
     new_lead = dict(lead)
     new_lead.pop("_id", None)
@@ -2096,6 +2098,9 @@ def duplicate_lead(
             "Student Visa": "Student", "Visitor Visa": "Visitor", "PR Visa": "PR",
             "Work Permit": "Work Permit", "TRA": "TRA", "Other": "Other",
         }[req.serviceType]
+    if req.serviceType == "TRA":
+        new_lead["assessmentBody"] = req.assessmentBody.strip()
+        new_lead["mainAssessment"] = req.mainAssessment.strip()
     new_lead["ownerId"] = ObjectId(req.ownerId)
     new_lead["leadStatus"] = "NEW"
     new_lead["createdAt"] = datetime.now(timezone.utc)
@@ -2116,6 +2121,9 @@ def duplicate_lead(
     new_lead["services"] = [new_service]
     if req.serviceType:
         new_service["serviceType"] = req.serviceType
+    if req.serviceType == "TRA":
+        new_service["assessmentBody"] = req.assessmentBody.strip()
+        new_service["mainAssessment"] = req.mainAssessment.strip()
     if req.serviceType == "Other" and req.customServiceName:
         new_service["customServiceName"] = req.customServiceName.strip()
         new_lead["customServiceName"] = req.customServiceName.strip()

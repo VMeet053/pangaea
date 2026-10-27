@@ -13,6 +13,7 @@ import FollowUpModal from '../components/FollowUpModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
+import { AU_SKILLS_ASSESSMENTS } from '../lib/auSkillsAssessments';
 
 const format = (date, formatStr) => {
   if (!date) return '';
@@ -163,6 +164,7 @@ export default function LeadDetail() {
   const [serviceType, setServiceType] = useState('');
   const [selectedService, setSelectedService] = useState('');
   const [customServiceName, setCustomServiceName] = useState('');
+  const [assessmentBody, setAssessmentBody] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [assigneeUser, setAssigneeUser] = useState('');
   const [followupType, setFollowupType] = useState('');
@@ -419,7 +421,9 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
-    if (!serviceType || !selectedService || !assigneeUser || (serviceType === 'Other' && !customServiceName.trim())) {
+    if (!serviceType || !selectedService || !assigneeUser ||
+        (serviceType === 'Other' && !customServiceName.trim()) ||
+        (serviceType === 'TRA' && !assessmentBody)) {
       alert('Please fill all required fields');
       return;
     }
@@ -445,6 +449,10 @@ export default function LeadDetail() {
         productLine: selectedService,
         serviceType,
         customServiceName: serviceType === 'Other' ? customServiceName.trim() : '',
+        assessmentBody: serviceType === 'TRA' ? assessmentBody : '',
+        mainAssessment: serviceType === 'TRA'
+          ? AU_SKILLS_ASSESSMENTS.find(option => option.body === assessmentBody)?.mainAssessment || ''
+          : '',
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -460,6 +468,7 @@ export default function LeadDetail() {
       setServiceType('');
       setSelectedService('');
       setCustomServiceName('');
+      setAssessmentBody('');
       setServiceSearch('');
       setAssigneeUser('');
       setFollowupType('');
@@ -3079,6 +3088,7 @@ export default function LeadDetail() {
                       setSelectedService('');
                       setServiceSearch('');
                       setCustomServiceName('');
+                      setAssessmentBody('');
                     }}
                     className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
                     required
@@ -3137,6 +3147,37 @@ export default function LeadDetail() {
                     </div>
                   )}
                 </div>
+
+                {serviceType === 'TRA' && (
+                  <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">
+                        <span className="text-red-500 mr-0.5">*</span>Assessment Body
+                      </label>
+                      <select
+                        value={assessmentBody}
+                        onChange={(e) => setAssessmentBody(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                        required
+                      >
+                        <option value="">Select Assessment Body</option>
+                        {AU_SKILLS_ASSESSMENTS.map(option => (
+                          <option key={option.body} value={option.body}>{option.body}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Main Assessment</label>
+                      <textarea
+                        value={AU_SKILLS_ASSESSMENTS.find(option => option.body === assessmentBody)?.mainAssessment || ''}
+                        readOnly
+                        rows={3}
+                        placeholder="Select an assessment body to view its main assessment"
+                        className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2.5 px-3 text-sm text-slate-700 resize-none"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* User AssignTo */}
                 <div>
