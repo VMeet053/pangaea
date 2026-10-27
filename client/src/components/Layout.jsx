@@ -173,7 +173,7 @@ export default function Layout() {
                     className={`layout-nav-sublink ${location.search.includes('serviceType=TRA') ? 'active' : ''}`}
                     onClick={() => setSidebarOpen(false)}
                   >
-                    <BadgeCheck size={15} className="layout-tra-icon" aria-hidden="true" />
+                    <BadgeCheck size={18} className="layout-tra-icon" aria-hidden="true" />
                     TRA
                   </Link>
                 )}
