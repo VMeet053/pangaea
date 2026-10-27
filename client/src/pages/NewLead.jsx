@@ -695,7 +695,8 @@ export default function NewLead() {
         agreementData.append('file', file);
         await axios.post(`/api/documents/lead/${res.data.id}`, agreementData);
       }
-      navigate(`/leads/${res.data.id}`);
+      const savedServiceType = String(formData.serviceType || formData.preferredVisa || '').trim().toUpperCase();
+      navigate(`/leads/${res.data.id}${savedServiceType === 'TRA' ? '?serviceType=TRA' : ''}`);
     } catch (err) {
       setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to create lead or upload the Client Agreement');
     } finally {

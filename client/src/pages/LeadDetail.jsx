@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import {
@@ -65,6 +65,7 @@ const getRelatedLeadServiceLabel = (relatedLead) => {
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, canEditLeads, isCEO } = useAuth();
 
 
@@ -920,6 +921,22 @@ export default function LeadDetail() {
 
   const isTraLead = [lead.serviceType, lead.preferredVisa, lead.visaType, ...(lead.services || []).map(service => service.serviceType)]
     .some(type => String(type || '').trim().toUpperCase() === 'TRA');
+  const isTraView = isTraLead || new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
+  const leadsReturnPath = isTraView ? '/leads?serviceType=TRA' : '/leads';
+  const allRelatedLeads = lead.relatedLeads?.length ? lead.relatedLeads : [{
+    id,
+    productLine: lead.productLine,
+    preferredVisa: lead.preferredVisa,
+    serviceType: lead.serviceType,
+    customServiceName: lead.customServiceName,
+    services: lead.services,
+    fullName: lead.fullName,
+  }];
+  const traRelatedLeads = allRelatedLeads.filter(relatedLead =>
+    [relatedLead.serviceType, relatedLead.preferredVisa, ...(relatedLead.services || []).map(service => service.serviceType)]
+      .some(type => String(type || '').trim().toUpperCase() === 'TRA')
+  );
+  const relatedLeadOptions = isTraView && traRelatedLeads.length ? traRelatedLeads : allRelatedLeads;
 
   const filteredNotes = notes.filter(n =>
     n.body?.toLowerCase().includes(notesSearchQuery.toLowerCase()) ||
@@ -953,7 +970,7 @@ export default function LeadDetail() {
 
       {/* ─── Breadcrumb & Top Controls ────────────────────────────────────────── */}
       <div className="flex items-center justify-between border-b pb-4 border-slate-200">
-        <button onClick={() => navigate('/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
+        <button onClick={() => navigate(leadsReturnPath)} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
           <ArrowLeft className="w-4 h-4 mr-2" /> Lead / LEAD LIST
         </button>
         <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1 px-3 rounded-full">
@@ -1027,21 +1044,10 @@ export default function LeadDetail() {
         <div className="max-w-full">
           <select
             value={id}
-            onChange={(e) => navigate(`/leads/${e.target.value}`)}
+            onChange={(e) => navigate(`/leads/${e.target.value}${isTraView ? '?serviceType=TRA' : ''}`)}
             className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
-            {(lead.relatedLeads && lead.relatedLeads.length > 0
-              ? lead.relatedLeads
-              : [{
-                id,
-                productLine: lead.productLine,
-                preferredVisa: lead.preferredVisa,
-                serviceType: lead.serviceType,
-                customServiceName: lead.customServiceName,
-                services: lead.services,
-                fullName: lead.fullName,
-              }]
-            ).map((r) => (
+            {relatedLeadOptions.map((r) => (
               <option key={r.id} value={r.id}>
                 {`${getRelatedLeadServiceLabel(r)} - (${r.fullName})`}
               </option>
@@ -1095,7 +1101,7 @@ export default function LeadDetail() {
           </button>
 
           <button
-            onClick={() => navigate('/leads')}
+            onClick={() => navigate(leadsReturnPath)}
             className="w-8 h-8 shrink-0 rounded-lg border border-red-100 bg-[#FFF5F5] text-red-500 flex items-center justify-center hover:bg-red-100 shadow-sm transition-all"
             title="Close"
           >

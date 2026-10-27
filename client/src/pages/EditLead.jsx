@@ -1,6 +1,6 @@
 import RejectedCountries from '../components/RejectedCountries';
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
@@ -23,6 +23,7 @@ export default function EditLead() {
   const { user } = useAuth();
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [branches, setBranches] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [countriesList, setCountriesList] = useState(defaultCountries);
@@ -651,7 +652,7 @@ export default function EditLead() {
 
     try {
       await axios.patch(`/api/leads/${id}`, payload);
-      navigate(`/leads/${id}`);
+      navigate(`/leads/${id}${location.search}`);
     } catch (err) {
       setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to update lead');
     } finally {
@@ -678,7 +679,7 @@ export default function EditLead() {
     <div className="max-w-5xl mx-auto pb-20">
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-xl font-bold text-sky-900">{leadCode.toUpperCase()}</h2>
-        <button onClick={() => navigate(`/leads/${id}`)} className="text-red-400 hover:text-red-600">
+        <button onClick={() => navigate(`/leads/${id}${location.search}`)} className="text-red-400 hover:text-red-600">
           <X className="w-6 h-6" />
         </button>
       </div>
@@ -1568,7 +1569,7 @@ export default function EditLead() {
         <button type="button" onClick={handleSave} disabled={loading} className="px-5 py-2.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-medium text-sm disabled:opacity-50">
           {loading ? 'Saving...' : 'Save'}
         </button>
-        <button type="button" onClick={() => navigate(`/leads/${id}`)} className="px-5 py-2.5 border border-red-300 rounded-lg text-red-600 hover:bg-red-50 font-medium text-sm">
+        <button type="button" onClick={() => navigate(`/leads/${id}${location.search}`)} className="px-5 py-2.5 border border-red-300 rounded-lg text-red-600 hover:bg-red-50 font-medium text-sm">
           Cancel
         </button>
       </div>

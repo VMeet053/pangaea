@@ -59,6 +59,7 @@ export default function Leads() {
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
   const serviceTypeParam = searchParams.get('serviceType');
+  const leadDetailsSuffix = serviceTypeParam?.toUpperCase() === 'TRA' ? '?serviceType=TRA' : '';
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -381,7 +382,7 @@ export default function Leads() {
                       </span>
                     </div>
                     <Link 
-                      to={`/leads/${lead._id}`} 
+                      to={`/leads/${lead._id}${leadDetailsSuffix}`}
                       className="text-sm font-bold text-slate-800 hover:text-sky-700 uppercase"
                     >
                       {lead.fullName}
@@ -508,10 +509,10 @@ export default function Leads() {
                       </button>
                       {openMenuId === lead._id && (
                         <div className="absolute right-0 bottom-full xl:bottom-auto xl:top-full mt-1 mb-1 xl:mb-0 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-50">
-                        <button onClick={() => { navigate(`/leads/${lead._id}/edit`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
+                        <button onClick={() => { navigate(`/leads/${lead._id}/edit${leadDetailsSuffix}`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
                           <Edit className="w-3.5 h-3.5 mr-2 text-sky-600" /> Edit Lead
                         </button>
-                        <button onClick={() => { navigate(`/leads/${lead._id}`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
+                        <button onClick={() => { navigate(`/leads/${lead._id}${leadDetailsSuffix}`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
                           <FileText className="w-3.5 h-3.5 mr-2 text-sky-600" /> View Details
                         </button>
                         <button disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center disabled:opacity-50">
