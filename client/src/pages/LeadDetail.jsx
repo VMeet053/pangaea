@@ -1079,7 +1079,8 @@ export default function LeadDetail() {
                   ...(isTraLead ? [
                     { key: 'traUsername', label: 'Username', type: 'text', val: lead.traUsername },
                     { key: 'traPassword', label: 'Password', type: 'text', val: lead.traPassword },
-                    { key: 'traSecurityQA', label: 'Security Q&A', type: 'text', val: lead.traSecurityQA },
+                    { key: 'traSecurityQuestion', label: 'Security Question', type: 'text', val: lead.traSecurityQuestion ?? lead.traSecurityQA },
+                    { key: 'traSecurityAnswer', label: 'Security Answer', type: 'text', val: lead.traSecurityAnswer },
                   ] : []),
                   {
                     key: 'gender',

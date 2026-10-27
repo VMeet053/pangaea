@@ -1022,7 +1022,7 @@ def _serialize_lead(lead: dict, include_tra_credentials: bool = False) -> dict:
         if field in lead:
             lead[field] = [str(value) for value in lead[field]]
     if not include_tra_credentials:
-        for field in ("traUsername", "traPassword", "traSecurityQA"):
+        for field in ("traUsername", "traPassword", "traSecurityQuestion", "traSecurityAnswer", "traSecurityQA"):
             lead.pop(field, None)
     return lead
 

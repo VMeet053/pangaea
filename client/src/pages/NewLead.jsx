@@ -72,7 +72,8 @@ export default function NewLead() {
     dateOfBirth: '',
     traUsername: '',
     traPassword: '',
-    traSecurityQA: '',
+    traSecurityQuestion: '',
+    traSecurityAnswer: '',
     visaExpiryDate: '',
     maritalStatus: '',
     passportNumber: '',
@@ -659,7 +660,8 @@ export default function NewLead() {
       isEmployer,
       traUsername: isTraService ? formData.traUsername : '',
       traPassword: isTraService ? formData.traPassword : '',
-      traSecurityQA: isTraService ? formData.traSecurityQA : '',
+      traSecurityQuestion: isTraService ? formData.traSecurityQuestion : '',
+      traSecurityAnswer: isTraService ? formData.traSecurityAnswer : '',
       tags: formData.tags ? formData.tags.split(',').map(t => t.trim()) : [],
       productLine: primaryService.productLine,
       assignTo: primaryService.assignTo,
@@ -933,9 +935,13 @@ export default function NewLead() {
                   <label className={labelClass}>Password</label>
                   <input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" />
                 </div>
-                <div className="md:col-span-2">
-                  <label className={labelClass}>Security Q&amp;A</label>
-                  <input type="text" name="traSecurityQA" value={formData.traSecurityQA} onChange={handleChange} className={getInputClass('traSecurityQA')} autoComplete="off" />
+                <div>
+                  <label className={labelClass}>Security Question</label>
+                  <input type="text" name="traSecurityQuestion" value={formData.traSecurityQuestion} onChange={handleChange} className={getInputClass('traSecurityQuestion')} autoComplete="off" />
+                </div>
+                <div>
+                  <label className={labelClass}>Security Answer</label>
+                  <input type="text" name="traSecurityAnswer" value={formData.traSecurityAnswer} onChange={handleChange} className={getInputClass('traSecurityAnswer')} autoComplete="off" />
                 </div>
               </div>
             )}
