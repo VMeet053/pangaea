@@ -441,20 +441,7 @@ export default function LeadDetail() {
       alert('Please fill all required fields');
       return;
     }
-
-    try {
-      const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`);
-
-      if (checkRes.data && checkRes.data.length > 0) {
-        setDuplicateLeads(checkRes.data);
-        setShowDuplicateModal(true);
-      } else {
-        await executeDuplication();
-      }
-    } catch (err) {
-      console.error(err);
-      alert(err.response?.data?.detail || 'Failed to check duplicate services');
-    }
+    await executeDuplication();
   };
 
   const executeDuplication = async () => {
@@ -473,7 +460,6 @@ export default function LeadDetail() {
       };
 
       setShowAddServiceDrawer(false);
-      setShowDuplicateModal(false);
       navigate('/leads/new', { state: { servicePrefill: { ...payload, relatedLeadId: lead?.relatedLeadId || id } } });
     } catch (err) {
       console.error(err);
