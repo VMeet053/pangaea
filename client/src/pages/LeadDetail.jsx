@@ -1057,12 +1057,6 @@ export default function LeadDetail() {
                 ['Email', lead.email || lead.emailAddresses?.find(email => email.isPreferred)?.emailAddress],
                 ['Current Visa', lead.currentVisaType],
                 ['Service Fees', serviceFeeSummary],
-                ['Username', lead.traUsername],
-                ['Password', lead.traPassword],
-                ['Security Q&A', [
-                  lead.traSecurityQuestion ?? lead.traSecurityQA ? `Q: ${lead.traSecurityQuestion ?? lead.traSecurityQA}` : '',
-                  lead.traSecurityAnswer ? `A: ${lead.traSecurityAnswer}` : '',
-                ].filter(Boolean).join(' · ')],
               ].map(([label, value]) => (
                 <div key={label} className="min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
