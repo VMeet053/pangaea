@@ -34,8 +34,13 @@ const getLeadServiceNames = (lead) => {
   };
 
   return [...new Set(selectedServices.map(service => {
+    const customName = service.customServiceName?.trim();
+    if (customName) {
+      const country = countries[service.productLine || lead.productLine];
+      return country ? `${customName} - (${country})` : customName;
+    }
     if (service.productLine === 'OTHER') {
-      return service.customServiceName?.trim() || getServiceDisplayName('OTHER');
+      return getServiceDisplayName('OTHER');
     }
     if (visaTypeLabel) {
       const country = countries[service.productLine || lead.productLine];
