@@ -80,7 +80,12 @@ const TRA_STAGE_FACTORS = {
     { code: 'REGISTRATION_APPROVED', name: 'Registration Approved / JRE Start Date', statuses: ['Pending', 'Received'], completedStatus: 'Received' },
   ],
 };
-const TRA_REQUIRED_DOCUMENTS = ['PSA', 'EVR', 'SPR', 'ECF', 'JRWA'];
+const TRA_STAGE_DOCUMENTS = {
+  PSA: ['PSA'],
+  JRE: ['EVR', 'SPR', 'ECF'],
+  JRWA: ['JRWA'],
+  JRFA: [],
+};
 
 export default function LeadDetail() {
   const { id } = useParams();
@@ -92,6 +97,7 @@ export default function LeadDetail() {
   const [lead, setLead] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
+  const [selectedTraStage, setSelectedTraStage] = useState('PSA');
   const [documents, setDocuments] = useState([]);
   const [signingKind, setSigningKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
@@ -429,6 +435,7 @@ export default function LeadDetail() {
         reminderType,
         recipientEmail,
         pendingItems: reminderItems[reminderType],
+        ...(isTraLead ? { traStage: selectedTraStage } : {}),
         feeDetails: reminderType === 'FEE_REMINDER' ? feeReminderDetails : undefined,
       });
       alert(`${reminderType === 'FEE_REMINDER' ? 'Fee' : 'Document'} reminder accepted for delivery to ${response.data.recipientEmail}.`);
@@ -503,6 +510,21 @@ export default function LeadDetail() {
   useEffect(() => {
     fetchData();
   }, [id]);
+
+  useEffect(() => {
+    if (!lead?._id) return;
+    const progress = Array.isArray(lead.traProgress) ? lead.traProgress : [];
+    const firstIncompleteIndex = TRA_PROGRESS_STEPS.findIndex(step =>
+      String(progress.find(item => item.code === step.code)?.status || '').toUpperCase() !== 'COMPLETED'
+    );
+    const stage = TRA_PROGRESS_STEPS[firstIncompleteIndex === -1 ? TRA_PROGRESS_STEPS.length - 1 : firstIncompleteIndex].code;
+    setSelectedTraStage(stage);
+    const firstFactorCode = TRA_STAGE_FACTORS[stage]?.[0]?.code;
+    if (firstFactorCode) {
+      const savedFactor = progress.find(item => item.code === stage)?.factors?.find(factor => factor.code === firstFactorCode);
+      setQuickTraUpdate({ stage, factorCode: firstFactorCode, status: savedFactor?.status || '', date: savedFactor?.date || '' });
+    }
+  }, [id, lead?._id]);
 
   useEffect(() => {
     calculateCRSPoints();
@@ -709,7 +731,7 @@ export default function LeadDetail() {
       setLead(previous => ({ ...previous, traProgress: updatedProgress }));
       const step = TRA_PROGRESS_STEPS[stepIndex];
       try {
-        await axios.post('/api/activities', { leadId: id, type: 'TRA_STAGE_UPDATE', body: `TRA stage ${step.title} marked completed: ${lead.fullName || 'Client'}` });
+        await axios.post('/api/activities', { leadId: id, type: 'TRA_STAGE_UPDATE', traStage: step.code, body: `TRA stage ${step.title} marked completed: ${lead.fullName || 'Client'}` });
         await refreshActivities();
       } catch (error) {
         console.error('Could not record TRA stage activity', error);
@@ -766,6 +788,7 @@ export default function LeadDetail() {
         await axios.post('/api/activities', {
           leadId: id,
           type: 'TRA_FACTOR_UPDATE',
+          traStage: stepCode,
           body: `${factor?.name || factorCode}: ${lead.fullName || 'Client'} → ${status}${dateText}`,
         });
         await refreshActivities();
@@ -1036,6 +1059,7 @@ export default function LeadDetail() {
     try {
       const formData = new FormData();
       formData.append('body', traNoteDraft.trim());
+      formData.append('traStage', selectedTraStage);
       await axios.post(`/api/leads/${id}/notes`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
       const response = await axios.get(`/api/leads/${id}/notes`);
       setNotes(response.data);
@@ -1101,6 +1125,9 @@ export default function LeadDetail() {
     return { ...step, status, startDate: savedStep?.startDate || '', endDate: savedStep?.endDate || '', factors, savedFactors: savedStep?.factors || [] };
   });
   const activeTraStepIndex = traProgress.findIndex(step => step.status === 'IN_PROGRESS');
+  const selectedTraStepIndex = Math.max(0, traProgress.findIndex(step => step.code === selectedTraStage));
+  const selectedTraStep = traProgress[selectedTraStepIndex];
+  const nextTraStep = traProgress[selectedTraStepIndex + 1];
   const isTraView = isTraLead || new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
   const leadsReturnPath = isTraView ? '/leads?serviceType=TRA' : '/leads';
   const allRelatedLeads = lead.relatedLeads?.length ? lead.relatedLeads : [{
@@ -1119,8 +1146,13 @@ export default function LeadDetail() {
   const relatedLeadOptions = isTraView && traRelatedLeads.length ? traRelatedLeads : allRelatedLeads;
 
   const filteredNotes = notes.filter(n =>
-    n.body?.toLowerCase().includes(notesSearchQuery.toLowerCase()) ||
-    n.creatorName?.toLowerCase().includes(notesSearchQuery.toLowerCase())
+    (!isTraLead || (n.traStage || 'PSA') === selectedTraStage) && (
+      n.body?.toLowerCase().includes(notesSearchQuery.toLowerCase()) ||
+      n.creatorName?.toLowerCase().includes(notesSearchQuery.toLowerCase())
+    )
+  );
+  const displayedActivities = activities.filter(activity =>
+    !isTraLead || !activity.traStage || activity.traStage === selectedTraStage
   );
 
   const feeTotalsByCurrency = (invoices || []).filter(invoice => invoice.status !== 'VOID').reduce((totals, invoice) => {
@@ -1180,6 +1212,21 @@ export default function LeadDetail() {
       </div>
     </div>
   );
+
+  const selectTraStage = (stageCode) => {
+    setSelectedTraStage(stageCode);
+    setActiveTab('process');
+    const firstFactorCode = TRA_STAGE_FACTORS[stageCode]?.[0]?.code;
+    if (!firstFactorCode) return;
+    const saved = traProgress.find(step => step.code === stageCode)?.factors?.find(factor => factor.code === firstFactorCode);
+    const draft = traFactorDrafts[stageCode]?.[firstFactorCode];
+    setQuickTraUpdate({
+      stage: stageCode,
+      factorCode: firstFactorCode,
+      status: draft?.status ?? saved?.status ?? '',
+      date: draft?.date ?? saved?.date ?? '',
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -1346,7 +1393,7 @@ export default function LeadDetail() {
                   <span className={`absolute left-0 top-0 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ${completed ? 'bg-emerald-600' : inProgress ? 'bg-amber-500' : 'border border-slate-200 bg-slate-100 text-slate-500'}`}>
                     {completed ? <Check className="h-4 w-4" /> : locked ? <Lock className="h-3.5 w-3.5" /> : index + 1}
                   </span>
-                  <div className={`rounded-lg px-2 py-2 ${inProgress ? 'border border-amber-300 bg-amber-50/70' : ''} ${locked ? 'opacity-60' : ''}`}>
+                  <button type="button" onClick={() => selectTraStage(step.code)} className={`w-full rounded-lg px-2 py-2 text-left transition-colors ${inProgress ? 'border border-amber-300 bg-amber-50/70' : selectedTraStage === step.code ? 'border border-emerald-200 bg-emerald-50/60' : ''} ${locked ? 'opacity-60' : ''}`}>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-extrabold text-slate-800">{step.code}</span>
                       <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${completed ? 'bg-emerald-100 text-emerald-800' : inProgress ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'}`}>
@@ -1356,7 +1403,7 @@ export default function LeadDetail() {
                     <p className="mt-1 text-xs text-slate-600">{step.code} – {step.title}</p>
                     <p className="mt-1 text-xs text-slate-500">{dateRange || (locked ? 'Locked' : completed ? 'Completed' : 'In progress')}</p>
                     {locked && <p className="mt-2 text-[10px] font-medium uppercase text-slate-500">Locked</p>}
-                  </div>
+                  </button>
                 </div>
               );
             })}
@@ -1982,6 +2029,7 @@ export default function LeadDetail() {
               <p className="mt-1 mb-5 text-sm text-slate-500">Complete each stage to unlock the next one.</p>
               <div className="space-y-3">
                 {traProgress.map((step, index) => {
+                  if (step.code !== selectedTraStage) return null;
                   const completed = step.status === 'COMPLETED';
                   const inProgress = step.status === 'IN_PROGRESS';
                   const locked = step.status === 'LOCKED';
@@ -2055,7 +2103,13 @@ export default function LeadDetail() {
                   );
                 })}
               </div>
-              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ Next step: Lodge PSA application and record the outcome when received.</div>
+              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+                ⓘ {selectedTraStep.status === 'LOCKED'
+                  ? `Complete the earlier stage to unlock ${selectedTraStep.code}.`
+                  : nextTraStep
+                    ? `Next step: ${nextTraStep.code} – ${nextTraStep.title}.`
+                    : 'All TRA stages are complete.'}
+              </div>
             </div>
           </div>
         ) : (
@@ -2100,7 +2154,7 @@ export default function LeadDetail() {
         {/* ================= TAB 4: FILE NOTES (Pic 3 & 4 style) ================= */}
         {selectedTab === 'file-notes' && (isTraLead ? (
           <div className="space-y-5 animate-fade-in">
-            <h3 className="text-lg font-semibold text-slate-900">Notes & Follow-up</h3>
+            <h3 className="text-lg font-semibold text-slate-900">{selectedTraStage} — Notes & Follow-up</h3>
             <form onSubmit={handleAddTraNote} className="space-y-4">
               <textarea maxLength={5000} value={traNoteDraft} onChange={event => setTraNoteDraft(event.target.value)} placeholder="Add a note about this TRA file" className="min-h-28 w-full rounded-lg border border-[#d6ded5] bg-white p-4 text-sm focus:border-emerald-700 focus:outline-none" />
               <button type="submit" disabled={savingTraNote || !traNoteDraft.trim()} className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{savingTraNote ? 'Adding…' : 'Add note'}</button>
@@ -2265,9 +2319,9 @@ export default function LeadDetail() {
         {/* ================= TAB 5: DOCUMENTS ================= */}
         {selectedTab === 'documents' && (isTraLead ? (
           <div className="space-y-5 animate-fade-in">
-            <p className="text-sm text-slate-600">Upload PSA, EVR, SPR, ECF, and JRWA documents for this file.</p>
+            <p className="text-sm text-slate-600">Upload required documents for the {selectedTraStage} stage.</p>
             <div className="space-y-3">
-              {TRA_REQUIRED_DOCUMENTS.map(requiredName => {
+              {(TRA_STAGE_DOCUMENTS[selectedTraStage] || []).map(requiredName => {
                 const category = `TRA - ${requiredName}`;
                 const categoryDocs = documents.filter(document => document.category === category);
                 return (
@@ -2285,6 +2339,7 @@ export default function LeadDetail() {
                 );
               })}
             </div>
+            {!TRA_STAGE_DOCUMENTS[selectedTraStage]?.length && <p className="rounded-lg border border-dashed border-[#d6ded5] p-6 text-center text-sm text-slate-500">No required documents for {selectedTraStage} at this stage.</p>}
           </div>
         ) : (
           <div className="space-y-6">
@@ -2920,7 +2975,7 @@ export default function LeadDetail() {
             <div className="flex justify-between items-center border-b pb-2 mb-6">
               <div className="flex items-center space-x-2">
                 <Activity className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Activity Log</h3>
+                <h3 className="text-md font-extrabold text-slate-800 tracking-tight">{isTraLead ? `${selectedTraStage} — Activity Log` : 'Activity Log'}</h3>
               </div>
               <button
                 onClick={() => setFollowUpModalOpen(true)}
@@ -2931,10 +2986,10 @@ export default function LeadDetail() {
             </div>
 
             <div className="space-y-2.5">
-              {activities.length === 0 ? (
+              {displayedActivities.length === 0 ? (
                 <p className="text-slate-400 text-sm text-center py-6">No activity has been recorded for this lead yet.</p>
               ) : (
-                activities.map(act => (
+                displayedActivities.map(act => (
                   <div key={act._id} className="rounded-lg border border-[#d6e0d7] bg-white px-4 py-3">
                     <p className="text-sm text-slate-800 whitespace-pre-wrap">{act.body || act.subject || `${act.type || 'Activity'} recorded`}</p>
                     <p className="mt-1 text-xs text-slate-500">
@@ -2947,7 +3002,7 @@ export default function LeadDetail() {
           </div>
         )}
 
-        {isTraLead && ['process', 'documents', 'file-notes'].includes(selectedTab) && renderTraQuickUpdate()}
+        {isTraLead && ['process', 'documents', 'file-notes'].includes(selectedTab) && TRA_STAGE_FACTORS[selectedTraStage]?.length > 0 && renderTraQuickUpdate()}
 
         {/* ================= TAB 10: VISITS ================= */}
         {/* {activeTab === 'visits' && (
@@ -3474,6 +3529,7 @@ export default function LeadDetail() {
         isOpen={followUpModalOpen}
         onClose={() => setFollowUpModalOpen(false)}
         leadId={id}
+        traStage={isTraLead ? selectedTraStage : undefined}
         onSuccess={() => fetchData()}
       />
 

@@ -17,6 +17,17 @@ router = APIRouter(prefix="/api/documents", tags=["documents"])
 AGREEMENT_CATEGORIES = {"Client Agreement", "Payment Agreement"}
 
 
+def _tra_stage_for_document_category(category):
+    upper_category = str(category or "").upper()
+    if "PSA" in upper_category:
+        return "PSA"
+    if any(code in upper_category for code in ("EVR", "SPR", "ECF")):
+        return "JRE"
+    if "JRWA" in upper_category:
+        return "JRWA"
+    return None
+
+
 def _check_lead_access(lead_id, current_user):
     if not ObjectId.is_valid(str(lead_id)):
         raise HTTPException(status_code=400, detail="Invalid lead ID")
@@ -161,7 +172,7 @@ async def upload_lead_document(
         }
         db.documents.insert_one(doc)
         if is_tra_lead(lead) or "TRA" in category.upper():
-            log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD")
+            log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD", _tra_stage_for_document_category(category))
         return {"message": "Document uploaded"}
 
     safe_filename = f"{int(datetime.now().timestamp())}_{file.filename.replace(' ', '_')}"
@@ -183,7 +194,7 @@ async def upload_lead_document(
     }
     db.documents.insert_one(doc)
     if is_tra_lead(lead) or "TRA" in category.upper():
-        log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD")
+        log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD", _tra_stage_for_document_category(category))
     return {"message": "Document uploaded"}
 
 @router.get("/lead/{lead_id}")
@@ -214,11 +225,12 @@ def delete_document(doc_id: str, current_user = Depends(get_current_user)):
     lead = db.leads.find_one({"_id": doc.get("leadId")}, {"_id": 1, "preferredVisa": 1, "serviceType": 1, "visaType": 1, "services": 1})
     should_log_tra_delete = is_tra_lead(lead) or "TRA" in str(doc.get("category", "")).upper()
     delete_activity = f"TRA document deleted: {doc.get('category') or 'Document'} — {doc.get('originalFileName') or doc.get('name') or 'file'}"
+    document_stage = _tra_stage_for_document_category(doc.get("category"))
     if doc.get("gridFsId"):
         gridfs.GridFS(db).delete(doc["gridFsId"])
         db.documents.delete_one({"_id": oid})
         if should_log_tra_delete:
-            log_tra_activity(doc.get("leadId"), current_user["_id"], delete_activity, "TRA_DOCUMENT_DELETE")
+            log_tra_activity(doc.get("leadId"), current_user["_id"], delete_activity, "TRA_DOCUMENT_DELETE", document_stage)
         return {"message": "Document deleted"}
     base = pathlib.Path(UPLOAD_DIR).resolve()
     file_path = (base / doc["storedPath"]).resolve()
@@ -230,7 +242,7 @@ def delete_document(doc_id: str, current_user = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail="Could not remove the file. Please try again.")
     db.documents.delete_one({"_id": oid})
     if should_log_tra_delete:
-        log_tra_activity(doc.get("leadId"), current_user["_id"], delete_activity, "TRA_DOCUMENT_DELETE")
+        log_tra_activity(doc.get("leadId"), current_user["_id"], delete_activity, "TRA_DOCUMENT_DELETE", document_stage)
     return {"message": "Document deleted"}
 
 

@@ -1356,7 +1356,10 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
     })
     if is_tra_lead(lead):
         label = "documents" if reminder_type == "DOCUMENT_REMINDER" else "fees"
-        log_tra_activity(lead_oid, current_user["_id"], f"TRA reminder sent for pending {label}: {', '.join(items)}", "TRA_REMINDER")
+        tra_stage = payload.get("traStage")
+        if tra_stage not in ("PSA", "JRE", "JRWA", "JRFA"):
+            tra_stage = None
+        log_tra_activity(lead_oid, current_user["_id"], f"TRA reminder sent for pending {label}: {', '.join(items)}", "TRA_REMINDER", tra_stage)
     return {"message": "Reminder email sent successfully.", "recipientEmail": recipient}
 
 
@@ -1933,6 +1936,7 @@ async def create_lead_note(
     sendToStaff: bool = Form(False),
     sendToOthers: bool = Form(False),
     othersEmails: str = Form(None),
+    traStage: str = Form(None),
     file: UploadFile = File(None),
     current_user=Depends(get_current_user)
 ):
@@ -1988,7 +1992,8 @@ async def create_lead_note(
         "attachment": attachment,
         "createdAt": datetime.now(timezone.utc),
         "createdBy": ObjectId(current_user["_id"]),
-        "creatorName": current_user.get("name", "Unknown User")
+        "creatorName": current_user.get("name", "Unknown User"),
+        "traStage": traStage if is_tra_lead(lead) and traStage in ("PSA", "JRE", "JRWA", "JRFA") else None,
     }
 
     result = db.notes.insert_one(note_doc)
@@ -2029,7 +2034,8 @@ async def create_lead_note(
         "userId": ObjectId(current_user["_id"]),
         "type": "FILE_NOTE",
         "body": f"Added File Note: {body[:100]}...",
-        "createdAt": datetime.now(timezone.utc)
+        "createdAt": datetime.now(timezone.utc),
+        **({"traStage": traStage} if is_tra_lead(lead) and traStage in ("PSA", "JRE", "JRWA", "JRFA") else {}),
     })
 
     return {"message": "File Note created successfully", "id": note_id}

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, Phone, Calendar, Clock, Star } from 'lucide-react';
 import axios from 'axios';
 
-export default function FollowUpModal({ isOpen, onClose, leadId, onSuccess }) {
+export default function FollowUpModal({ isOpen, onClose, leadId, onSuccess, traStage }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   
@@ -35,6 +35,7 @@ export default function FollowUpModal({ isOpen, onClose, leadId, onSuccess }) {
       await axios.post('/api/activities', {
         ...formData,
         leadId,
+        ...(traStage ? { traStage } : {}),
       });
 
       // If lead quality is updated, we also need to patch the lead
