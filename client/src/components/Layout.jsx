@@ -3,7 +3,7 @@ import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut,
-  UserPlus, Globe, Building2, Shield, Menu, ArrowRightLeft, User, Plane, FolderCheck,
+  UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
   ClipboardList, HeartHandshake, CalendarClock
 } from 'lucide-react';
 import './Layout.css';
@@ -52,12 +52,6 @@ export default function Layout() {
       path: '/leads',
       icon: Users,
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
-    },
-    {
-      name: 'Lead Transfer',
-      path: '/leads/transfer',
-      icon: ArrowRightLeft,
-      roles: ['CEO', 'DIRECTOR'],
     },
     {
       name: 'Finance',
