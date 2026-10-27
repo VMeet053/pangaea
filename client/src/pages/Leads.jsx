@@ -220,7 +220,9 @@ export default function Leads() {
       lead.visaType,
       ...(Array.isArray(lead.services) ? lead.services.flatMap(service => [service.serviceType, service.preferredVisa, service.visaType]) : []),
     ].map(type => String(type || '').trim().toUpperCase());
-    const matchesServiceType = !serviceTypeParam || leadServiceTypes.includes(serviceTypeParam.toUpperCase());
+    const matchesServiceType = serviceTypeParam
+      ? leadServiceTypes.includes(serviceTypeParam.toUpperCase())
+      : !leadServiceTypes.includes('TRA');
     return matchesSearch && matchesStatus && matchesSource && matchesService && matchesServiceType;
   });
 
