@@ -23,10 +23,23 @@ const getLeadServiceNames = (lead) => {
   const selectedServices = Array.isArray(lead.services) && lead.services.length
     ? lead.services
     : [{ productLine: lead.productLine, customServiceName: lead.customServiceName }];
+  const visaType = String(lead.preferredVisa || lead.visaType || lead.serviceType || '').trim();
+  const visaTypeLabel = ({
+    Student: 'Student Visa',
+    Visitor: 'Visitor Visa',
+    PR: 'PR Visa',
+  })[visaType] || visaType;
+  const countries = {
+    CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia',
+  };
 
   return [...new Set(selectedServices.map(service => {
     if (service.productLine === 'OTHER') {
       return service.customServiceName?.trim() || getServiceDisplayName('OTHER');
+    }
+    if (visaTypeLabel) {
+      const country = countries[service.productLine || lead.productLine];
+      return country ? `${visaTypeLabel} - (${country})` : visaTypeLabel;
     }
     return getServiceDisplayName(service.productLine || lead.productLine);
   }).filter(Boolean))];
