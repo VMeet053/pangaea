@@ -74,6 +74,11 @@ const TRA_STAGE_FACTORS = {
     { code: 'APPLICATION_SUBMITTED', name: 'Application Submitted', statuses: ['Pending', 'Applied'], completedStatus: 'Applied' },
     { code: 'OUTCOME_RECEIVED', name: 'Outcome Received', statuses: ['Pending', 'Received'], completedStatus: 'Received' },
   ],
+  JRE: [
+    { code: 'APPLICATION_SUBMITTED', name: 'Application Submitted', statuses: ['Pending', 'Applied'], completedStatus: 'Applied' },
+    { code: 'EMPLOYMENT_EVIDENCE', name: 'Employment Evidence (SPR / EVR / ECF)', statuses: ['Pending', 'Submitted'], completedStatus: 'Submitted' },
+    { code: 'REGISTRATION_APPROVED', name: 'Registration Approved / JRE Start Date', statuses: ['Pending', 'Received'], completedStatus: 'Received' },
+  ],
 };
 const TRA_REQUIRED_DOCUMENTS = ['PSA', 'EVR', 'SPR', 'ECF', 'JRWA'];
 
@@ -718,38 +723,38 @@ export default function LeadDetail() {
 
   const updateTraFactor = async (stepCode, factorCode, updates, currentProgress) => {
     if (!canEditLeads || savingTraStep) return;
+    const stepIndex = TRA_PROGRESS_STEPS.findIndex(step => step.code === stepCode);
+    if (stepIndex < 0 || currentProgress[stepIndex]?.status === 'LOCKED') return;
     setSavingTraStep(true);
     const updatedProgress = currentProgress.map(step => step.code !== stepCode ? step : ({
       ...step,
       factors: (step.factors || []).map(factor => factor.code === factorCode ? { ...factor, ...updates } : factor),
     }));
-    if (stepCode === 'PSA') {
-      const psa = updatedProgress.find(step => step.code === 'PSA');
-      const factorsComplete = (psa?.factors || []).length > 0 && psa.factors.every(factor => factor.status === factor.completedStatus);
-      if (factorsComplete) {
-        const today = new Date().toISOString().slice(0, 10);
-        updatedProgress.forEach((step, index) => {
-          if (step.code === 'PSA') {
-            step.status = 'COMPLETED';
-            step.endDate = step.endDate || today;
-            step.startDate = step.startDate || today;
-          } else if (index === 1 && step.status === 'LOCKED') {
-            step.status = 'IN_PROGRESS';
-            step.startDate = today;
-            step.endDate = '';
-          }
-        });
-      } else if (psa?.status === 'COMPLETED') {
-        psa.status = 'IN_PROGRESS';
-        psa.endDate = '';
-        updatedProgress.forEach((step, index) => {
-          if (index > 0) {
-            step.status = 'LOCKED';
-            step.startDate = '';
-            step.endDate = '';
-          }
-        });
+    const currentStepIndex = updatedProgress.findIndex(step => step.code === stepCode);
+    const currentStep = updatedProgress[currentStepIndex];
+    const factorsComplete = (currentStep?.factors || []).length > 0 && currentStep.factors.every(factor => factor.status === factor.completedStatus);
+    const today = new Date().toISOString().slice(0, 10);
+    if (factorsComplete) {
+      currentStep.status = 'COMPLETED';
+      currentStep.startDate = currentStep.startDate || today;
+      currentStep.endDate = currentStep.endDate || today;
+      const nextStep = updatedProgress[currentStepIndex + 1];
+      if (nextStep?.status === 'LOCKED') {
+        nextStep.status = 'IN_PROGRESS';
+        nextStep.startDate = today;
+        nextStep.endDate = '';
       }
+    } else {
+      currentStep.status = 'IN_PROGRESS';
+      currentStep.startDate = currentStep.startDate || today;
+      currentStep.endDate = '';
+      updatedProgress.forEach((step, index) => {
+        if (index > currentStepIndex) {
+          step.status = 'LOCKED';
+          step.startDate = '';
+          step.endDate = '';
+        }
+      });
     }
     try {
       await axios.patch(`/api/leads/${id}`, { traProgress: updatedProgress });
@@ -1143,8 +1148,14 @@ export default function LeadDetail() {
       <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-600">Quick Update — One Factor at a Time</h4>
       <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1.4fr_1fr_1fr_auto]">
         <label className="block text-sm font-medium text-slate-700">Stage
-          <select value={quickTraUpdate.stage} onChange={event => setQuickTraUpdate(previous => ({ ...previous, stage: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
-            <option value="PSA">PSA</option>
+          <select value={quickTraUpdate.stage} onChange={event => {
+            const stage = event.target.value;
+            const factorCode = (TRA_STAGE_FACTORS[stage] || [])[0]?.code || '';
+            const saved = traProgress.find(item => item.code === stage)?.factors?.find(item => item.code === factorCode);
+            const draft = traFactorDrafts[stage]?.[factorCode];
+            setQuickTraUpdate({ stage, factorCode, status: draft?.status ?? saved?.status ?? '', date: draft?.date ?? saved?.date ?? '' });
+          }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+            {Object.keys(TRA_STAGE_FACTORS).map(stage => <option key={stage} value={stage}>{stage}</option>)}
           </select>
         </label>
         <label className="block text-sm font-medium text-slate-700">Factor
@@ -1165,7 +1176,7 @@ export default function LeadDetail() {
         <label className="block text-sm font-medium text-slate-700">Date
           <input type="date" value={quickTraUpdate.date} onChange={event => setQuickTraUpdate(previous => ({ ...previous, date: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
         </label>
-        <button type="button" disabled={!canEditLeads || savingTraStep || !quickTraUpdate.factorCode || !quickTraUpdate.status || !quickTraUpdate.date} onClick={() => updateTraFactor(quickTraUpdate.stage, quickTraUpdate.factorCode, { status: quickTraUpdate.status, date: quickTraUpdate.date }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>
+        <button type="button" disabled={!canEditLeads || traProgress.find(step => step.code === quickTraUpdate.stage)?.status === 'LOCKED' || savingTraStep || !quickTraUpdate.factorCode || !quickTraUpdate.status || !quickTraUpdate.date} onClick={() => updateTraFactor(quickTraUpdate.stage, quickTraUpdate.factorCode, { status: quickTraUpdate.status, date: quickTraUpdate.date }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>
       </div>
     </div>
   );
@@ -2016,18 +2027,18 @@ export default function LeadDetail() {
                                 </div>
                                 <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
                                   <label className="block text-sm font-medium text-slate-700">Date
-                                    <input type="date" value={draft.date || ''} disabled={!canEditLeads} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], date: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+                                    <input type="date" value={draft.date || ''} disabled={!canEditLeads || locked} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], date: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
                                   </label>
                                   <label className="block text-sm font-medium text-slate-700">Status
-                                    <select value={draft.status || ''} disabled={!canEditLeads} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], status: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+                                    <select value={draft.status || ''} disabled={!canEditLeads || locked} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], status: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
                                       <option value="">Select status</option>
                                       {factor.statuses.map(status => <option key={status} value={status}>{status}</option>)}
                                     </select>
                                   </label>
-                                  {canEditLeads && <button type="button" disabled={savingTraStep || !draft.date || !draft.status} onClick={() => updateTraFactor(step.code, factor.code, { status: draft.status, date: draft.date, notes: draft.notes || '' }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>}
+                                  {canEditLeads && <button type="button" disabled={locked || savingTraStep || !draft.date || !draft.status} onClick={() => updateTraFactor(step.code, factor.code, { status: draft.status, date: draft.date, notes: draft.notes || '' }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>}
                                 </div>
                                 <label className="mt-3 block text-sm font-medium text-slate-700">Notes
-                                  <textarea maxLength={500} value={draft.notes || ''} disabled={!canEditLeads} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], notes: event.target.value } } }))} placeholder={`Add any notes related to ${factor.name}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+                                  <textarea maxLength={500} value={draft.notes || ''} disabled={!canEditLeads || locked} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], notes: event.target.value } } }))} placeholder={`Add any notes related to ${factor.name}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
                                 </label>
                                 <div className="mt-1 text-right text-xs text-slate-500">{(draft.notes || '').length}/500</div>
                               </div>
