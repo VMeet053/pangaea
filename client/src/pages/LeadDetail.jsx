@@ -165,6 +165,7 @@ export default function LeadDetail() {
   const [selectedService, setSelectedService] = useState('');
   const [customServiceName, setCustomServiceName] = useState('');
   const [assessmentBody, setAssessmentBody] = useState('');
+  const [mainAssessment, setMainAssessment] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [assigneeUser, setAssigneeUser] = useState('');
   const [followupType, setFollowupType] = useState('');
@@ -450,9 +451,7 @@ export default function LeadDetail() {
         serviceType,
         customServiceName: serviceType === 'Other' ? customServiceName.trim() : '',
         assessmentBody: serviceType === 'TRA' ? assessmentBody : '',
-        mainAssessment: serviceType === 'TRA'
-          ? AU_SKILLS_ASSESSMENTS.find(option => option.body === assessmentBody)?.mainAssessment || ''
-          : '',
+        mainAssessment: serviceType === 'TRA' ? mainAssessment : '',
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -469,6 +468,7 @@ export default function LeadDetail() {
       setSelectedService('');
       setCustomServiceName('');
       setAssessmentBody('');
+      setMainAssessment('');
       setServiceSearch('');
       setAssigneeUser('');
       setFollowupType('');
@@ -3089,6 +3089,7 @@ export default function LeadDetail() {
                       setServiceSearch('');
                       setCustomServiceName('');
                       setAssessmentBody('');
+                      setMainAssessment('');
                     }}
                     className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
                     required
@@ -3156,7 +3157,11 @@ export default function LeadDetail() {
                       </label>
                       <select
                         value={assessmentBody}
-                        onChange={(e) => setAssessmentBody(e.target.value)}
+                        onChange={(e) => {
+                          const selectedBody = e.target.value;
+                          setAssessmentBody(selectedBody);
+                          setMainAssessment(AU_SKILLS_ASSESSMENTS.find(option => option.body === selectedBody)?.mainAssessment || '');
+                        }}
                         className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
                         required
                       >
@@ -3167,14 +3172,19 @@ export default function LeadDetail() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-500 mb-1">Main Assessment</label>
-                      <textarea
-                        value={AU_SKILLS_ASSESSMENTS.find(option => option.body === assessmentBody)?.mainAssessment || ''}
-                        readOnly
-                        rows={3}
-                        placeholder="Select an assessment body to view its main assessment"
-                        className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2.5 px-3 text-sm text-slate-700 resize-none"
-                      />
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Main Assessment Area</label>
+                      <select
+                        value={mainAssessment}
+                        onChange={(e) => setMainAssessment(e.target.value)}
+                        disabled={!assessmentBody}
+                        className="w-full rounded-lg border border-slate-300 bg-white py-2.5 px-3 text-sm text-slate-700 disabled:bg-slate-50"
+                        required
+                      >
+                        <option value="">Select Main Assessment Area</option>
+                        {[...new Set(AU_SKILLS_ASSESSMENTS.map(option => option.mainAssessment))].map(area => (
+                          <option key={area} value={area}>{area}</option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 )}
