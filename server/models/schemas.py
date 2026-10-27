@@ -232,6 +232,9 @@ class LeadCreate(BaseModel):
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
     traSecurityQA: Optional[str] = None
+    traProgram: Optional[str] = None
+    traCollege: Optional[str] = None
+    traCourse: Optional[str] = None
     traProgress: Optional[List[TraProgressStep]] = None
     visaExpiryDate: Optional[str] = None
     maritalStatus: Optional[str] = None
@@ -331,6 +334,9 @@ class LeadUpdate(BaseModel):
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
     traSecurityQA: Optional[str] = None
+    traProgram: Optional[str] = None
+    traCollege: Optional[str] = None
+    traCourse: Optional[str] = None
     traProgress: Optional[List[TraProgressStep]] = None
     visaExpiryDate: Optional[str] = None
     maritalStatus: Optional[str] = None

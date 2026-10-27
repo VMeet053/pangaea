@@ -59,6 +59,7 @@ export default function Leads() {
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
   const serviceTypeParam = searchParams.get('serviceType');
+  const isTraList = serviceTypeParam?.toUpperCase() === 'TRA';
   const leadDetailsSuffix = serviceTypeParam?.toUpperCase() === 'TRA' ? '?serviceType=TRA' : '';
 
   const [leads, setLeads] = useState([]);
@@ -229,6 +230,28 @@ export default function Leads() {
   const totalPages = Math.ceil(filteredLeads.length / perPage) || 1;
   const paginatedLeads = filteredLeads.slice((currentPage - 1) * perPage, currentPage * perPage);
 
+  const getTraStage = (lead) => {
+    const steps = ['PSA', 'JRE', 'JRWA', 'JRFA'];
+    const progress = Array.isArray(lead.traProgress) ? lead.traProgress : [];
+    return steps.find(code => progress.find(step => step.code === code)?.status?.toUpperCase() !== 'COMPLETED') || 'Completed';
+  };
+
+  const formatTraFees = (lead) => {
+    const totals = lead.serviceFeeTotals || [];
+    if (totals.length) {
+      return totals.map(({ currency, total, due }) => ({
+        amount: `${currency ? `${currency} ` : ''}${Number(total || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        status: Number(due || 0) > 0 ? 'Due' : 'Paid',
+      }));
+    }
+    const agreedTotal = ['tokenAmount', 'visaGrantAmount', 'remainingAmount']
+      .reduce((sum, field) => sum + (Number(String(lead[field] || '').replace(/,/g, '')) || 0), 0);
+    return agreedTotal > 0 ? [{
+      amount: `${lead.paymentCurrency ? `${lead.paymentCurrency} ` : ''}${agreedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      status: 'Due',
+    }] : [];
+  };
+
   const getStatusColor = (status) => {
     const colors = {
       NEW: 'bg-blue-100 text-blue-800 border-blue-200',
@@ -329,17 +352,16 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-sky-100">
-        <div className="hidden xl:grid xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
-          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
-          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
-          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Services</div>
-          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Status</div>
-          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Transfer</div>
-          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider text-right">Actions</div>
+      <div className={`bg-white rounded-xl shadow-sm border border-sky-100 ${isTraList ? 'overflow-x-auto' : ''}`}>
+        <div className={isTraList
+          ? 'grid min-w-[1120px] grid-cols-[minmax(210px,1.6fr)_minmax(115px,.9fr)_minmax(150px,1.2fr)_minmax(190px,1.5fr)_minmax(125px,1fr)_minmax(90px,.7fr)_minmax(130px,1fr)] bg-[#f5f7f4] border-b border-[#d9e1d8] px-4 py-3 rounded-t-xl'
+          : 'hidden xl:grid xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl'}>
+          {(isTraList ? ['Client Name', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees'] : ['Lead', 'Client', 'Services', 'Status', 'Transfer', 'Actions']).map(label => (
+            <div key={label} className="text-xs font-bold text-slate-700 uppercase tracking-wider">{label}</div>
+          ))}
         </div>
 
-        <div className="divide-y divide-slate-100">
+        <div className={isTraList ? 'divide-y divide-[#d9e1d8]' : 'divide-y divide-slate-100'}>
           {loading ? (
             <div className="px-6 py-12 text-center text-slate-500">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-sky-600 mx-auto mb-3"></div>
@@ -352,7 +374,31 @@ export default function Leads() {
               <p className="text-sm mt-1">Try adjusting your filters or <Link to="/leads/new" className="text-sky-600 hover:underline">create a new lead</Link></p>
             </div>
           ) : (
-            paginatedLeads.map((lead, idx) => (
+            paginatedLeads.map((lead, idx) => isTraList ? (
+              <div key={lead._id} className="grid min-w-[1120px] grid-cols-[minmax(210px,1.6fr)_minmax(115px,.9fr)_minmax(150px,1.2fr)_minmax(190px,1.5fr)_minmax(125px,1fr)_minmax(90px,.7fr)_minmax(130px,1fr)] items-center gap-3 px-4 py-4 text-sm text-slate-800 hover:bg-[#f7faf7]">
+                <div className="min-w-0">
+                  <Link to={`/leads/${lead._id}${leadDetailsSuffix}`} className="font-semibold text-[#17483b] hover:underline">{lead.fullName || '—'}</Link>
+                  <div className="truncate text-xs text-slate-600">{lead.email || '—'}</div>
+                  <div className="text-xs text-slate-500">{lead.traProgram || 'Job Ready Program'}</div>
+                </div>
+                <div>{lead.phone || lead.phoneNumbers?.find(phone => phone.isPreferred)?.contactNumber || '—'}</div>
+                <div className="min-w-0 truncate" title={lead.traCollege || lead.collegeName || lead.college || ''}>{lead.traCollege || lead.collegeName || lead.college || '—'}</div>
+                <div className="min-w-0 truncate" title={lead.traCourse || lead.courseName || lead.course || ''}>{lead.traCourse || lead.courseName || lead.course || '—'}</div>
+                <div>
+                  <div>{lead.currentVisaType || '—'}</div>
+                  {lead.visaExpiryDate && <div className="text-xs text-slate-500">{format(new Date(lead.visaExpiryDate), 'dd MMM yyyy')}</div>}
+                </div>
+                <div><span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">{getTraStage(lead)}</span></div>
+                <div className="space-y-1">
+                  {formatTraFees(lead).length ? formatTraFees(lead).map((fee, feeIndex) => (
+                    <div key={`${fee.amount}-${feeIndex}`}>
+                      <div>{fee.amount}</div>
+                      <span className={`inline-flex rounded border px-2 py-0.5 text-xs ${fee.status === 'Due' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>{fee.status}</span>
+                    </div>
+                  )) : <span className="text-slate-400">—</span>}
+                </div>
+              </div>
+            ) : (
               <div
                 key={lead._id}
                 className="grid grid-cols-1 xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] px-4 py-4 hover:bg-sky-50/50 transition-colors items-start xl:items-center gap-3 xl:gap-2 border-b border-slate-100"
@@ -545,7 +591,7 @@ export default function Leads() {
                 </div>
               </div>
             </div>
-          ))
+            ))
           )}
         </div>
 

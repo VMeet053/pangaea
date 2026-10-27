@@ -57,6 +57,9 @@ export default function EditLead() {
     traPassword: '',
     traSecurityQuestion: '',
     traSecurityAnswer: '',
+    traProgram: 'Job Ready Program',
+    traCollege: '',
+    traCourse: '',
     visaExpiryDate: '',
     maritalStatus: '',
     passportNumber: '',
@@ -628,6 +631,9 @@ export default function EditLead() {
       traPassword: isTraService ? formData.traPassword : '',
       traSecurityQuestion: isTraService ? formData.traSecurityQuestion : '',
       traSecurityAnswer: isTraService ? formData.traSecurityAnswer : '',
+      traProgram: isTraService ? formData.traProgram : '',
+      traCollege: isTraService ? formData.traCollege : '',
+      traCourse: isTraService ? formData.traCourse : '',
       traSecurityQA: '',
       fullName: `${formData.firstName} ${formData.lastName}`.trim(),
       phone: prefPhone && prefPhone.contactNumber ? `${prefPhone.contactCode} ${prefPhone.contactNumber}`.trim() : '',
@@ -774,6 +780,18 @@ export default function EditLead() {
                 <div>
                   <label className={labelClass}>Security Answer</label>
                   <input type="text" name="traSecurityAnswer" value={formData.traSecurityAnswer || ''} onChange={handleChange} className={getInputClass('traSecurityAnswer')} autoComplete="off" />
+                </div>
+                <div>
+                  <label className={labelClass}>Program</label>
+                  <input type="text" name="traProgram" value={formData.traProgram || ''} onChange={handleChange} className={getInputClass('traProgram')} />
+                </div>
+                <div>
+                  <label className={labelClass}>College</label>
+                  <input type="text" name="traCollege" value={formData.traCollege || ''} onChange={handleChange} className={getInputClass('traCollege')} />
+                </div>
+                <div>
+                  <label className={labelClass}>Course</label>
+                  <input type="text" name="traCourse" value={formData.traCourse || ''} onChange={handleChange} className={getInputClass('traCourse')} />
                 </div>
               </div>
             )}

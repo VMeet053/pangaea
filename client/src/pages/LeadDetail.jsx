@@ -1051,12 +1051,15 @@ export default function LeadDetail() {
 
         {isTraLead ? (
           <div className="w-full rounded-xl border border-[#F2ECE4] bg-white/90 p-4 shadow-sm">
-            <div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4 2xl:grid-cols-7">
               {[
                 ['Mobile', lead.phone || lead.phoneNumbers?.find(phone => phone.isPreferred)?.contactNumber],
                 ['Email', lead.email || lead.emailAddresses?.find(email => email.isPreferred)?.emailAddress],
                 ['Current Visa', lead.currentVisaType],
                 ['Service Fees', serviceFeeSummary],
+                ['Username', lead.traUsername],
+                ['Password', lead.traPassword],
+                ['Security Q&A', [lead.traSecurityQuestion || lead.traSecurityQA, lead.traSecurityAnswer].filter(Boolean).join(' · ')],
               ].map(([label, value]) => (
                 <div key={label} className="min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</div>

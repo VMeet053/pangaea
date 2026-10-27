@@ -1147,6 +1147,28 @@ def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
         else:
             serialized["ownerName"] = "Unassigned"
         leads.append(serialized)
+
+    # Attach invoice totals to the scoped lead rows for the TRA overview table.
+    lead_ids = [ObjectId(lead["_id"]) for lead in leads]
+    fee_totals = {}
+    if lead_ids:
+        for invoice in db.invoices.find(
+            {"leadId": {"$in": lead_ids}, "status": {"$ne": "VOID"}},
+            {"leadId": 1, "currency": 1, "totalAmount": 1, "paidAmount": 1},
+        ):
+            key = (str(invoice["leadId"]), invoice.get("currency") or "")
+            totals = fee_totals.setdefault(key, {"total": 0, "due": 0})
+            total = float(invoice.get("totalAmount") or 0)
+            paid = float(invoice.get("paidAmount") or 0)
+            totals["total"] += total
+            totals["due"] += max(0, total - paid)
+
+    for lead in leads:
+        lead["serviceFeeTotals"] = [
+            {"currency": currency, **amounts}
+            for (lead_id, currency), amounts in fee_totals.items()
+            if lead_id == lead["_id"]
+        ]
     return leads
 
 
