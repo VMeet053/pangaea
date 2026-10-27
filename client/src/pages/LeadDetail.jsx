@@ -926,6 +926,27 @@ export default function LeadDetail() {
     n.creatorName?.toLowerCase().includes(notesSearchQuery.toLowerCase())
   );
 
+  const feeTotalsByCurrency = (invoices || []).filter(invoice => invoice.status !== 'VOID').reduce((totals, invoice) => {
+    const currency = invoice.currency || lead.paymentCurrency || '';
+    const total = Number(invoice.totalAmount) || 0;
+    const paid = Number(invoice.paidAmount) || 0;
+    totals[currency] ||= { total: 0, due: 0 };
+    totals[currency].total += total;
+    totals[currency].due += Math.max(0, total - paid);
+    return totals;
+  }, {});
+  const serviceFeeSummary = Object.entries(feeTotalsByCurrency).length
+    ? Object.entries(feeTotalsByCurrency).map(([currency, amounts]) =>
+      `${currency ? `${currency} ` : ''}${amounts.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · ${amounts.due > 0 ? 'Due' : 'Paid'}`
+    ).join(' / ')
+    : (() => {
+      const agreedTotal = ['tokenAmount', 'visaGrantAmount', 'remainingAmount']
+        .reduce((total, key) => total + (Number(String(lead[key] || '').replace(/,/g, '')) || 0), 0);
+      return agreedTotal > 0
+        ? `${lead.paymentCurrency ? `${lead.paymentCurrency} ` : ''}${agreedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Due`
+        : 'Not provided';
+    })();
+
   return (
     <div className="space-y-6">
       {loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{loadError}</div>}
@@ -960,20 +981,44 @@ export default function LeadDetail() {
               LEAD ID: {lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 mt-4 text-xs font-semibold text-slate-600">
-              <div className="flex items-center text-slate-700">
-                <Phone className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.phone || 'No phone'}
+            {isTraLead ? (
+              <div className="mt-4 rounded-xl border border-[#F2ECE4] bg-white/90 p-4 shadow-sm">
+                <div className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4">
+                  {[
+                    ['Mobile', lead.phone || lead.phoneNumbers?.find(phone => phone.isPreferred)?.contactNumber],
+                    ['Email', lead.email || lead.emailAddresses?.find(email => email.isPreferred)?.emailAddress],
+                    ['Current Visa', lead.currentVisaType],
+                    ['Service Fees', serviceFeeSummary],
+                    ['Username', lead.traUsername],
+                    ['Password', lead.traPassword],
+                    ['Security Q&A', [
+                      lead.traSecurityQuestion ?? lead.traSecurityQA ? `Q: ${lead.traSecurityQuestion ?? lead.traSecurityQA}` : '',
+                      lead.traSecurityAnswer ? `A: ${lead.traSecurityAnswer}` : '',
+                    ].filter(Boolean).join(' · ')],
+                  ].map(([label, value]) => (
+                    <div key={label} className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
+                      <div className="mt-1 break-words text-sm font-semibold text-slate-800">{value || '—'}</div>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="flex items-center text-slate-700">
-                <Mail className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.email || 'No email'}
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 mt-4 text-xs font-semibold text-slate-600">
+                <div className="flex items-center text-slate-700">
+                  <Phone className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.phone || 'No phone'}
+                </div>
+                <div className="flex items-center text-slate-700">
+                  <Mail className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.email || 'No email'}
+                </div>
+                <div className="flex items-center text-slate-700">
+                  <Calendar className="w-3.5 h-3.5 mr-2 text-indigo-500" /> DOB: {lead.dateOfBirth || 'N/A'}
+                </div>
+                <div className="flex items-center text-slate-700 font-bold">
+                  <User className="w-3.5 h-3.5 mr-2 text-indigo-500" /> Gender: {lead.gender || 'N/A'}
+                </div>
               </div>
-              <div className="flex items-center text-slate-700">
-                <Calendar className="w-3.5 h-3.5 mr-2 text-indigo-500" /> DOB: {lead.dateOfBirth || 'N/A'}
-              </div>
-              <div className="flex items-center text-slate-700 font-bold">
-                <User className="w-3.5 h-3.5 mr-2 text-indigo-500" /> Gender: {lead.gender || 'N/A'}
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
