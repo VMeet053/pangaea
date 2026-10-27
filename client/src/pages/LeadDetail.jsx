@@ -111,6 +111,7 @@ export default function LeadDetail() {
   const [loadError, setLoadError] = useState('');
   const [savingTraStep, setSavingTraStep] = useState(false);
   const [traFactorDrafts, setTraFactorDrafts] = useState({});
+  const [editingTraFactors, setEditingTraFactors] = useState({});
   const [quickTraUpdate, setQuickTraUpdate] = useState({ stage: 'PSA', factorCode: 'APPLICATION_SUBMITTED', status: '', date: '' });
   const [traNoteDraft, setTraNoteDraft] = useState('');
   const [savingTraNote, setSavingTraNote] = useState(false);
@@ -803,6 +804,10 @@ export default function LeadDetail() {
         }
         return next;
       });
+      setEditingTraFactors(previous => ({
+        ...previous,
+        [stepCode]: { ...previous[stepCode], [factorCode]: false },
+      }));
     } catch (error) {
       alert(error.response?.data?.detail || 'Could not update the TRA factor.');
     } finally {
@@ -1208,7 +1213,7 @@ export default function LeadDetail() {
         <label className="block text-sm font-medium text-slate-700">Date
           <input type="date" value={quickTraUpdate.date} onChange={event => setQuickTraUpdate(previous => ({ ...previous, date: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
         </label>
-        <button type="button" disabled={!canEditLeads || traProgress.find(step => step.code === quickTraUpdate.stage)?.status === 'LOCKED' || savingTraStep || !quickTraUpdate.factorCode || !quickTraUpdate.status || !quickTraUpdate.date} onClick={() => updateTraFactor(quickTraUpdate.stage, quickTraUpdate.factorCode, { status: quickTraUpdate.status, date: quickTraUpdate.date }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>
+        <button type="button" disabled={!canEditLeads || ['LOCKED', 'COMPLETED'].includes(traProgress.find(step => step.code === quickTraUpdate.stage)?.status) || savingTraStep || !quickTraUpdate.factorCode || !quickTraUpdate.status || !quickTraUpdate.date} onClick={() => updateTraFactor(quickTraUpdate.stage, quickTraUpdate.factorCode, { status: quickTraUpdate.status, date: quickTraUpdate.date }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>
       </div>
     </div>
   );
@@ -2064,6 +2069,7 @@ export default function LeadDetail() {
                           {step.factors.map((factor, factorIndex) => {
                             const draft = traFactorDrafts[step.code]?.[factor.code] || factor;
                             const selectedInQuickUpdate = quickTraUpdate.stage === step.code && quickTraUpdate.factorCode === factor.code;
+                            const editingFactor = !completed || editingTraFactors[step.code]?.[factor.code];
                             return (
                               <div key={factor.code} className={`rounded-lg border p-4 ${selectedInQuickUpdate ? 'border-amber-300 bg-amber-50/50' : 'border-slate-200 bg-white'}`}>
                                 <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -2071,22 +2077,36 @@ export default function LeadDetail() {
                                     <h4 className="font-semibold text-slate-800">{factorIndex + 1}. {factor.name}</h4>
                                     <p className="text-xs text-slate-500">{selectedInQuickUpdate ? 'Selected in Quick update' : factor.status ? `Status: ${factor.status}` : 'Click to select'}</p>
                                   </div>
-                                  <span className="rounded-md border border-slate-200 bg-white px-3 py-1 text-sm font-medium text-slate-700">{factor.status ? `✓ ${factor.status}` : 'Not started'}</span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="rounded-md border border-slate-200 bg-white px-3 py-1 text-sm font-medium text-slate-700">{factor.status ? `✓ ${factor.status}` : 'Not started'}</span>
+                                    {canEditLeads && completed && !editingFactor && <button type="button" onClick={() => {
+                                      setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor } } }));
+                                      setEditingTraFactors(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: true } }));
+                                    }} className="rounded-md border border-emerald-200 bg-white px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Edit</button>}
+                                    {canEditLeads && completed && editingFactor && <button type="button" onClick={() => {
+                                      setTraFactorDrafts(previous => {
+                                        const next = { ...previous, [step.code]: { ...previous[step.code] } };
+                                        delete next[step.code][factor.code];
+                                        return next;
+                                      });
+                                      setEditingTraFactors(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: false } }));
+                                    }} className="rounded-md border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>}
+                                  </div>
                                 </div>
                                 <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
                                   <label className="block text-sm font-medium text-slate-700">Date
-                                    <input type="date" value={draft.date || ''} disabled={!canEditLeads || locked} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], date: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+                                    <input type="date" value={draft.date || ''} disabled={!canEditLeads || locked || !editingFactor} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], date: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
                                   </label>
                                   <label className="block text-sm font-medium text-slate-700">Status
-                                    <select value={draft.status || ''} disabled={!canEditLeads || locked} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], status: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
+                                    <select value={draft.status || ''} disabled={!canEditLeads || locked || !editingFactor} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], status: event.target.value } } }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
                                       <option value="">Select status</option>
                                       {factor.statuses.map(status => <option key={status} value={status}>{status}</option>)}
                                     </select>
                                   </label>
-                                  {canEditLeads && <button type="button" disabled={locked || savingTraStep || !draft.date || !draft.status} onClick={() => updateTraFactor(step.code, factor.code, { status: draft.status, date: draft.date, notes: draft.notes || '' }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>}
+                                  {canEditLeads && editingFactor && <button type="button" disabled={locked || savingTraStep || !draft.date || !draft.status} onClick={() => updateTraFactor(step.code, factor.code, { status: draft.status, date: draft.date, notes: draft.notes || '' }, traProgress)} className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><FileText className="h-4 w-4" /> Update</button>}
                                 </div>
                                 <label className="mt-3 block text-sm font-medium text-slate-700">Notes
-                                  <textarea maxLength={500} value={draft.notes || ''} disabled={!canEditLeads || locked} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], notes: event.target.value } } }))} placeholder={`Add any notes related to ${factor.name}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
+                                  <textarea maxLength={500} value={draft.notes || ''} disabled={!canEditLeads || locked || !editingFactor} onChange={event => setTraFactorDrafts(previous => ({ ...previous, [step.code]: { ...previous[step.code], [factor.code]: { ...factor, ...previous[step.code]?.[factor.code], notes: event.target.value } } }))} placeholder={`Add any notes related to ${factor.name}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal" />
                                 </label>
                                 <div className="mt-1 text-right text-xs text-slate-500">{(draft.notes || '').length}/500</div>
                               </div>
