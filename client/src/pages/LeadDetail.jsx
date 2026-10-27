@@ -605,6 +605,15 @@ export default function LeadDetail() {
     }
   };
 
+  const refreshActivities = async () => {
+    try {
+      const response = await axios.get(`/api/activities/lead/${id}`);
+      setActivities(response.data);
+    } catch (error) {
+      console.error('Could not refresh activity log', error);
+    }
+  };
+
   const handleCreateCase = async (e) => {
     e.preventDefault();
     setCreateCaseLoading(true);
@@ -666,6 +675,7 @@ export default function LeadDetail() {
         ...prev,
         ...patchPayload
       }));
+      if (isTraLead) await refreshActivities();
       setEditingField(null);
     } catch (err) {
       console.error(err);
@@ -692,6 +702,13 @@ export default function LeadDetail() {
     try {
       await axios.patch(`/api/leads/${id}`, { traProgress: updatedProgress });
       setLead(previous => ({ ...previous, traProgress: updatedProgress }));
+      const step = TRA_PROGRESS_STEPS[stepIndex];
+      try {
+        await axios.post('/api/activities', { leadId: id, type: 'TRA_STAGE_UPDATE', body: `TRA stage ${step.title} marked completed: ${lead.fullName || 'Client'}` });
+        await refreshActivities();
+      } catch (error) {
+        console.error('Could not record TRA stage activity', error);
+      }
     } catch (error) {
       alert(error.response?.data?.detail || 'Could not update TRA progress.');
     } finally {
@@ -737,6 +754,19 @@ export default function LeadDetail() {
     try {
       await axios.patch(`/api/leads/${id}`, { traProgress: updatedProgress });
       setLead(previous => ({ ...previous, traProgress: updatedProgress }));
+      const factor = (TRA_STAGE_FACTORS[stepCode] || []).find(item => item.code === factorCode);
+      const status = updates.status || 'updated';
+      const dateText = updates.date ? ` (${updates.date})` : '';
+      try {
+        await axios.post('/api/activities', {
+          leadId: id,
+          type: 'TRA_FACTOR_UPDATE',
+          body: `${factor?.name || factorCode}: ${lead.fullName || 'Client'} → ${status}${dateText}`,
+        });
+        await refreshActivities();
+      } catch (error) {
+        console.error('Could not record TRA factor activity', error);
+      }
       setTraFactorDrafts(previous => {
         const next = { ...previous };
         if (next[stepCode]) {
@@ -1005,6 +1035,7 @@ export default function LeadDetail() {
       const response = await axios.get(`/api/leads/${id}/notes`);
       setNotes(response.data);
       setTraNoteDraft('');
+      await refreshActivities();
     } catch (error) {
       alert(error.response?.data?.detail || 'Could not add the TRA note.');
     } finally {
@@ -2841,7 +2872,7 @@ export default function LeadDetail() {
             <div className="flex justify-between items-center border-b pb-2 mb-6">
               <div className="flex items-center space-x-2">
                 <Activity className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Timeline & Follow-ups</h3>
+                <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Activity Log</h3>
               </div>
               <button
                 onClick={() => setFollowUpModalOpen(true)}
@@ -2851,24 +2882,16 @@ export default function LeadDetail() {
               </button>
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {activities.length === 0 ? (
-                <p className="text-slate-400 text-xs text-center py-6">No updates logged.</p>
+                <p className="text-slate-400 text-sm text-center py-6">No activity has been recorded for this lead yet.</p>
               ) : (
                 activities.map(act => (
-                  <div key={act._id} className="flex space-x-3">
-                    <div className="flex-shrink-0 mt-1">
-                      <div className="h-8 w-8 rounded-full bg-slate-100 border flex items-center justify-center text-indigo-600 text-xs font-black">
-                        {act.userName ? act.userName[0].toUpperCase() : 'U'}
-                      </div>
-                    </div>
-                    <div className="flex-1 bg-slate-50 rounded-xl p-4 border border-slate-150 shadow-sm">
-                      <div className="flex justify-between text-xs text-slate-400 mb-1 font-bold">
-                        <span className="text-slate-600">{act.userName || 'System'}</span>
-                        <span>{new Date(act.createdAt).toLocaleString()}</span>
-                      </div>
-                      <p className="text-sm text-slate-700 whitespace-pre-wrap">{act.body}</p>
-                    </div>
+                  <div key={act._id} className="rounded-lg border border-[#d6e0d7] bg-white px-4 py-3">
+                    <p className="text-sm text-slate-800 whitespace-pre-wrap">{act.body || act.subject || `${act.type || 'Activity'} recorded`}</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {act.createdAt ? new Date(act.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Date unavailable'}
+                    </p>
                   </div>
                 ))
               )}

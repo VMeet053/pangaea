@@ -983,6 +983,7 @@ from utils.lead_transfer import transfer_update
 from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
+from utils.tra_activity import is_tra_lead, log_tra_activity
 import io
 from fastapi.responses import StreamingResponse
 from reportlab.lib.pagesizes import A4
@@ -1353,6 +1354,9 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
         "sentBy": current_user["_id"],
         "sentAt": datetime.now(timezone.utc),
     })
+    if is_tra_lead(lead):
+        label = "documents" if reminder_type == "DOCUMENT_REMINDER" else "fees"
+        log_tra_activity(lead_oid, current_user["_id"], f"TRA reminder sent for pending {label}: {', '.join(items)}", "TRA_REMINDER")
     return {"message": "Reminder email sent successfully.", "recipientEmail": recipient}
 
 
@@ -1752,6 +1756,12 @@ def update_lead(
     result = db.leads.update_one({"_id": ObjectId(lead_id)}, {"$set": update_dict})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Lead not found")
+
+    if is_tra_lead(lead) or is_tra_lead({**lead, **update_dict}):
+        fields = [key for key in update_dict if key != "updatedAt"]
+        if fields and "traProgress" not in fields:
+            client_name = (update_dict.get("fullName") or lead.get("fullName") or "TRA client").strip()
+            log_tra_activity(lead_id, current_user["_id"], f"TRA client updated: {client_name}", "TRA_CLIENT_UPDATE")
 
     from utils.student_pipeline import ensure_student_case
     ensure_student_case(db, {**lead, **update_dict}, current_user["_id"])
