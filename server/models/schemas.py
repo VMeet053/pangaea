@@ -220,6 +220,9 @@ class LeadCreate(BaseModel):
     lastName: Optional[str] = None
     gender: Optional[str] = None
     dateOfBirth: Optional[str] = None
+    traUsername: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQA: Optional[str] = None
     visaExpiryDate: Optional[str] = None
     maritalStatus: Optional[str] = None
     passportNumber: Optional[str] = None
@@ -313,6 +316,9 @@ class LeadUpdate(BaseModel):
     lastName: Optional[str] = None
     gender: Optional[str] = None
     dateOfBirth: Optional[str] = None
+    traUsername: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQA: Optional[str] = None
     visaExpiryDate: Optional[str] = None
     maritalStatus: Optional[str] = None
     passportNumber: Optional[str] = None

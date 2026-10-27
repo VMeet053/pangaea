@@ -70,6 +70,9 @@ export default function NewLead() {
     lastName: '',
     gender: '',
     dateOfBirth: '',
+    traUsername: '',
+    traPassword: '',
+    traSecurityQA: '',
     visaExpiryDate: '',
     maritalStatus: '',
     passportNumber: '',
@@ -135,6 +138,9 @@ export default function NewLead() {
     employerSecondaryContactEmail: '',
     employerSecondaryContactPhone: '',
   });
+
+  const isTraService = [formData.serviceType, formData.preferredVisa, ...(formData.services || []).map(service => service.serviceType)]
+    .some(type => String(type || '').trim().toUpperCase() === 'TRA');
 
   useEffect(() => {
     const fetchMeta = async () => {
@@ -651,6 +657,9 @@ export default function NewLead() {
       ...formData,
       ...paymentDetails,
       isEmployer,
+      traUsername: isTraService ? formData.traUsername : '',
+      traPassword: isTraService ? formData.traPassword : '',
+      traSecurityQA: isTraService ? formData.traSecurityQA : '',
       tags: formData.tags ? formData.tags.split(',').map(t => t.trim()) : [],
       productLine: primaryService.productLine,
       assignTo: primaryService.assignTo,
@@ -913,6 +922,23 @@ export default function NewLead() {
               </div>
 
             </div>
+
+            {isTraService && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                  <label className={labelClass}>Username</label>
+                  <input type="text" name="traUsername" value={formData.traUsername} onChange={handleChange} className={getInputClass('traUsername')} autoComplete="off" />
+                </div>
+                <div>
+                  <label className={labelClass}>Password</label>
+                  <input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" />
+                </div>
+                <div className="md:col-span-2">
+                  <label className={labelClass}>Security Q&amp;A</label>
+                  <input type="text" name="traSecurityQA" value={formData.traSecurityQA} onChange={handleChange} className={getInputClass('traSecurityQA')} autoComplete="off" />
+                </div>
+              </div>
+            )}
 
             <div>
               <label className={labelClass}>*Marital Status</label>

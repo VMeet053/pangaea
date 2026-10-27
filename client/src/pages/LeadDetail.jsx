@@ -918,6 +918,9 @@ export default function LeadDetail() {
   if (loading) return <div className="p-8 text-center text-sky-800">Loading Lead Profiles...</div>;
   if (!lead) return <div className="p-8 text-red-500 text-center font-bold">{loadError || 'Lead profile not found'}</div>;
 
+  const isTraLead = [lead.serviceType, lead.preferredVisa, lead.visaType, ...(lead.services || []).map(service => service.serviceType)]
+    .some(type => String(type || '').trim().toUpperCase() === 'TRA');
+
   const filteredNotes = notes.filter(n =>
     n.body?.toLowerCase().includes(notesSearchQuery.toLowerCase()) ||
     n.creatorName?.toLowerCase().includes(notesSearchQuery.toLowerCase())
@@ -1073,6 +1076,11 @@ export default function LeadDetail() {
                   { key: 'firstName', label: 'First Name', type: 'text', val: lead.firstName },
                   { key: 'lastName', label: 'Last Name', type: 'text', val: lead.lastName },
                   { key: 'dateOfBirth', label: 'Date of Birth', type: 'date', val: lead.dateOfBirth },
+                  ...(isTraLead ? [
+                    { key: 'traUsername', label: 'Username', type: 'text', val: lead.traUsername },
+                    { key: 'traPassword', label: 'Password', type: 'text', val: lead.traPassword },
+                    { key: 'traSecurityQA', label: 'Security Q&A', type: 'text', val: lead.traSecurityQA },
+                  ] : []),
                   {
                     key: 'gender',
                     label: 'Gender',

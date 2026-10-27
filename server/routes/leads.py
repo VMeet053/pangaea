@@ -1003,7 +1003,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
 
-def _serialize_lead(lead: dict) -> dict:
+def _serialize_lead(lead: dict, include_tra_credentials: bool = False) -> dict:
     from utils.lead_time import branch_time_zone
     if not lead.get("createdTimeZone"):
         branch_id = lead.get("branchId")
@@ -1021,6 +1021,9 @@ def _serialize_lead(lead: dict) -> dict:
     for field in ("sharedUserIds", "sharedBranchIds"):
         if field in lead:
             lead[field] = [str(value) for value in lead[field]]
+    if not include_tra_credentials:
+        for field in ("traUsername", "traPassword", "traSecurityQA"):
+            lead.pop(field, None)
     return lead
 
 
@@ -1161,7 +1164,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
     if not has_access:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    serialized = _serialize_lead(lead)
+    serialized = _serialize_lead(lead, include_tra_credentials=True)
 
     # Lookup owner name
     if serialized.get("ownerId"):

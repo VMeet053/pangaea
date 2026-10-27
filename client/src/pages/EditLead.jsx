@@ -52,6 +52,9 @@ export default function EditLead() {
     lastName: '',
     gender: '',
     dateOfBirth: '',
+    traUsername: '',
+    traPassword: '',
+    traSecurityQA: '',
     visaExpiryDate: '',
     maritalStatus: '',
     passportNumber: '',
@@ -91,6 +94,9 @@ export default function EditLead() {
     secondaryApplicants: [],
     consentContact: true,
   });
+
+  const isTraService = [formData.serviceType, formData.preferredVisa, ...(formData.services || []).map(service => service.serviceType)]
+    .some(type => String(type || '').trim().toUpperCase() === 'TRA');
 
   useEffect(() => {
     const fetchData = async () => {
@@ -614,6 +620,9 @@ export default function EditLead() {
 
     const payload = {
       ...formData,
+      traUsername: isTraService ? formData.traUsername : '',
+      traPassword: isTraService ? formData.traPassword : '',
+      traSecurityQA: isTraService ? formData.traSecurityQA : '',
       fullName: `${formData.firstName} ${formData.lastName}`.trim(),
       phone: prefPhone && prefPhone.contactNumber ? `${prefPhone.contactCode} ${prefPhone.contactNumber}`.trim() : '',
       email: prefEmail ? prefEmail.emailAddress.trim() : '',
@@ -742,6 +751,23 @@ export default function EditLead() {
               </div>
             </div>
 
+            {isTraService && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                  <label className={labelClass}>Username</label>
+                  <input type="text" name="traUsername" value={formData.traUsername || ''} onChange={handleChange} className={getInputClass('traUsername')} autoComplete="off" />
+                </div>
+                <div>
+                  <label className={labelClass}>Password</label>
+                  <input type="password" name="traPassword" value={formData.traPassword || ''} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" />
+                </div>
+                <div className="md:col-span-2">
+                  <label className={labelClass}>Security Q&amp;A</label>
+                  <input type="text" name="traSecurityQA" value={formData.traSecurityQA || ''} onChange={handleChange} className={getInputClass('traSecurityQA')} autoComplete="off" />
+                </div>
+              </div>
+            )}
+
             <div>
               <label className={labelClass}>Marital Status</label>
               <select name="maritalStatus" value={formData.maritalStatus} onChange={handleChange} className={getInputClass('maritalStatus')}>
@@ -806,6 +832,8 @@ export default function EditLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
+                  <option value="TRA">TRA</option>
+                  <option value="Other">Other</option>
                 </select>
               </div>
               <div>
