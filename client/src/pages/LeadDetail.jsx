@@ -955,6 +955,7 @@ export default function LeadDetail() {
 
   const isTraLead = [lead.serviceType, lead.preferredVisa, lead.visaType, ...(lead.services || []).map(service => service.serviceType)]
     .some(type => String(type || '').trim().toUpperCase() === 'TRA');
+  const selectedTab = isTraLead && activeTab === 'client-info' ? 'process' : activeTab;
   let previousTraStepComplete = true;
   const traProgress = TRA_PROGRESS_STEPS.map((step, index) => {
     const savedStep = Array.isArray(lead.traProgress)
@@ -1105,30 +1106,31 @@ export default function LeadDetail() {
       {/* ─── Horizontal Tabs Navigation (Pic 2 style) ────────────────────────────── */}
       <div className="border-b border-slate-200 flex flex-wrap items-center justify-between gap-x-4">
         <div className="min-w-0 overflow-x-auto flex space-x-1">
-        {[
+        {(isTraLead ? [
+          { id: 'process', label: 'Current Stage', icon: Activity },
+          { id: 'documents', label: 'Documents', icon: Folder },
+          { id: 'file-notes', label: 'Notes & Follow-up', icon: FileText },
+          { id: 'follow-up', label: 'Activity Log', icon: Clock },
+        ] : [
           { id: 'client-info', label: 'Client Info', icon: User },
-          // { id: 'assessment-info', label: 'Assessment Info', icon: GraduationCap },
           { id: 'process', label: 'Case Pipeline', icon: Activity },
           { id: 'file-notes', label: 'File Notes', icon: FileText },
           { id: 'documents', label: 'Documents', icon: Folder },
           { id: 'accounts', label: 'Accounts', icon: DollarSign },
-          // { id: 'communication', label: 'Communication', icon: MessageSquare },
-          // { id: 'summary', label: 'Summary', icon: Info },
           { id: 'follow-up', label: 'Follow up', icon: Clock },
-          // { id: 'visits', label: 'Visits', icon: MapPin }
-        ].map(tab => {
+        ]).map(tab => {
           const IconComp = tab.icon;
-          const isActive = activeTab === tab.id;
+          const isActive = selectedTab === tab.id;
           return (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`py-3 px-4 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center space-x-1.5 ${isActive
-                ? 'border-purple-600 text-purple-700 bg-purple-50/20'
+                ? (isTraLead ? 'border-emerald-700 text-emerald-900' : 'border-purple-600 text-purple-700 bg-purple-50/20')
                 : 'border-transparent text-slate-550 hover:text-slate-800'
                 }`}
             >
-              <IconComp className={`w-4 h-4 ${isActive ? 'text-purple-600' : 'text-slate-400'}`} />
+              {!isTraLead && <IconComp className={`w-4 h-4 ${isActive ? 'text-purple-600' : 'text-slate-400'}`} />}
               <span>{tab.label}</span>
             </button>
           );
@@ -1157,10 +1159,10 @@ export default function LeadDetail() {
       </div>
 
       {/* ─── TAB CONTENT PANELS ────────────────────────────────────────────────── */}
-      <div className={`bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm ${isTraLead ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-6 items-start' : ''}`}>
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
 
         {/* ================= TAB 1: CLIENT INFO ================= */}
-        {activeTab === 'client-info' && (
+        {selectedTab === 'client-info' && (
           <div className="space-y-8 animate-fade-in">
 
             {/* Section A: Personal Information */}
@@ -1769,7 +1771,53 @@ export default function LeadDetail() {
         )} */}
 
         {/* ================= TAB 3: PROCESS ================= */}
-        {activeTab === 'process' && (
+        {selectedTab === 'process' && (isTraLead ? (
+          <div className="space-y-6 animate-fade-in">
+            <div>
+              <h3 className="text-lg font-extrabold text-slate-800">TRA Progress</h3>
+              <p className="mt-1 mb-5 text-sm text-slate-500">Complete each stage to unlock the next one.</p>
+              <div className="space-y-3">
+                {traProgress.map((step, index) => {
+                  const completed = step.status === 'COMPLETED';
+                  const inProgress = step.status === 'IN_PROGRESS';
+                  const locked = step.status === 'LOCKED';
+                  const dateRange = [step.startDate, step.endDate]
+                    .filter(Boolean)
+                    .map(value => new Date(`${value}T00:00:00`).toLocaleDateString())
+                    .join(' – ');
+                  return (
+                    <div key={step.code} className={`relative rounded-xl border p-4 pl-12 ${
+                      completed ? 'border-emerald-200 bg-emerald-50/70' :
+                      inProgress ? 'border-amber-300 bg-amber-50/70' :
+                      'border-slate-200 bg-slate-50 opacity-60'
+                    }`}>
+                      <div className={`absolute left-3 top-4 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ${
+                        completed ? 'bg-emerald-600' : inProgress ? 'bg-amber-500' : 'bg-slate-400'
+                      }`}>
+                        {completed ? <Check className="h-4 w-4" /> : locked ? <Lock className="h-3.5 w-3.5" /> : index + 1}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-800">{step.code}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          completed ? 'bg-emerald-100 text-emerald-800' :
+                          inProgress ? 'bg-amber-100 text-amber-800' :
+                          'bg-slate-200 text-slate-500'
+                        }`}>{completed ? 'Completed' : inProgress ? 'In progress' : 'Not started'}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">{step.title}</p>
+                      <p className="mt-1 text-[11px] text-slate-500">{dateRange || (locked ? 'Locked' : completed ? 'Completed' : 'In progress')}</p>
+                      {inProgress && index === activeTraStepIndex && canEditLeads && (
+                        <button type="button" disabled={savingTraStep} onClick={() => completeTraStep(index, traProgress)} className="mt-3 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60">
+                          {savingTraStep ? 'Saving…' : 'Mark complete'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
           <div className="space-y-6">
             <div className="flex justify-between items-center border-b pb-2 mb-4">
               <div className="flex items-center space-x-2">
@@ -1806,10 +1854,10 @@ export default function LeadDetail() {
               </div>
             )}
           </div>
-        )}
+        ))}
 
         {/* ================= TAB 4: FILE NOTES (Pic 3 & 4 style) ================= */}
-        {activeTab === 'file-notes' && (
+        {selectedTab === 'file-notes' && (
           <div className="space-y-6 animate-fade-in">
 
             {/* Header controls (search & + note) */}
@@ -1955,7 +2003,7 @@ export default function LeadDetail() {
         )}
 
         {/* ================= TAB 5: DOCUMENTS ================= */}
-        {activeTab === 'documents' && (
+        {selectedTab === 'documents' && (
           <div className="space-y-6">
             <div className="flex items-center space-x-2 border-b pb-2 mb-4">
               <FileText className="w-5 h-5 text-indigo-600" />
@@ -2065,7 +2113,7 @@ export default function LeadDetail() {
         )}
 
         {/* ================= TAB 6: ACCOUNTS ================= */}
-        {activeTab === 'accounts' && (
+        {selectedTab === 'accounts' && (
           <div className="space-y-6 animate-fade-in">
             {/* Kondesk Sub-Header Bar */}
             <div className="flex items-center justify-between bg-purple-50/70 border border-purple-100 rounded-lg p-3.5 mb-6">
@@ -2584,7 +2632,7 @@ export default function LeadDetail() {
         )} */}
 
         {/* ================= TAB 9: FOLLOW UP ================= */}
-        {activeTab === 'follow-up' && (
+        {selectedTab === 'follow-up' && (
           <div className="space-y-6 animate-fade-in">
             <div className="flex justify-between items-center border-b pb-2 mb-6">
               <div className="flex items-center space-x-2">
@@ -2637,64 +2685,6 @@ export default function LeadDetail() {
           </div>
         )} */}
 
-        {isTraLead && (
-          <aside className="self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:sticky xl:top-4">
-            <h3 className="text-base font-extrabold text-slate-800">TRA Progress</h3>
-            <p className="mt-1 mb-4 text-xs text-slate-500">Finish each step before the next unlocks.</p>
-            <div className="space-y-2">
-              {traProgress.map((step, index) => {
-                const completed = step.status === 'COMPLETED';
-                const inProgress = step.status === 'IN_PROGRESS';
-                const locked = step.status === 'LOCKED';
-                const dateRange = [step.startDate, step.endDate]
-                  .filter(Boolean)
-                  .map(value => new Date(`${value}T00:00:00`).toLocaleDateString())
-                  .join(' – ');
-
-                return (
-                  <div key={step.code} className="relative">
-                    {index < traProgress.length - 1 && (
-                      <span className={`absolute left-[13px] top-8 bottom-[-10px] z-0 w-0.5 ${completed ? 'bg-emerald-500' : 'bg-slate-200'}`} />
-                    )}
-                    <div className={`relative z-10 rounded-xl border p-3 pl-10 ${
-                      completed ? 'border-emerald-200 bg-emerald-50/70' :
-                      inProgress ? 'border-amber-300 bg-amber-50/70' :
-                      'border-slate-200 bg-slate-50 opacity-60'
-                    }`}>
-                      <div className={`absolute left-1.5 top-3 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white ${
-                        completed ? 'bg-emerald-600' : inProgress ? 'bg-amber-500' : 'bg-slate-400'
-                      }`}>
-                        {completed ? <Check className="h-3.5 w-3.5" /> : locked ? <Lock className="h-3 w-3" /> : index + 1}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-extrabold text-slate-800">{step.code}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
-                          completed ? 'bg-emerald-100 text-emerald-800' :
-                          inProgress ? 'bg-amber-100 text-amber-800' :
-                          'bg-slate-200 text-slate-500'
-                        }`}>
-                          {completed ? 'Completed' : inProgress ? 'In progress' : 'Not started'}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[11px] leading-snug text-slate-600">{step.title}</p>
-                      <p className="mt-1 text-[10px] text-slate-500">{dateRange || (locked ? 'Locked' : completed ? 'Completed' : 'In progress')}</p>
-                      {inProgress && index === activeTraStepIndex && canEditLeads && (
-                        <button
-                          type="button"
-                          disabled={savingTraStep}
-                          onClick={() => completeTraStep(index, traProgress)}
-                          className="mt-2 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60"
-                        >
-                          {savingTraStep ? 'Saving…' : 'Mark complete'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </aside>
-        )}
       </div>
 
       {/* ─── ADD FILE NOTE SLIDING DRAWER / MODAL (Pic 4 style) ─────────────────────── */}
