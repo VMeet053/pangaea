@@ -148,25 +148,35 @@ export default function Layout() {
             const Icon = item.icon;
             const isActive = location.pathname.startsWith(item.path);
             return (
-              <Link
-                key={item.name}
-                to={item.path}
-                className={`layout-nav-link ${isActive ? 'active' : ''}`}
-                onClick={() => setSidebarOpen(false)}
-              >
-                <Icon size={18} style={{ flexShrink: 0 }} />
-                {item.name}
-                {/* Read-only badge for Branch Admin on Leads */}
-                {item.path === '/leads' && !canEditLeads && (
-                  <span style={{
-                    marginLeft: 'auto', fontSize: '0.65rem', fontWeight: 600,
-                    background: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.5)',
-                    padding: '1px 6px', borderRadius: '20px',
-                  }}>
-                    View Only
-                  </span>
+              <React.Fragment key={item.name}>
+                <Link
+                  to={item.path}
+                  className={`layout-nav-link ${isActive ? 'active' : ''}`}
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <Icon size={18} style={{ flexShrink: 0 }} />
+                  {item.name}
+                  {/* Read-only badge for Branch Admin on Leads */}
+                  {item.path === '/leads' && !canEditLeads && (
+                    <span style={{
+                      marginLeft: 'auto', fontSize: '0.65rem', fontWeight: 600,
+                      background: 'rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.5)',
+                      padding: '1px 6px', borderRadius: '20px',
+                    }}>
+                      View Only
+                    </span>
+                  )}
+                </Link>
+                {item.path === '/leads' && (
+                  <Link
+                    to="/leads?serviceType=TRA"
+                    className={`layout-nav-sublink ${location.search.includes('serviceType=TRA') ? 'active' : ''}`}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    TRA
+                  </Link>
                 )}
-              </Link>
+              </React.Fragment>
             );
           })}
         </nav>

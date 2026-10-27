@@ -58,6 +58,7 @@ const formatSource = (src) => {
 export default function Leads() {
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
+  const serviceTypeParam = searchParams.get('serviceType');
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -104,6 +105,10 @@ export default function Leads() {
     }
     setCurrentPage(1);
   }, [statusParam]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [serviceTypeParam]);
 
   useEffect(() => {
     fetchLeads(activeTab);
@@ -208,7 +213,14 @@ export default function Leads() {
     const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
     const matchesSource = !sourceFilter || lead.source === sourceFilter;
     const matchesService = !serviceFilter || lead.productLine === serviceFilter;
-    return matchesSearch && matchesStatus && matchesSource && matchesService;
+    const leadServiceTypes = [
+      lead.serviceType,
+      lead.preferredVisa,
+      lead.visaType,
+      ...(Array.isArray(lead.services) ? lead.services.flatMap(service => [service.serviceType, service.preferredVisa, service.visaType]) : []),
+    ].map(type => String(type || '').trim().toUpperCase());
+    const matchesServiceType = !serviceTypeParam || leadServiceTypes.includes(serviceTypeParam.toUpperCase());
+    return matchesSearch && matchesStatus && matchesSource && matchesService && matchesServiceType;
   });
 
   const totalPages = Math.ceil(filteredLeads.length / perPage) || 1;
@@ -230,7 +242,7 @@ export default function Leads() {
     <div className="space-y-4">
       {/* Breadcrumb */}
       <div className="text-sm text-slate-500">
-        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">LEAD LIST</span>
+        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">{serviceTypeParam?.toUpperCase() === 'TRA' ? 'TRA LEADS' : 'LEAD LIST'}</span>
       </div>
 
       {/* Header */}
