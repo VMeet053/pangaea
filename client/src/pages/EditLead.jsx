@@ -5,6 +5,7 @@ import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
+import { SKILLS_ASSESSMENT_BODIES } from '../lib/traOptions';
 const parseErrorDetail = (detail) => {
   if (!detail) return '';
   if (typeof detail === 'string') return detail;
@@ -63,6 +64,11 @@ export default function EditLead() {
     placeOfBirth: '',
     preferredVisa: '',
     serviceType: '',
+    skillsAssessmentBody: '',
+    traId: '',
+    traPassword: '',
+    traSecurityQuestion: '',
+    traSecurityAnswer: '',
     currentVisaType: '',
     travelledCountries: '',
     visaRejected: 'No',
@@ -257,7 +263,13 @@ export default function EditLead() {
     const preferredVisaServiceType = name === 'preferredVisa'
       ? (val === 'TRA' ? 'TRA' : formData.serviceType === 'TRA' ? '' : formData.serviceType)
       : formData.serviceType;
-    setFormData({ ...formData, [name]: val, ...(name === 'preferredVisa' ? { serviceType: preferredVisaServiceType } : {}), ...(name === 'visaRejected' && val !== 'Yes' ? { visaRejectedCountries: [] } : {}) });
+    const traFields = name === 'preferredVisa'
+      ? (val === 'TRA' ? { serviceType: 'TRA' } : {
+          serviceType: preferredVisaServiceType,
+          skillsAssessmentBody: '', traId: '', traPassword: '', traSecurityQuestion: '', traSecurityAnswer: '',
+        })
+      : {};
+    setFormData({ ...formData, [name]: val, ...traFields, ...(name === 'visaRejected' && val !== 'Yes' ? { visaRejectedCountries: [] } : {}) });
     if (errors[name]) setErrors({ ...errors, [name]: null });
   };
 
@@ -501,6 +513,9 @@ export default function EditLead() {
 
   const validateTab = (tabIndex) => {
     const newErrors = {};
+    if (tabIndex === 0 && formData.preferredVisa === 'TRA' && !formData.skillsAssessmentBody) {
+      newErrors.skillsAssessmentBody = 'Select a Skills Assessment Body';
+    }
     if (tabIndex === 0) {
       if (formData.visaRejected === 'Yes' && !formData.visaRejectedCountries?.length) newErrors.visaRejectedCountries = 'Select at least one country';
       if (!formData.firstName.trim()) {
@@ -813,6 +828,22 @@ export default function EditLead() {
                   <option value="TRA">TRA</option>
                 </select>
               </div>
+              {formData.preferredVisa === 'TRA' && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="md:col-span-2">
+                    <label className={labelClass}>Skills Assessment Body</label>
+                    <select name="skillsAssessmentBody" value={formData.skillsAssessmentBody} onChange={handleChange} className={getInputClass('skillsAssessmentBody')} required>
+                      <option value="">Select Skills Assessment Body</option>
+                      {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
+                    </select>
+                    {errors.skillsAssessmentBody && <p className="mt-1 text-xs text-red-600">{errors.skillsAssessmentBody}</p>}
+                  </div>
+                  <div><label className={labelClass}>TRA ID</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
+                  <div><label className={labelClass}>TRA Password</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
+                  <div><label className={labelClass}>Security Question</label><input type="text" name="traSecurityQuestion" value={formData.traSecurityQuestion} onChange={handleChange} className={getInputClass('traSecurityQuestion')} /></div>
+                  <div><label className={labelClass}>Security Answer</label><input type="text" name="traSecurityAnswer" value={formData.traSecurityAnswer} onChange={handleChange} className={getInputClass('traSecurityAnswer')} /></div>
+                </div>
+              </div>}
               <div>
                 <label className={labelClass}>Visa type you currently hold</label>
                 <input type="text" name="currentVisaType" value={formData.currentVisaType} onChange={handleChange} className={getInputClass('currentVisaType')} />

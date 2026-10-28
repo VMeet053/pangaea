@@ -200,6 +200,11 @@ class LeadCreate(BaseModel):
     leadStatus: str = "NEW"
     productLine: str = "UK"
     serviceType: Optional[str] = None
+    skillsAssessmentBody: Optional[str] = None
+    traId: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQuestion: Optional[str] = None
+    traSecurityAnswer: Optional[str] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: str
@@ -295,6 +300,11 @@ class LeadUpdate(BaseModel):
     leadStatus: Optional[str] = None
     productLine: Optional[str] = None
     serviceType: Optional[str] = None
+    skillsAssessmentBody: Optional[str] = None
+    traId: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQuestion: Optional[str] = None
+    traSecurityAnswer: Optional[str] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: Optional[str] = None
