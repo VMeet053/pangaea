@@ -1,0 +1,176 @@
+"""
+Branches route — scoped by role:
+  CEO → sees all branches globally
+  Director → sees branches in their country only
+  Branch Admin → sees only their own branch
+"""
+import re
+from fastapi import APIRouter, Depends, HTTPException
+from bson import ObjectId
+from datetime import datetime, timezone
+
+from utils.db import db
+from middleware.auth import get_current_user
+from models.schemas import BranchCreate
+
+router = APIRouter(prefix="/api/meta/branches", tags=["branches"])
+
+
+def _serialize_branch(branch: dict) -> dict:
+    branch["_id"] = str(branch["_id"])
+    if branch.get("createdBy"):
+        branch["createdBy"] = str(branch["createdBy"])
+    return branch
+
+
+@router.get("")
+def get_branches(current_user=Depends(get_current_user)):
+    """Returns branches scoped to the user's role."""
+    role = current_user["role"]
+
+    if role == "CEO":
+        cursor = db.branches.find().sort("country", 1)
+    elif role == "DIRECTOR":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            try:
+                cursor = db.branches.find({"_id": ObjectId(branch_id)})
+            except Exception:
+                cursor = db.branches.find({"_id": branch_id})
+        else:
+            cursor = db.branches.find({"country": current_user.get("country")}).sort("name", 1)
+    elif role == "HR":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            try:
+                cursor = db.branches.find({"_id": ObjectId(branch_id)})
+            except Exception:
+                cursor = db.branches.find({"_id": branch_id})
+        elif current_user.get("country"):
+            cursor = db.branches.find({"country": current_user.get("country")}).sort("name", 1)
+        else:
+            cursor = db.branches.find().sort("country", 1)
+    elif role == "BRANCH_ADMIN":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            try:
+                cursor = db.branches.find({"_id": ObjectId(branch_id)})
+            except Exception:
+                cursor = db.branches.find({"_id": branch_id})
+        else:
+            return []
+    else:
+        cursor = db.branches.find()
+
+    branches = []
+    for b in cursor:
+        branches.append(_serialize_branch(b))
+    return branches
+
+
+@router.post("")
+def create_branch(branch: BranchCreate, current_user=Depends(get_current_user)):
+    """
+    CEO → can create branch in any country
+    Director → can only create branch in their own country
+    Branch Admin → no access
+    """
+    if current_user["role"] not in ("CEO", "DIRECTOR"):
+        raise HTTPException(status_code=403, detail="Only CEOs and Directors can create branches")
+
+    if not branch.country:
+        raise HTTPException(status_code=400, detail="Country is required when creating a branch")
+
+    # Directors can only create branches in their own country
+    if current_user["role"] == "DIRECTOR":
+        if branch.country != current_user.get("country"):
+            raise HTTPException(status_code=403, detail="Directors can only create branches in their own country")
+
+    doc = branch.model_dump()
+    for field in ("name", "country", "city", "state", "area"):
+        if doc.get(field):
+            doc[field] = doc[field].strip()
+    if not doc["name"] or not doc["country"] or not doc["city"]:
+        raise HTTPException(status_code=400, detail="Branch name, country, and city are required")
+
+    duplicate = db.branches.find_one({
+        "name": {"$regex": f"^{re.escape(doc['name'])}$", "$options": "i"},
+        "country": {"$regex": f"^{re.escape(doc['country'])}$", "$options": "i"},
+        "city": {"$regex": f"^{re.escape(doc['city'])}$", "$options": "i"},
+    })
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A branch with this name already exists in this city")
+
+    doc["createdAt"] = datetime.now(timezone.utc)
+    doc["createdBy"] = current_user["_id"]
+
+    result = db.branches.insert_one(doc)
+    doc["_id"] = result.inserted_id
+    return {"branch": _serialize_branch(doc), "message": "Branch created successfully"}
+
+
+@router.get("/{branch_id}")
+def get_branch(branch_id: str, current_user=Depends(get_current_user)):
+    branch = db.branches.find_one({"_id": ObjectId(branch_id)})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Branch not found")
+    return _serialize_branch(branch)
+
+
+@router.delete("/{branch_id}")
+def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
+    """Only the CEO can delete an unused branch."""
+    if current_user["role"] != "CEO":
+        raise HTTPException(status_code=403, detail="Only CEO can delete branches")
+
+    try:
+        oid = ObjectId(branch_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid branch ID")
+
+    branch = db.branches.find_one({"_id": oid})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Branch not found")
+
+    # Safety check: do not delete if users are assigned to this branch
+    assigned_users = db.users.count_documents({"branchId": {"$in": [oid, str(oid)]}})
+    if assigned_users > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot delete branch — {assigned_users} user(s) are still assigned to it. Reassign them first."
+        )
+
+    db.branches.delete_one({"_id": oid})
+    return {"message": "Branch deleted successfully"}
+
+
+
+@router.put("/{branch_id}")
+def update_branch(branch_id: str, branch: BranchCreate, current_user=Depends(get_current_user)):
+    if current_user["role"] not in ("CEO", "DIRECTOR"):
+        raise HTTPException(status_code=403, detail="Only CEOs and Directors can edit branches")
+    try:
+        oid = ObjectId(branch_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid branch ID")
+    existing = db.branches.find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Branch not found")
+    doc = {key: value.strip() if isinstance(value, str) else value for key, value in branch.model_dump().items()}
+    if not all(doc.get(key) for key in ("name", "country", "city")):
+        raise HTTPException(status_code=400, detail="Branch name, country, and city are required")
+    if current_user["role"] == "DIRECTOR" and (
+        existing.get("country") != current_user.get("country") or doc["country"] != current_user.get("country")
+    ):
+        raise HTTPException(status_code=403, detail="Directors can only edit branches in their own country")
+    duplicate = db.branches.find_one({
+        "_id": {"$ne": oid},
+        **{key: {"$regex": "^" + re.escape(doc[key]) + "$", "$options": "i"} for key in ("name", "country", "city")},
+    })
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A branch with this name already exists in this city")
+    if doc["country"] != existing.get("country") and db.users.count_documents({"branchId": {"$in": [oid, str(oid)]}}):
+        raise HTTPException(status_code=400, detail="Reassign this branch's users before changing its country")
+    doc["updatedAt"] = datetime.now(timezone.utc)
+    db.branches.update_one({"_id": oid}, {"$set": doc})
+    return {"branch": _serialize_branch({**existing, **doc}), "message": "Branch updated successfully"}

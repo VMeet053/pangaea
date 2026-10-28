@@ -1,0 +1,44 @@
+# Secrets and local runtime data
+server/.env
+.env
+.env.*
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+server/__pycache__/
+server/**/__pycache__/
+api/__pycache__/
+server/.venv/
+.venv/
+server/api/
+server/vercel.json
+server/Dockerfile
+
+# Dependencies and build artifacts
+client/node_modules/
+client/dist/
+
+# Local databases, uploads, and logs
+mongodb_data/
+public/uploads/
+start_all.bat
+*.log
+*.stdout.log
+*.stderr.log
+
+# OS / IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Scratch / temp
+.tmp/
+.npm-cache/
+scratch/
+.uv-python/
+

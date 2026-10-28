@@ -1,0 +1,5 @@
+Cases count: 0
+lead_oids: []
+leads_map keys: []
+leads_map contents: {}
+Sample leads in DB: [{'id': '6aa233b5fbb4436110a21060', 'name': 'disha', 'first': 'disha', 'last': ''}]

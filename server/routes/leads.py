@@ -1,0 +1,2204 @@
+# """
+# Leads route — RBAC enforced:
+#   GET  /api/leads        → scoped by role (CEO=all, Director=country, BranchAdmin=branch)
+#   POST /api/leads        → CEO, Director, Branch Admin can create
+#   PATCH /api/leads/:id   → CEO and Director only (Branch Admin blocked)
+#   DELETE /api/leads/:id  → CEO only
+# """
+# import os
+# import shutil
+# from html import escape
+# from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
+# from fastapi.responses import FileResponse
+# from bson import ObjectId
+# from datetime import datetime, timezone
+
+# from utils.db import db
+# from middleware.auth import get_current_user, get_lead_scope_query
+# from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest
+# from utils.lead_codes import format_lead_code
+# from utils.email_utils import send_reminder_email
+
+# UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "public", "uploads")
+# os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+# router = APIRouter(prefix="/api/leads", tags=["leads"])
+
+
+# def _serialize_lead(lead: dict) -> dict:
+#     lead["_id"] = str(lead["_id"])
+#     lead["branchId"] = str(lead["branchId"]) if lead.get("branchId") else None
+#     lead["ownerId"] = str(lead["ownerId"]) if lead.get("ownerId") else None
+#     lead["referringPartnerId"] = str(lead["referringPartnerId"]) if lead.get("referringPartnerId") else None
+#     if lead.get("createdBy"):
+#         lead["createdBy"] = str(lead["createdBy"])
+#     return lead
+
+
+# def _assign_branch_lead_code(lead: dict) -> None:
+#     """Assign the next sequence and readable code within the lead's branch."""
+#     branch_id = lead.get("branchId")
+#     branch = db.branches.find_one({"_id": branch_id}) if branch_id else None
+#     latest = db.leads.find_one(
+#         {"branchId": branch_id},
+#         sort=[("branchSequence", -1)],
+#         projection={"branchSequence": 1},
+#     )
+#     sequence = int(latest.get("branchSequence") or 0) + 1 if latest else 1
+#     lead["branchSequence"] = sequence
+#     lead["leadCode"] = format_lead_code(branch, sequence)
+
+
+# def _sync_flat_properties(lead_dict: dict):
+#     # 1. Sync phone from phoneNumbers
+#     if "phoneNumbers" in lead_dict and lead_dict["phoneNumbers"]:
+#         pref = next((p for p in lead_dict["phoneNumbers"] if p.get("isPreferred")), lead_dict["phoneNumbers"][0])
+#         code = pref.get("contactCode") or "+91"
+#         num = pref.get("contactNumber") or ""
+#         lead_dict["phone"] = f"{code} {num}".strip() if num else ""
+#         lead_dict["contactCode"] = code
+#         lead_dict["contactType"] = pref.get("contactType") or "Personal"
+        
+#     # 2. Sync email from emailAddresses
+#     if "emailAddresses" in lead_dict and lead_dict["emailAddresses"]:
+#         pref = next((e for e in lead_dict["emailAddresses"] if e.get("isPreferred")), lead_dict["emailAddresses"][0])
+#         lead_dict["email"] = pref.get("emailAddress") or ""
+#         lead_dict["emailType"] = pref.get("emailType") or "Personal"
+        
+#     # 3. Sync address from addresses
+#     if "addresses" in lead_dict and lead_dict["addresses"]:
+#         pref = next((a for a in lead_dict["addresses"] if a.get("isDefault")), lead_dict["addresses"][0])
+#         lead_dict["addressLine1"] = pref.get("addressLine1") or ""
+#         lead_dict["addressLine2"] = pref.get("addressLine2") or ""
+#         lead_dict["country"] = pref.get("country") or ""
+#         lead_dict["state"] = pref.get("state") or ""
+#         lead_dict["city"] = pref.get("city") or ""
+#         lead_dict["zipcode"] = pref.get("zipcode") or ""
+#         lead_dict["addressType"] = pref.get("addressType") or "Permanent"
+
+
+# # ─── Create Lead ──────────────────────────────────────────────────────────────
+
+# @router.post("")
+# async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(get_current_user)):
+#     """All roles can create leads, but Branch Admins can only create for their own branch."""
+#     lead_dict = lead.model_dump(exclude_unset=True)
+#     _sync_flat_properties(lead_dict)
+
+#     # Debug logging
+#     try:
+#         import json
+#         from bson import json_util
+#         raw_body = await request.json()
+#         debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "lead_debug.txt")
+#         with open(debug_path, "w", encoding="utf-8") as f:
+#             f.write(json.dumps({
+#                 "raw_body": raw_body,
+#                 "parsed_lead_dict": lead_dict
+#             }, default=json_util.default, indent=2))
+#     except Exception as e:
+#         print(f"Error in debug logging: {e}")
+
+#     # Branch Admins can only create leads for their own branch
+#     if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+#         if str(current_user.get("branchId")) != lead.branchId:
+#             raise HTTPException(status_code=403, detail="Branch Admins can only create leads for their own branch")
+
+#     # Directors can only create leads for their own branch
+#     if current_user["role"] == "DIRECTOR":
+#         branch_id = current_user.get("branchId")
+#         if branch_id:
+#             if str(branch_id) != lead.branchId:
+#                 raise HTTPException(status_code=403, detail="Directors can only create leads for their own branch")
+#         else:
+#             # Fallback for legacy Directors
+#             branch = db.branches.find_one({"_id": ObjectId(lead.branchId)})
+#             if not branch or branch.get("country") != current_user.get("country"):
+#                 raise HTTPException(status_code=403, detail="Directors can only create leads for branches in their country")
+
+#     lead_dict["branchId"] = ObjectId(lead.branchId)
+#     if lead.ownerId:
+#         lead_dict["ownerId"] = ObjectId(lead.ownerId)
+#     if lead.referringPartnerId:
+#         lead_dict["referringPartnerId"] = ObjectId(lead.referringPartnerId)
+
+#     lead_dict["createdAt"] = datetime.now(timezone.utc)
+#     lead_dict["updatedAt"] = datetime.now(timezone.utc)
+#     lead_dict["createdBy"] = current_user["_id"]
+
+#     if lead.consentContact:
+#         lead_dict["consentAt"] = datetime.now(timezone.utc)
+
+#     # Assign persistent leadNo
+#     max_lead = db.leads.find_one(sort=[("leadNo", -1)])
+#     next_lead_no = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
+#     lead_dict["leadNo"] = next_lead_no
+#     _assign_branch_lead_code(lead_dict)
+
+#     result = db.leads.insert_one(lead_dict)
+#     return {"message": "Lead created successfully", "id": str(result.inserted_id)}
+
+
+# # ─── List Leads ───────────────────────────────────────────────────────────────
+
+# @router.get("")
+# def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
+#     """Returns leads scoped to the user's role and scope parameter."""
+#     query = get_lead_scope_query(current_user)
+#     if scope == "my":
+#         query["ownerId"] = current_user["_id"]
+
+#     leads_cursor = db.leads.find(query).sort("createdAt", -1)
+
+#     leads = []
+#     for lead in leads_cursor:
+#         serialized = _serialize_lead(lead)
+#         if serialized.get("ownerId"):
+#             owner = db.users.find_one({"_id": ObjectId(serialized["ownerId"])})
+#             serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
+#         else:
+#             serialized["ownerName"] = "Unassigned"
+#         leads.append(serialized)
+#     return leads
+
+
+# # ─── Get Single Lead ──────────────────────────────────────────────────────────
+
+# @router.get("/{lead_id}")
+# def get_lead(lead_id: str, current_user=Depends(get_current_user)):
+#     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+
+#     # Verify access scope
+#     # If the user is the owner, they can always see it
+#     has_access = False
+#     if str(lead.get("ownerId")) == str(current_user["_id"]):
+#         has_access = True
+#     else:
+#         role = current_user["role"]
+#         if role == "CEO":
+#             has_access = True
+#         elif role == "DIRECTOR":
+#             assigned_branch_id = current_user.get("branchId")
+#             if assigned_branch_id:
+#                 has_access = str(lead.get("branchId")) == str(assigned_branch_id)
+#             else:
+#                 branch = db.branches.find_one({"_id": lead.get("branchId")})
+#                 has_access = bool(branch and branch.get("country") == current_user.get("country"))
+#         elif role in ("BRANCH_ADMIN", "ADMIN"):
+#             if str(lead.get("branchId")) == str(current_user.get("branchId")):
+#                 has_access = True
+
+#     if not has_access:
+#         raise HTTPException(status_code=403, detail="Access denied")
+
+#     serialized = _serialize_lead(lead)
+    
+#     # Lookup owner name
+#     if serialized.get("ownerId"):
+#         owner = db.users.find_one({"_id": ObjectId(serialized["ownerId"])})
+#         serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
+#         serialized["ownerEmail"] = owner.get("email") if owner else ""
+#     else:
+#         serialized["ownerName"] = "Unassigned"
+#         serialized["ownerEmail"] = ""
+        
+#     # Lookup creator name
+#     if serialized.get("createdBy"):
+#         creator = db.users.find_one({"_id": ObjectId(serialized["createdBy"])})
+#         serialized["creatorName"] = creator.get("name") if creator else "System"
+#     else:
+#         serialized["creatorName"] = "System"
+        
+#     # Lookup branch name
+#     if serialized.get("branchId"):
+#         branch = db.branches.find_one({"_id": ObjectId(serialized["branchId"])})
+#         serialized["branchName"] = branch.get("name") if branch else "Unknown"
+#     else:
+#         serialized["branchName"] = "Unknown"
+
+#     # Fetch related leads sharing the same email or phone (flat or inside lists)
+#     phones_to_check = set()
+#     if lead.get("phone"):
+#         phones_to_check.add(lead["phone"].strip())
+#         parts = lead["phone"].split(None, 1)
+#         if len(parts) > 1:
+#             phones_to_check.add(parts[1].strip())
+#     if lead.get("phoneNumbers"):
+#         for pn in lead["phoneNumbers"]:
+#             num = pn.get("contactNumber")
+#             if num:
+#                 phones_to_check.add(num.strip())
+#                 code = pn.get("contactCode") or ""
+#                 if code:
+#                     phones_to_check.add(f"{code} {num}".strip())
+#                     phones_to_check.add(f"{code}{num}".strip())
+
+#     emails_to_check = set()
+#     if lead.get("email"):
+#         emails_to_check.add(lead["email"].strip().lower())
+#     if lead.get("emailAddresses"):
+#         for em in lead["emailAddresses"]:
+#             email_val = em.get("emailAddress")
+#             if email_val:
+#                 emails_to_check.add(email_val.strip().lower())
+
+#     or_clauses = []
+#     for email in emails_to_check:
+#         or_clauses.append({"email": email})
+#         or_clauses.append({"emailAddresses.emailAddress": email})
+#     for phone in phones_to_check:
+#         or_clauses.append({"phone": phone})
+#         or_clauses.append({"phoneNumbers.contactNumber": phone})
+
+#     related_leads = []
+#     if or_clauses:
+#         related_query = {"$or": or_clauses, **get_lead_scope_query(current_user)}
+#         related_cursor = db.leads.find(related_query).sort("createdAt", -1)
+#         for r_lead in related_cursor:
+#             related_leads.append({
+#                 "id": str(r_lead["_id"]),
+#                 "productLine": r_lead.get("productLine", "Unknown"),
+#                 "fullName": r_lead.get("fullName", "Unknown")
+#             })
+
+#     if not any(r["id"] == str(lead["_id"]) for r in related_leads):
+#         related_leads.append({
+#             "id": str(lead["_id"]),
+#             "productLine": lead.get("productLine", "Unknown"),
+#             "fullName": lead.get("fullName", "Unknown")
+#         })
+
+#     serialized["relatedLeads"] = related_leads
+#     return serialized
+
+
+# @router.post("/{lead_id}/send-reminder")
+# def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_current_user)):
+#     """Send the selected document or fee reminder to an email stored on this lead."""
+#     try:
+#         lead_oid = ObjectId(lead_id)
+#     except Exception:
+#         raise HTTPException(status_code=400, detail="Invalid lead ID")
+
+#     lead = db.leads.find_one({"_id": lead_oid})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+
+#     is_owner = str(lead.get("ownerId")) == str(current_user["_id"])
+#     if not is_owner and not db.leads.find_one({"_id": lead_oid, **get_lead_scope_query(current_user)}):
+#         raise HTTPException(status_code=403, detail="Access denied")
+
+#     reminder_type = payload.get("reminderType")
+#     recipient = (payload.get("recipientEmail") or "").strip().lower()
+#     lead_emails = {
+#         value.strip().lower()
+#         for value in [lead.get("email")] + [item.get("emailAddress") for item in lead.get("emailAddresses", [])]
+#         if value and value.strip()
+#     }
+#     if not recipient or recipient not in lead_emails:
+#         raise HTTPException(status_code=400, detail="Choose an email address that belongs to this lead.")
+#     if reminder_type not in ("DOCUMENT_REMINDER", "FEE_REMINDER"):
+#         raise HTTPException(status_code=400, detail="Choose a valid reminder type.")
+
+#     client_name = escape(lead.get("fullName") or "Client")
+#     if reminder_type == "DOCUMENT_REMINDER":
+#         subject = "Reminder: Pending document submission — Pangaea Pathways"
+#         text_content = f"""Dear {lead.get('fullName') or 'Client'},
+
+# This is a gentle reminder from Pangaea Pathways regarding your pending document submission.
+
+# We have not yet received the following documents from you:
+
+# - Passport
+# - Educational Documents
+# - Aadhaar Card
+
+# Kindly submit the above documents at the earliest so that we can proceed with the next steps of your application without any delay.
+
+# Please feel free to contact us if you require any assistance.
+
+# Regards,
+# Pangaea Pathways"""
+#         html_content = f"""<p>Dear {client_name},</p><p>This is a gentle reminder from Pangaea Pathways regarding your pending document submission.</p><p>We have not yet received the following documents from you:</p><ul><li>Passport</li><li>Educational Documents</li><li>Aadhaar Card</li></ul><p>Kindly submit the above documents at the earliest so that we can proceed with the next steps of your application without any delay.</p><p>Please feel free to contact us if you require any assistance.</p><p>Regards,<br>Pangaea Pathways</p>"""
+#     else:
+#         invoice = db.invoices.find_one(
+#             {"leadId": lead_oid, "status": {"$nin": ["PAID", "VOID"]}},
+#             sort=[("createdAt", -1)],
+#         )
+#         line = db.invoiceLines.find_one({"invoiceId": invoice["_id"]}) if invoice else None
+#         service = escape((line or {}).get("description") or "Consultation")
+#         amount = float(invoice.get("totalAmount", 10000) - invoice.get("paidAmount", 0)) if invoice else 10000
+#         currency = (invoice or {}).get("currency", "INR")
+#         amount_display = f"₹{amount:,.0f}" if currency == "INR" else f"{currency} {amount:,.2f}"
+#         subject = "Reminder: Pending consultation fee — Pangaea Pathways"
+#         text_content = f"""Dear {lead.get('fullName') or 'Client'},
+
+# Greetings from Pangaea Pathways.
+
+# This is a formal reminder regarding your pending consultation fee. Kindly review the details below:
+
+# Client Name: {lead.get('fullName') or 'Client'}
+# Service: {service}
+# Consultation Fee: {amount_display}
+# Payment Status: Pending
+
+# We kindly request you to settle the outstanding consultation fee at your earliest convenience to ensure the smooth continuation of your consultation and further services.
+
+# Please confirm once the payment has been completed.
+
+# Regards,
+# Pangaea Pathways"""
+#         html_content = f"""<p>Dear {client_name},</p><p>Greetings from Pangaea Pathways.</p><p>This is a formal reminder regarding your pending consultation fee. Kindly review the details below:</p><table cellpadding="8" cellspacing="0" border="1" style="border-collapse:collapse;border-color:#d1d5db"><tr><th align="left">Particulars</th><th align="left">Details</th></tr><tr><td>Client Name</td><td>{client_name}</td></tr><tr><td>Service</td><td>{service}</td></tr><tr><td>Consultation Fee</td><td>{amount_display}</td></tr><tr><td>Payment Status</td><td>Pending</td></tr></table><p>We kindly request you to settle the outstanding consultation fee at your earliest convenience to ensure the smooth continuation of your consultation and further services.</p><p>Please confirm once the payment has been completed.</p><p>Regards,<br>Pangaea Pathways</p>"""
+
+#     sent, message = send_reminder_email(recipient, subject, html_content, text_content)
+#     if not sent:
+#         raise HTTPException(status_code=502, detail=message)
+
+#     db.emailReminders.insert_one({
+#         "leadId": lead_oid,
+#         "recipientEmail": recipient,
+#         "reminderType": reminder_type,
+#         "subject": subject,
+#         "sentBy": current_user["_id"],
+#         "sentAt": datetime.now(timezone.utc),
+#     })
+#     return {"message": "Reminder email sent successfully.", "recipientEmail": recipient}
+
+
+# @router.get("/{lead_id}/client-agreement/download")
+# def download_client_agreement(lead_id: str, current_user=Depends(get_current_user)):
+#     """Download the most recently uploaded Client Agreement PDF for one lead."""
+#     try:
+#         lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+#     except Exception:
+#         raise HTTPException(status_code=400, detail="Invalid lead ID")
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+
+#     role = current_user["role"]
+#     has_access = role == "CEO"
+#     if role == "DIRECTOR":
+#         assigned_branch_id = current_user.get("branchId")
+#         if assigned_branch_id:
+#             has_access = str(lead.get("branchId")) == str(assigned_branch_id)
+#         else:
+#             branch = db.branches.find_one({"_id": lead.get("branchId")})
+#             has_access = bool(branch and branch.get("country") == current_user.get("country"))
+#     elif role in ("BRANCH_ADMIN", "ADMIN"):
+#         has_access = str(lead.get("branchId")) == str(current_user.get("branchId"))
+#     elif str(lead.get("ownerId")) == str(current_user["_id"]):
+#         has_access = True
+
+#     if not has_access:
+#         raise HTTPException(status_code=403, detail="Access denied")
+
+#     agreement = db.documents.find_one(
+#         {"leadId": lead["_id"], "category": "Client Agreement"},
+#         sort=[("uploadedAt", -1)],
+#     )
+#     if not agreement:
+#         raise HTTPException(status_code=404, detail="No Client Agreement PDF has been uploaded for this lead")
+
+#     file_path = os.path.join(UPLOAD_DIR, agreement["storedPath"])
+#     if not os.path.isfile(file_path):
+#         raise HTTPException(status_code=404, detail="Client Agreement file is missing")
+#     return FileResponse(path=file_path, filename=agreement.get("originalFileName") or "client-agreement.pdf", media_type="application/pdf")
+
+
+# # ─── Update Lead ──────────────────────────────────────────────────────────────
+
+# @router.patch("/{lead_id}")
+# def update_lead(
+#     lead_id: str,
+#     updates: LeadUpdate,
+#     current_user=Depends(get_current_user)
+# ):
+#     """
+#     CEO: can edit any lead.
+#     Director: can only edit leads within their country's branches.
+#     Branch Admin: can only edit leads within their own branch.
+#     """
+#     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+
+#     # Directors can only edit leads in their branch
+#     if current_user["role"] == "DIRECTOR":
+#         branch_id = current_user.get("branchId")
+#         if branch_id:
+#             if str(lead.get("branchId")) != str(branch_id):
+#                 raise HTTPException(status_code=403, detail="Cannot edit leads outside your branch")
+#         else:
+#             branch = db.branches.find_one({"_id": lead.get("branchId")})
+#             if not branch or branch.get("country") != current_user.get("country"):
+#                 raise HTTPException(status_code=403, detail="Cannot edit leads outside your country")
+
+#     # Branch Admins/Admins can only edit leads in their own branch
+#     if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+#         if str(lead.get("branchId")) != str(current_user.get("branchId")):
+#             raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
+
+#     update_dict = updates.model_dump(exclude_unset=True)
+#     _sync_flat_properties(update_dict)
+#     if not update_dict:
+#         return {"message": "No updates provided"}
+
+#     if "branchId" in update_dict and update_dict["branchId"]:
+#         update_dict["branchId"] = ObjectId(update_dict["branchId"])
+#     if "ownerId" in update_dict and update_dict["ownerId"]:
+#         update_dict["ownerId"] = ObjectId(update_dict["ownerId"])
+
+#     update_dict["updatedAt"] = datetime.now(timezone.utc)
+
+#     result = db.leads.update_one({"_id": ObjectId(lead_id)}, {"$set": update_dict})
+#     if result.matched_count == 0:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+
+#     return {"message": "Lead updated successfully"}
+
+
+# # ─── Delete Lead ──────────────────────────────────────────────────────────────
+
+# @router.delete("/{lead_id}")
+# def delete_lead(lead_id: str, current_user=Depends(get_current_user)):
+#     """Only CEO can delete leads."""
+#     if current_user["role"] != "CEO":
+#         raise HTTPException(status_code=403, detail="Only CEO can delete leads")
+
+#     result = db.leads.delete_one({"_id": ObjectId(lead_id)})
+#     if result.deleted_count == 0:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+
+#     return {"message": "Lead deleted successfully"}
+
+
+# # ─── Transfer Leads ───────────────────────────────────────────────────────────
+
+# @router.post("/transfer")
+# def transfer_leads(req: LeadTransferRequest, current_user=Depends(get_current_user)):
+#     """Admin tool to bulk transfer leads between users."""
+#     if current_user["role"] not in ("CEO", "DIRECTOR"):
+#         raise HTTPException(status_code=403, detail="Only CEO or Director can transfer leads")
+
+#     # Validate destination
+#     if not db.users.find_one({"_id": ObjectId(req.destinationUserId)}):
+#         raise HTTPException(status_code=404, detail="Destination user not found")
+#     if not db.branches.find_one({"_id": ObjectId(req.destinationBranchId)}):
+#         raise HTTPException(status_code=404, detail="Destination branch not found")
+
+#     # Build query
+#     query = {"ownerId": ObjectId(req.sourceUserId)}
+    
+#     if current_user["role"] == "DIRECTOR":
+#         branch_id = current_user.get("branchId")
+#         if branch_id:
+#             query["branchId"] = branch_id
+#         else:
+#             country = current_user.get("country")
+#             country_branches = list(db.branches.find({"country": country}, {"_id": 1}))
+#             branch_ids = [b["_id"] for b in country_branches]
+#             query["branchId"] = {"$in": branch_ids}
+
+#     # If limit is specified, fetch IDs first
+#     if req.limit and req.limit > 0:
+#         leads = list(db.leads.find(query).limit(req.limit))
+#         lead_ids = [lead["_id"] for lead in leads]
+#         if not lead_ids:
+#             return {"message": "No leads found to transfer", "transferred_count": 0}
+#         filter_query = {"_id": {"$in": lead_ids}}
+#     else:
+#         filter_query = query
+
+#     update_payload = {
+#         "$set": {
+#             "ownerId": ObjectId(req.destinationUserId),
+#             "branchId": ObjectId(req.destinationBranchId),
+#             "updatedAt": datetime.now(timezone.utc)
+#         }
+#     }
+
+#     result = db.leads.update_many(filter_query, update_payload)
+
+#     # Log audit
+#     db.activities.insert_one({
+#         "action": "LEAD_TRANSFER",
+#         "performedBy": current_user["_id"],
+#         "sourceUserId": ObjectId(req.sourceUserId),
+#         "destinationUserId": ObjectId(req.destinationUserId),
+#         "destinationBranchId": ObjectId(req.destinationBranchId),
+#         "transferReason": req.transferReason,
+#         "count": result.modified_count,
+#         "timestamp": datetime.now(timezone.utc)
+#     })
+
+#     return {"message": "Leads transferred successfully", "transferred_count": result.modified_count}
+
+
+# @router.post("/{lead_id}/transfer")
+# def transfer_single_lead(
+#     lead_id: str,
+#     req: SingleLeadTransferRequest,
+#     current_user=Depends(get_current_user),
+# ):
+#     """Transfer one lead directly from its row in the leads list."""
+#     if current_user["role"] not in ("CEO", "DIRECTOR"):
+#         raise HTTPException(status_code=403, detail="Only CEO or Director can transfer leads")
+
+#     try:
+#         lead_oid = ObjectId(lead_id)
+#         destination_user_id = ObjectId(req.destinationUserId)
+#         destination_branch_id = ObjectId(req.destinationBranchId)
+#     except Exception:
+#         raise HTTPException(status_code=400, detail="Invalid lead, user, or branch ID")
+
+#     lead = db.leads.find_one({"_id": lead_oid})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+#     destination_user = db.users.find_one({"_id": destination_user_id, "isActive": {"$ne": False}})
+#     destination_branch = db.branches.find_one({"_id": destination_branch_id})
+#     if not destination_user:
+#         raise HTTPException(status_code=404, detail="Active destination user not found")
+#     if not destination_branch:
+#         raise HTTPException(status_code=404, detail="Destination branch not found")
+
+#     if current_user["role"] == "DIRECTOR":
+#         assigned_branch_id = current_user.get("branchId")
+#         if assigned_branch_id:
+#             if str(lead.get("branchId")) != str(assigned_branch_id):
+#                 raise HTTPException(status_code=403, detail="You can only transfer leads in your assigned branch")
+#             if str(destination_branch_id) != str(assigned_branch_id):
+#                 raise HTTPException(status_code=403, detail="Directors can only transfer leads within their assigned branch")
+#         elif destination_branch.get("country") != current_user.get("country"):
+#             raise HTTPException(status_code=403, detail="Directors can only transfer leads within their country")
+
+#     if destination_user.get("branchId") and str(destination_user["branchId"]) != str(destination_branch_id):
+#         raise HTTPException(status_code=400, detail="Destination user is not assigned to the selected branch")
+
+#     db.leads.update_one(
+#         {"_id": lead_oid},
+#         {"$set": {
+#             "ownerId": destination_user_id,
+#             "branchId": destination_branch_id,
+#             "updatedAt": datetime.now(timezone.utc),
+#         }},
+#     )
+#     db.activities.insert_one({
+#         "action": "LEAD_TRANSFER",
+#         "performedBy": current_user["_id"],
+#         "leadId": lead_oid,
+#         "sourceUserId": lead.get("ownerId"),
+#         "destinationUserId": destination_user_id,
+#         "destinationBranchId": destination_branch_id,
+#         "transferReason": "Quick transfer from leads list",
+#         "count": 1,
+#         "timestamp": datetime.now(timezone.utc),
+#     })
+#     return {"message": "Lead transferred successfully"}
+
+
+# # ─── File Notes Endpoints ───────────────────────────────────────────────────
+
+# @router.get("/{lead_id}/notes")
+# def get_lead_notes(lead_id: str, current_user=Depends(get_current_user)):
+#     # Verify access to the lead
+#     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+        
+#     has_access = False
+#     if str(lead.get("ownerId")) == str(current_user["_id"]):
+#         has_access = True
+#     else:
+#         role = current_user["role"]
+#         if role == "CEO":
+#             has_access = True
+#         elif role == "DIRECTOR":
+#             branch_id = current_user.get("branchId")
+#             if branch_id:
+#                 if str(lead.get("branchId")) == str(branch_id):
+#                     has_access = True
+#             else:
+#                 branch = db.branches.find_one({"_id": lead.get("branchId")})
+#                 if branch and branch.get("country") == current_user.get("country"):
+#                     has_access = True
+#         elif role in ("BRANCH_ADMIN", "ADMIN"):
+#             if str(lead.get("branchId")) == str(current_user.get("branchId")):
+#                 has_access = True
+
+#     if not has_access:
+#         raise HTTPException(status_code=403, detail="Access denied")
+
+#     notes_cursor = db.notes.find({"leadId": ObjectId(lead_id)}).sort("createdAt", -1)
+    
+#     notes = []
+#     for note in notes_cursor:
+#         note["_id"] = str(note["_id"])
+#         note["leadId"] = str(note["leadId"])
+#         note["createdBy"] = str(note["createdBy"])
+#         notes.append(note)
+#     return notes
+
+
+# @router.post("/{lead_id}/notes")
+# async def create_lead_note(
+#     lead_id: str,
+#     body: str = Form(...),
+#     sendToClient: bool = Form(False),
+#     sendToAssigned: bool = Form(False),
+#     sendToStaff: bool = Form(False),
+#     sendToOthers: bool = Form(False),
+#     othersEmails: str = Form(None),
+#     file: UploadFile = File(None),
+#     current_user=Depends(get_current_user)
+# ):
+#     # Verify access to the lead
+#     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+        
+#     has_access = False
+#     if str(lead.get("ownerId")) == str(current_user["_id"]):
+#         has_access = True
+#     else:
+#         role = current_user["role"]
+#         if role == "CEO":
+#             has_access = True
+#         elif role == "DIRECTOR":
+#             branch_id = current_user.get("branchId")
+#             if branch_id:
+#                 if str(lead.get("branchId")) == str(branch_id):
+#                     has_access = True
+#             else:
+#                 branch = db.branches.find_one({"_id": lead.get("branchId")})
+#                 if branch and branch.get("country") == current_user.get("country"):
+#                     has_access = True
+#         elif role in ("BRANCH_ADMIN", "ADMIN"):
+#             if str(lead.get("branchId")) == str(current_user.get("branchId")):
+#                 has_access = True
+
+#     if not has_access:
+#         raise HTTPException(status_code=403, detail="Access denied")
+
+#     attachment = None
+
+#     if file and file.filename:
+#         # File type validation
+#         ext = os.path.splitext(file.filename)[1].lower()
+#         allowed_exts = [".png", ".jpg", ".jpeg", ".gif", ".docx", ".doc", ".pdf"]
+#         if ext not in allowed_exts:
+#             raise HTTPException(status_code=400, detail=f"Unsupported file format. Supported formats: {', '.join(allowed_exts)}")
+            
+#         # File size validation (2MB limit)
+#         contents = await file.read()
+#         size_bytes = len(contents)
+#         if size_bytes > 2 * 1024 * 1024:
+#             raise HTTPException(status_code=400, detail="File exceeds maximum size of 2MB")
+            
+#         await file.seek(0)
+        
+#         safe_filename = f"{int(datetime.now().timestamp())}_{file.filename.replace(' ', '_')}"
+#         notes_dir = os.path.join(UPLOAD_DIR, "notes", lead_id)
+#         os.makedirs(notes_dir, exist_ok=True)
+        
+#         file_path = os.path.join(notes_dir, safe_filename)
+#         with open(file_path, "wb") as buffer:
+#             shutil.copyfileobj(file.file, buffer)
+            
+#         attachment = {
+#             "filename": file.filename,
+#             "storedPath": f"notes/{lead_id}/{safe_filename}",
+#             "size": size_bytes
+#         }
+
+#     note_doc = {
+#         "leadId": ObjectId(lead_id),
+#         "body": body,
+#         "sendToClient": sendToClient,
+#         "sendToAssigned": sendToAssigned,
+#         "sendToStaff": sendToStaff,
+#         "sendToOthers": sendToOthers,
+#         "othersEmails": othersEmails,
+#         "attachment": attachment,
+#         "createdAt": datetime.now(timezone.utc),
+#         "createdBy": ObjectId(current_user["_id"]),
+#         "creatorName": current_user.get("name", "Unknown User")
+#     }
+
+#     result = db.notes.insert_one(note_doc)
+#     note_id = str(result.inserted_id)
+
+#     # ─── Email dispatch simulations ──────────────────────────────────────────
+#     print(f"\n{'='*50}\n[DEV] FILE NOTE CREATED FOR LEAD: {lead.get('fullName')} (ID: {lead_id})")
+    
+#     if sendToClient:
+#         client_email = lead.get("email", "N/A")
+#         print(f"[DEV EMAIL] Sent file note to Client ({lead.get('fullName')}) at email: {client_email}")
+        
+#     if sendToAssigned:
+#         owner_id = lead.get("ownerId")
+#         if owner_id:
+#             owner = db.users.find_one({"_id": ObjectId(owner_id)})
+#             owner_email = owner.get("email", "N/A") if owner else "N/A"
+#             owner_name = owner.get("name", "N/A") if owner else "N/A"
+#             print(f"[DEV EMAIL] Sent file note to Assigned User ({owner_name}) at email: {owner_email}")
+#         else:
+#             print("[DEV EMAIL] Cannot send to assigned user: lead has no owner assigned.")
+            
+#     if sendToStaff:
+#         # Find all staff members in the same branch
+#         branch_id = lead.get("branchId")
+#         if branch_id:
+#             staff_users = list(db.users.find({"branchId": branch_id}))
+#             print(f"[DEV EMAIL] Sent file note to {len(staff_users)} Staff Members of Branch ID {branch_id}")
+#             for su in staff_users:
+#                 print(f"  - Staff: {su.get('name')} ({su.get('email')})")
+#         else:
+#             print("[DEV EMAIL] Cannot send to staff: lead has no branchId.")
+            
+#     if sendToOthers and othersEmails:
+#         emails_list = [e.strip() for e in othersEmails.split(",") if e.strip()]
+#         print(f"[DEV EMAIL] Sent file note to custom recipients: {', '.join(emails_list)}")
+        
+#     print(f"{'='*50}\n")
+
+#     # Add activity
+#     db.activities.insert_one({
+#         "leadId": ObjectId(lead_id),
+#         "userId": ObjectId(current_user["_id"]),
+#         "type": "FILE_NOTE",
+#         "body": f"Added File Note: {body[:100]}...",
+#         "createdAt": datetime.now(timezone.utc)
+#     })
+
+#     return {"message": "File Note created successfully", "id": note_id}
+
+
+# @router.get("/notes/download/{note_id}")
+# def download_note_attachment(note_id: str, current_user=Depends(get_current_user)):
+#     note = db.notes.find_one({"_id": ObjectId(note_id)})
+#     if not note:
+#         raise HTTPException(status_code=404, detail="Note not found")
+        
+#     attachment = note.get("attachment")
+#     if not attachment:
+#         raise HTTPException(status_code=404, detail="No attachment for this note")
+        
+#     file_path = os.path.join(UPLOAD_DIR, attachment["storedPath"])
+#     if not os.path.exists(file_path):
+#         raise HTTPException(status_code=404, detail="File missing on disk")
+        
+#     return FileResponse(path=file_path, filename=attachment["filename"])
+
+
+# # ─── Duplicate Lead and Service Check Endpoints ──────────────────────────────
+
+# @router.get("/{lead_id}/duplicate-check")
+# def check_duplicate_lead(
+#     lead_id: str,
+#     current_user=Depends(get_current_user)
+# ):
+#     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+#     phones_to_check = set()
+#     if lead.get("phone"):
+#         phones_to_check.add(lead["phone"].strip())
+#         parts = lead["phone"].split(None, 1)
+#         if len(parts) > 1:
+#             phones_to_check.add(parts[1].strip())
+#     if lead.get("phoneNumbers"):
+#         for pn in lead["phoneNumbers"]:
+#             num = pn.get("contactNumber")
+#             if num:
+#                 phones_to_check.add(num.strip())
+#                 code = pn.get("contactCode") or ""
+#                 if code:
+#                     phones_to_check.add(f"{code} {num}".strip())
+#                     phones_to_check.add(f"{code}{num}".strip())
+
+#     emails_to_check = set()
+#     if lead.get("email"):
+#         emails_to_check.add(lead["email"].strip().lower())
+#     if lead.get("emailAddresses"):
+#         for em in lead["emailAddresses"]:
+#             email_val = em.get("emailAddress")
+#             if email_val:
+#                 emails_to_check.add(email_val.strip().lower())
+
+#     or_clauses = []
+#     for email in emails_to_check:
+#         or_clauses.append({"email": email})
+#         or_clauses.append({"emailAddresses.emailAddress": email})
+#     for phone in phones_to_check:
+#         or_clauses.append({"phone": phone})
+#         or_clauses.append({"phoneNumbers.contactNumber": phone})
+        
+#     if not or_clauses:
+#         return []
+        
+#     duplicates = list(db.leads.find({
+#         "$or": or_clauses
+#     }))
+    
+#     results = []
+#     for d in duplicates:
+#         branch_name = "Unknown"
+#         if d.get("branchId"):
+#             branch = db.branches.find_one({"_id": ObjectId(d["branchId"])})
+#             if branch:
+#                 branch_name = branch.get("name", "Unknown")
+                
+#         assignee_name = "Unassigned"
+#         if d.get("ownerId"):
+#             owner = db.users.find_one({"_id": ObjectId(d["ownerId"])})
+#             if owner:
+#                 assignee_name = owner.get("name", "Unassigned")
+                
+#         results.append({
+#             "id": str(d["_id"]),
+#             "branchName": branch_name,
+#             "leadCode": d.get("leadCode") or f"LEAD-{str(d.get('leadNo') or 1).zfill(4)}",
+#             "createdAt": d.get("createdAt").isoformat() if isinstance(d.get("createdAt"), datetime) else str(d.get("createdAt")),
+#             "service": d.get("productLine", "Unknown"),
+#             "assigneeName": assignee_name
+#         })
+        
+#     return results
+
+
+# @router.post("/{lead_id}/duplicate")
+# def duplicate_lead(
+#     lead_id: str,
+#     req: DuplicateLeadRequest,
+#     current_user=Depends(get_current_user)
+# ):
+#     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+#     if not lead:
+#         raise HTTPException(status_code=404, detail="Lead not found")
+    
+#     new_lead = dict(lead)
+#     new_lead.pop("_id", None)
+#     max_lead = db.leads.find_one(sort=[("leadNo", -1)])
+#     new_lead["leadNo"] = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
+#     _assign_branch_lead_code(new_lead)
+    
+#     new_lead["productLine"] = req.productLine
+#     new_lead["ownerId"] = ObjectId(req.ownerId)
+#     new_lead["leadStatus"] = "NEW"
+#     new_lead["createdAt"] = datetime.now(timezone.utc)
+#     new_lead["updatedAt"] = datetime.now(timezone.utc)
+#     new_lead["createdBy"] = current_user["_id"]
+    
+#     if req.comments:
+#         new_lead["notes"] = req.comments
+        
+#     new_service = {
+#         "productLine": req.productLine,
+#         "assignTo": str(req.ownerId),
+#         "leadStatus": "NEW",
+#         "leadQuality": "1",
+#         "source": lead.get("source", "WEBSITE"),
+#         "comments": req.comments or ""
+#     }
+#     new_lead["services"] = [new_service]
+    
+#     result = db.leads.insert_one(new_lead)
+#     new_id = str(result.inserted_id)
+    
+#     # Audit log
+#     db.activities.insert_one({
+#         "leadId": ObjectId(lead_id),
+#         "userId": ObjectId(current_user["_id"]),
+#         "type": "SYSTEM",
+#         "body": f"Duplicated lead for service {req.productLine}. New Lead ID: {new_id}",
+#         "createdAt": datetime.now(timezone.utc)
+#     })
+    
+#     db.activities.insert_one({
+#         "leadId": ObjectId(new_id),
+#         "userId": ObjectId(current_user["_id"]),
+#         "type": "SYSTEM",
+#         "body": f"Lead created by duplication from original Lead ID: {lead_id} with service {req.productLine}",
+#         "createdAt": datetime.now(timezone.utc)
+#     })
+    
+#     if req.comments:
+#         db.notes.insert_one({
+#             "leadId": ObjectId(new_id),
+#             "body": req.comments,
+#             "sendToClient": req.sendEmail,
+#             "sendToAssigned": True,
+#             "sendToStaff": False,
+#             "sendToOthers": False,
+#             "createdAt": datetime.now(timezone.utc),
+#             "createdBy": ObjectId(current_user["_id"]),
+#             "creatorName": current_user.get("name", "Unknown User")
+#         })
+        
+#     if req.followupType:
+#         db.activities.insert_one({
+#             "leadId": ObjectId(new_id),
+#             "userId": ObjectId(current_user["_id"]),
+#             "type": req.followupType,
+#             "subject": f"Scheduled {req.followupType}",
+#             "outcome": "Follow Up Later",
+#             "body": req.comments or f"Scheduled followup for service {req.productLine}",
+#             "createdAt": datetime.now(timezone.utc)
+#         })
+        
+#     return {"message": "Lead duplicated successfully", "id": new_id}
+
+
+# # Temporary startup debug dump
+# try:
+#     import json
+#     from bson import json_util
+#     leads = list(db.leads.find().sort("createdAt", -1).limit(5))
+#     debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "lead_debug.txt")
+#     with open(debug_path, "w", encoding="utf-8") as f:
+#         f.write(json.dumps(leads, default=json_util.default, indent=2))
+#     print(f"SUCCESS: Wrote {len(leads)} leads to lead_debug.txt")
+# except Exception as e:
+#     print(f"Error in startup debug dump: {e}")
+"""
+Leads route — RBAC enforced:
+  GET  /api/leads        → scoped by role (CEO=all, Director=country, BranchAdmin=branch)
+  POST /api/leads        → CEO, Director, Branch Admin can create
+  PATCH /api/leads/:id   → CEO and Director only (Branch Admin blocked)
+  DELETE /api/leads/:id  → CEO only
+"""
+import os
+import shutil
+from html import escape
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
+from fastapi.responses import FileResponse
+from bson import ObjectId
+from datetime import datetime, timezone
+
+from utils.db import db
+from middleware.auth import get_current_user, get_lead_scope_query, get_personal_lead_query
+from utils.lead_transfer import transfer_update
+from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest
+from utils.lead_codes import format_lead_code
+from utils.email_utils import send_reminder_email
+from utils.tra_activity import is_tra_lead, log_tra_activity
+import io
+from fastapi.responses import StreamingResponse
+from reportlab.lib.pagesizes import A4
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import cm
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
+
+# NOTE: Vercel serverless functions have a READ-ONLY filesystem except for /tmp.
+# /tmp is also EPHEMERAL — files written there are NOT guaranteed to persist
+# between invocations/deployments. For real persistence use a proper storage
+# service (Vercel Blob, S3, Cloudinary, etc). Using /tmp here only prevents
+# the app from crashing on import; it is not a durable file store.
+UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/tmp/uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+router = APIRouter(prefix="/api/leads", tags=["leads"])
+
+
+def _serialize_lead(lead: dict) -> dict:
+    from utils.lead_time import branch_time_zone
+    if not lead.get("createdTimeZone"):
+        branch_id = lead.get("branchId")
+        branch = db.branches.find_one({"_id": ObjectId(str(branch_id))}) if branch_id else None
+        lead["createdTimeZone"] = branch_time_zone(branch)
+    if isinstance(lead.get("createdAt"), datetime) and lead["createdAt"].tzinfo is None:
+        lead["createdAt"] = lead["createdAt"].replace(tzinfo=timezone.utc)
+    lead["_id"] = str(lead["_id"])
+    lead["branchId"] = str(lead["branchId"]) if lead.get("branchId") else None
+    lead["ownerId"] = str(lead["ownerId"]) if lead.get("ownerId") else None
+    lead["referringPartnerId"] = str(lead["referringPartnerId"]) if lead.get("referringPartnerId") else None
+    if lead.get("createdBy"):
+        lead["createdBy"] = str(lead["createdBy"])
+    for field in ("sharedUserIds", "sharedBranchIds"):
+        if field in lead:
+            lead[field] = [str(value) for value in lead[field]]
+    return lead
+
+
+def _assign_branch_lead_code(lead: dict) -> None:
+    """Assign the next sequence and readable code within the lead's branch."""
+    branch_id = lead.get("branchId")
+    branch = db.branches.find_one({"_id": branch_id}) if branch_id else None
+    from utils.lead_time import branch_time_zone
+    lead["createdTimeZone"] = branch_time_zone(branch)
+    latest = db.leads.find_one(
+        {"branchId": branch_id},
+        sort=[("branchSequence", -1)],
+        projection={"branchSequence": 1},
+    )
+    sequence = int(latest.get("branchSequence") or 0) + 1 if latest else 1
+    lead["branchSequence"] = sequence
+    lead["leadCode"] = format_lead_code(branch, sequence)
+
+
+def _sync_flat_properties(lead_dict: dict):
+    # 1. Sync phone from phoneNumbers
+    if "phoneNumbers" in lead_dict and lead_dict["phoneNumbers"]:
+        pref = next((p for p in lead_dict["phoneNumbers"] if p.get("isPreferred")), lead_dict["phoneNumbers"][0])
+        code = pref.get("contactCode") or "+91"
+        num = pref.get("contactNumber") or ""
+        lead_dict["phone"] = f"{code} {num}".strip() if num else ""
+        lead_dict["contactCode"] = code
+        lead_dict["contactType"] = pref.get("contactType") or "Personal"
+
+    # 2. Sync email from emailAddresses
+    if "emailAddresses" in lead_dict and lead_dict["emailAddresses"]:
+        pref = next((e for e in lead_dict["emailAddresses"] if e.get("isPreferred")), lead_dict["emailAddresses"][0])
+        lead_dict["email"] = pref.get("emailAddress") or ""
+        lead_dict["emailType"] = pref.get("emailType") or "Personal"
+
+    # 3. Sync address from addresses
+    if "addresses" in lead_dict and lead_dict["addresses"]:
+        pref = next((a for a in lead_dict["addresses"] if a.get("isDefault")), lead_dict["addresses"][0])
+        lead_dict["addressLine1"] = pref.get("addressLine1") or ""
+        lead_dict["addressLine2"] = pref.get("addressLine2") or ""
+        lead_dict["country"] = pref.get("country") or ""
+        lead_dict["state"] = pref.get("state") or ""
+        lead_dict["city"] = pref.get("city") or ""
+        lead_dict["zipcode"] = pref.get("zipcode") or ""
+        lead_dict["addressType"] = pref.get("addressType") or "Permanent"
+
+
+# ─── Create Lead ──────────────────────────────────────────────────────────────
+
+@router.post("")
+async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(get_current_user)):
+    """All roles can create leads, but Branch Admins can only create for their own branch."""
+    lead_dict = lead.model_dump(exclude_unset=True)
+    _sync_flat_properties(lead_dict)
+
+    # Branch Admins can only create leads for their own branch
+    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+        if str(current_user.get("branchId")) != lead.branchId:
+            raise HTTPException(status_code=403, detail="Branch Admins can only create leads for their own branch")
+
+    # Directors can only create leads for their own branch
+    if current_user["role"] == "DIRECTOR":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            if str(branch_id) != lead.branchId:
+                raise HTTPException(status_code=403, detail="Directors can only create leads for their own branch")
+        else:
+            # Fallback for legacy Directors
+            branch = db.branches.find_one({"_id": ObjectId(lead.branchId)})
+            if not branch or branch.get("country") != current_user.get("country"):
+                raise HTTPException(status_code=403, detail="Directors can only create leads for branches in their country")
+
+    lead_dict["branchId"] = ObjectId(lead.branchId)
+    if lead.ownerId:
+        lead_dict["ownerId"] = ObjectId(lead.ownerId)
+    if lead.referringPartnerId:
+        lead_dict["referringPartnerId"] = ObjectId(lead.referringPartnerId)
+
+    lead_dict["createdAt"] = datetime.now(timezone.utc)
+    lead_dict["updatedAt"] = datetime.now(timezone.utc)
+    lead_dict["createdBy"] = current_user["_id"]
+
+    if lead.consentContact:
+        lead_dict["consentAt"] = datetime.now(timezone.utc)
+
+    # Assign persistent leadNo
+    max_lead = db.leads.find_one(sort=[("leadNo", -1)])
+    next_lead_no = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
+    lead_dict["leadNo"] = next_lead_no
+    _assign_branch_lead_code(lead_dict)
+
+    result = db.leads.insert_one(lead_dict)
+    from utils.student_pipeline import ensure_student_case
+    ensure_student_case(db, {**lead_dict, "_id": result.inserted_id}, current_user["_id"])
+    return {"message": "Lead created successfully", "id": str(result.inserted_id)}
+
+
+# ─── List Leads ───────────────────────────────────────────────────────────────
+
+@router.get("")
+def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
+    """Returns leads scoped to the user's role and scope parameter."""
+    query = get_lead_scope_query(current_user)
+    # A CEO retains oversight of a lead after assigning it to another user.
+    # Do not hide transferred leads when the CEO happens to be on "My Leads".
+    if scope == "my" and current_user.get("role") != "CEO":
+        query = {"$and": [query, get_personal_lead_query(current_user)]}
+
+    leads_cursor = db.leads.find(query).sort("createdAt", -1)
+
+    leads = []
+    for lead in leads_cursor:
+        serialized = _serialize_lead(lead)
+        if serialized.get("ownerId"):
+            owner = db.users.find_one({"_id": ObjectId(serialized["ownerId"])})
+            serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
+        else:
+            serialized["ownerName"] = "Unassigned"
+        leads.append(serialized)
+    return leads
+
+
+# ─── Get Single Lead ──────────────────────────────────────────────────────────
+
+@router.get("/{lead_id}")
+def get_lead(lead_id: str, current_user=Depends(get_current_user)):
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    # Verify access scope
+    has_access = db.leads.find_one({"_id": lead["_id"], **get_lead_scope_query(current_user)}, {"_id": 1})
+
+    if not has_access:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    serialized = _serialize_lead(lead)
+
+    # Lookup owner name
+    if serialized.get("ownerId"):
+        owner = db.users.find_one({"_id": ObjectId(serialized["ownerId"])})
+        serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
+        serialized["ownerEmail"] = owner.get("email") if owner else ""
+    else:
+        serialized["ownerName"] = "Unassigned"
+        serialized["ownerEmail"] = ""
+
+    # Lookup creator name
+    if serialized.get("createdBy"):
+        creator = db.users.find_one({"_id": ObjectId(serialized["createdBy"])})
+        serialized["creatorName"] = creator.get("name") if creator else "System"
+    else:
+        serialized["creatorName"] = "System"
+
+    # Lookup branch name
+    if serialized.get("branchId"):
+        branch = db.branches.find_one({"_id": ObjectId(serialized["branchId"])})
+        serialized["branchName"] = branch.get("name") if branch else "Unknown"
+    else:
+        serialized["branchName"] = "Unknown"
+
+    # Fetch related leads sharing the same email or phone (flat or inside lists)
+    phones_to_check = set()
+    if lead.get("phone"):
+        phones_to_check.add(lead["phone"].strip())
+        parts = lead["phone"].split(None, 1)
+        if len(parts) > 1:
+            phones_to_check.add(parts[1].strip())
+    if lead.get("phoneNumbers"):
+        for pn in lead["phoneNumbers"]:
+            num = pn.get("contactNumber")
+            if num:
+                phones_to_check.add(num.strip())
+                code = pn.get("contactCode") or ""
+                if code:
+                    phones_to_check.add(f"{code} {num}".strip())
+                    phones_to_check.add(f"{code}{num}".strip())
+
+    emails_to_check = set()
+    if lead.get("email"):
+        emails_to_check.add(lead["email"].strip().lower())
+    if lead.get("emailAddresses"):
+        for em in lead["emailAddresses"]:
+            email_val = em.get("emailAddress")
+            if email_val:
+                emails_to_check.add(email_val.strip().lower())
+
+    or_clauses = []
+    for email in emails_to_check:
+        or_clauses.append({"email": email})
+        or_clauses.append({"emailAddresses.emailAddress": email})
+    for phone in phones_to_check:
+        or_clauses.append({"phone": phone})
+        or_clauses.append({"phoneNumbers.contactNumber": phone})
+
+    related_leads = []
+    if or_clauses:
+        related_query = {"$and": [{"$or": or_clauses}, get_lead_scope_query(current_user)]}
+        related_cursor = db.leads.find(related_query).sort("createdAt", -1)
+        for r_lead in related_cursor:
+            related_leads.append({
+                "id": str(r_lead["_id"]),
+                "productLine": r_lead.get("productLine", "Unknown"),
+                "fullName": r_lead.get("fullName", "Unknown")
+            })
+
+    if not any(r["id"] == str(lead["_id"]) for r in related_leads):
+        related_leads.append({
+            "id": str(lead["_id"]),
+            "productLine": lead.get("productLine", "Unknown"),
+            "fullName": lead.get("fullName", "Unknown")
+        })
+
+    serialized["relatedLeads"] = related_leads
+    return serialized
+
+
+@router.post("/{lead_id}/send-reminder")
+def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_current_user)):
+    """Send the selected document or fee reminder to an email stored on this lead."""
+    try:
+        lead_oid = ObjectId(lead_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid lead ID")
+
+    lead = db.leads.find_one({"_id": lead_oid})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    is_owner = str(lead.get("ownerId")) == str(current_user["_id"])
+    if not is_owner and not db.leads.find_one({"_id": lead_oid, **get_lead_scope_query(current_user)}):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    reminder_type = payload.get("reminderType")
+    recipient = (payload.get("recipientEmail") or "").strip().lower()
+    lead_emails = {
+        value.strip().lower()
+        for value in [lead.get("email")] + [item.get("emailAddress") for item in lead.get("emailAddresses", [])]
+        if value and value.strip()
+    }
+    if not recipient or recipient not in lead_emails:
+        raise HTTPException(status_code=400, detail="Choose an email address that belongs to this lead.")
+    if reminder_type not in ("DOCUMENT_REMINDER", "FEE_REMINDER"):
+        raise HTTPException(status_code=400, detail="Choose a valid reminder type.")
+
+    items = payload.get("pendingItems")
+    if (not isinstance(items, list) or not 1 <= len(items) <= 50
+            or any(not isinstance(item, str) or not item.strip() or len(item) > 300 for item in items)):
+        raise HTTPException(status_code=400, detail="Add between 1 and 50 pending items, each up to 300 characters.")
+    items = list(dict.fromkeys(item.strip() for item in items))
+    category = "documents" if reminder_type == "DOCUMENT_REMINDER" else "fees"
+    subject = f"Reminder: Pending {category} — Pangaea Pathways"
+    client_name = lead.get("fullName") or "Client"
+    introduction = f"Please review the following pending {category} for your application:"
+    action = ("Kindly submit the listed documents so we can proceed with your application."
+              if reminder_type == "DOCUMENT_REMINDER" else
+              "Kindly settle the listed outstanding fees and confirm once payment is complete.")
+    item_text = "\n".join(f"- {item}" for item in items)
+    item_html = "".join(f"<li>{escape(item)}</li>" for item in items)
+    text_content = f"Dear {client_name},\n\n{introduction}\n\n{item_text}\n\n{action}\n\nPlease contact us if you need assistance.\n\nRegards,\nPangaea Pathways"
+    html_content = f"<p>Dear {escape(client_name)},</p><p>{introduction}</p><ul>{item_html}</ul><p>{action}</p><p>Please contact us if you need assistance.</p><p>Regards,<br>Pangaea Pathways</p>"
+
+    if reminder_type == "DOCUMENT_REMINDER":
+        from utils.reminder_template import pending_documents_email
+        html_content = pending_documents_email(client_name, items)
+    else:
+        from utils.fee_reminder_template import outstanding_fees_email
+        selected_numbers = [item.split(":", 1)[0].strip() for item in items]
+        invoices = list(db.invoices.find({"leadId": {"$in": [lead_oid, str(lead_oid)]}, "number": {"$in": selected_numbers}}))
+        try:
+            html_content, text_content = outstanding_fees_email(client_name, items, invoices, payload.get("feeDetails"))
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+    sent, message = send_reminder_email(recipient, subject, html_content, text_content)
+    if not sent:
+        raise HTTPException(status_code=502, detail=message)
+
+    db.emailReminders.insert_one({
+        "leadId": lead_oid,
+        "recipientEmail": recipient,
+        "reminderType": reminder_type,
+        "pendingItems": items,
+        "subject": subject,
+        "sentBy": current_user["_id"],
+        "sentAt": datetime.now(timezone.utc),
+    })
+    if is_tra_lead(lead):
+        label = "documents" if reminder_type == "DOCUMENT_REMINDER" else "fees"
+        log_tra_activity(
+            lead_oid, current_user["_id"],
+            f"TRA reminder sent for pending {label}: {', '.join(items)}",
+            "TRA_REMINDER",
+        )
+    return {"message": "Reminder email sent successfully.", "recipientEmail": recipient}
+
+
+@router.get("/{lead_id}/client-agreement/download")
+def download_client_agreement(lead_id: str, current_user=Depends(get_current_user)):
+    """Download the most recently uploaded Client Agreement PDF for one lead."""
+    try:
+        lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid lead ID")
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    role = current_user["role"]
+    has_access = db.leads.find_one({"_id": lead["_id"], **get_lead_scope_query(current_user)}, {"_id": 1})
+
+    if not has_access:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    agreement = db.documents.find_one(
+        {"leadId": lead["_id"], "category": "Client Agreement"},
+        sort=[("uploadedAt", -1)],
+    )
+    if not agreement:
+        raise HTTPException(status_code=404, detail="No Client Agreement PDF has been uploaded for this lead")
+
+    if agreement.get("gridFsId"):
+        from routes.documents import agreement_bytes
+        from fastapi.responses import Response
+        return Response(content=agreement_bytes(agreement), media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="client-agreement.pdf"'})
+    file_path = os.path.join(UPLOAD_DIR, agreement["storedPath"])
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Client Agreement file is missing")
+    return FileResponse(path=file_path, filename=agreement.get("originalFileName") or "client-agreement.pdf", media_type="application/pdf")
+
+
+# ─── Lead Summary PDF Download ────────────────────────────────────────────────
+
+@router.get("/{lead_id}/summary-pdf")
+def download_lead_summary_pdf(lead_id: str, current_user=Depends(get_current_user)):
+    """Generate and download a PDF summary of all lead details."""
+    try:
+        lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid lead ID")
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    # Access control
+    role = current_user["role"]
+    has_access = db.leads.find_one({"_id": lead["_id"], **get_lead_scope_query(current_user)}, {"_id": 1})
+
+    if not has_access:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    # Fetch related info
+    branch = db.branches.find_one({"_id": lead.get("branchId")}) if lead.get("branchId") else None
+    owner = db.users.find_one({"_id": lead.get("ownerId")}) if lead.get("ownerId") else None
+
+    # Helper
+    def val(v, fallback="—"):
+        return str(v).strip() if v and str(v).strip() else fallback
+
+    # ── Build PDF in memory ──────────────────────────────────────────────────
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=1.5*cm, rightMargin=1.5*cm,
+        topMargin=1.5*cm, bottomMargin=1.5*cm,
+    )
+
+    styles = getSampleStyleSheet()
+    brand   = colors.HexColor("#1e40af")   # blue-800
+    light   = colors.HexColor("#eff6ff")   # blue-50
+    mid     = colors.HexColor("#dbeafe")   # blue-100
+    dark    = colors.HexColor("#1e3a8a")   # blue-900
+    gray50  = colors.HexColor("#f8fafc")
+    gray200 = colors.HexColor("#e2e8f0")
+    gray500 = colors.HexColor("#64748b")
+    black   = colors.black
+
+    title_style = ParagraphStyle("title", parent=styles["Normal"],
+        fontSize=20, textColor=colors.white, fontName="Helvetica-Bold",
+        alignment=TA_CENTER, spaceAfter=2)
+    sub_style = ParagraphStyle("sub", parent=styles["Normal"],
+        fontSize=9, textColor=colors.HexColor("#bfdbfe"),
+        alignment=TA_CENTER, spaceAfter=0)
+    section_style = ParagraphStyle("section", parent=styles["Normal"],
+        fontSize=10, textColor=colors.white, fontName="Helvetica-Bold",
+        leftIndent=6, spaceAfter=0)
+    label_style = ParagraphStyle("label", parent=styles["Normal"],
+        fontSize=8, textColor=gray500, fontName="Helvetica-Bold",
+        spaceAfter=1)
+    value_style = ParagraphStyle("value", parent=styles["Normal"],
+        fontSize=9, textColor=black, spaceAfter=0)
+
+    def section_header(text):
+        tbl = Table([[Paragraph(text, section_style)]], colWidths=[doc.width])
+        tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,-1), brand),
+            ("TOPPADDING",    (0,0), (-1,-1), 5),
+            ("BOTTOMPADDING", (0,0), (-1,-1), 5),
+            ("LEFTPADDING",   (0,0), (-1,-1), 8),
+        ]))
+        return tbl
+
+    def two_col_row(pairs):
+        """pairs = [(label, value), (label, value)] — 2 per row."""
+        col = doc.width / 2 - 0.2*cm
+        rows = []
+        for i in range(0, len(pairs), 2):
+            left  = pairs[i]
+            right = pairs[i+1] if i+1 < len(pairs) else ("", "")
+            cell_l = [Paragraph(left[0],  label_style), Paragraph(val(left[1]),  value_style)]
+            cell_r = [Paragraph(right[0], label_style), Paragraph(val(right[1]), value_style)]
+            row_tbl = Table([[cell_l, cell_r]], colWidths=[col, col])
+            row_tbl.setStyle(TableStyle([
+                ("VALIGN", (0,0), (-1,-1), "TOP"),
+                ("LEFTPADDING",   (0,0), (-1,-1), 8),
+                ("RIGHTPADDING",  (0,0), (-1,-1), 8),
+                ("TOPPADDING",    (0,0), (-1,-1), 6),
+                ("BOTTOMPADDING", (0,0), (-1,-1), 6),
+                ("BACKGROUND", (0,0), (-1,-1), gray50),
+                ("LINEBELOW", (0,0), (-1,-1), 0.4, gray200),
+            ]))
+            rows.append(row_tbl)
+        return rows
+
+    story = []
+
+    # ── Header ──────────────────────────────────────────────────────────────
+    header_data = [[
+        Paragraph("PANGAEA PATHWAYS", title_style),
+        Paragraph(f"Lead Summary Report", sub_style),
+        Paragraph(f"Generated: {datetime.now().strftime('%d %b %Y, %I:%M %p')}", sub_style),
+    ]]
+    header_tbl = Table(header_data, colWidths=[doc.width])
+    header_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (-1,-1), dark),
+        ("TOPPADDING",    (0,0), (-1,-1), 14),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 14),
+        ("ALIGN", (0,0), (-1,-1), "CENTER"),
+        ("SPAN", (0,0), (-1,-1)),
+    ]))
+    # Use a single-column header
+    header_rows = [
+        [Paragraph("PANGAEA PATHWAYS", title_style)],
+        [Paragraph("Lead Summary Report", sub_style)],
+        [Paragraph(f"Generated: {datetime.now().strftime('%d %b %Y  •  %I:%M %p')}", sub_style)],
+    ]
+    header_tbl = Table(header_rows, colWidths=[doc.width])
+    header_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (-1,-1), dark),
+        ("TOPPADDING",    (0,0), (-1,0), 14),
+        ("BOTTOMPADDING", (0,-1), (-1,-1), 14),
+        ("ALIGN", (0,0), (-1,-1), "CENTER"),
+    ]))
+    story.append(header_tbl)
+    story.append(Spacer(1, 0.3*cm))
+
+    # Lead code badge row
+    lead_code = val(lead.get("leadCode") or lead.get("leadNo"), "—")
+    status    = val(lead.get("leadStatus"), "—")
+    badge_data = [[
+        Paragraph(f"<b>Lead Code:</b> {lead_code}", styles["Normal"]),
+        Paragraph(f"<b>Status:</b> {status}", styles["Normal"]),
+        Paragraph(f"<b>Branch:</b> {val(branch.get('name') if branch else None)}", styles["Normal"]),
+        Paragraph(f"<b>Assigned To:</b> {val(owner.get('name') if owner else None)}", styles["Normal"]),
+    ]]
+    badge_tbl = Table(badge_data, colWidths=[doc.width/4]*4)
+    badge_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (-1,-1), mid),
+        ("TOPPADDING",    (0,0), (-1,-1), 7),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 7),
+        ("LEFTPADDING",   (0,0), (-1,-1), 10),
+        ("FONTSIZE", (0,0), (-1,-1), 9),
+        ("GRID", (0,0), (-1,-1), 0.4, brand),
+    ]))
+    story.append(badge_tbl)
+    story.append(Spacer(1, 0.4*cm))
+
+    # ── 1. Personal Information ──────────────────────────────────────────────
+    story.append(section_header("1.  Personal Information"))
+    story.append(Spacer(1, 0.1*cm))
+    personal_pairs = [
+        ("Full Name",         lead.get("fullName")),
+        ("First Name",        lead.get("firstName")),
+        ("Last Name",         lead.get("lastName")),
+        ("Gender",            lead.get("gender")),
+        ("Date of Birth",     lead.get("dateOfBirth")),
+        ("Place of Birth",    lead.get("placeOfBirth")),
+        ("Marital Status",    lead.get("maritalStatus")),
+        ("Passport Number",   lead.get("passportNumber")),
+        ("Passport Country",  lead.get("countryOfPassport")),
+        ("Passport Issue Date",   lead.get("passportIssueDate")),
+        ("Passport Expiry Date",  lead.get("passportExpiryDate")),
+        ("Passport Issue Place",  lead.get("passportIssuePlace")),
+        ("Current Visa Type",     lead.get("currentVisaType")),
+        ("Preferred Visa",        lead.get("preferredVisa")),
+        ("Visa Expiry Date",      lead.get("visaExpiryDate")),
+        ("Visa Rejected",         lead.get("visaRejected")),
+        ("Travelled Countries",   lead.get("travelledCountries")),
+        ("Target Country (Primary)", lead.get("targetCountryPrimary")),
+    ]
+    for r in two_col_row(personal_pairs):
+        story.append(r)
+    story.append(Spacer(1, 0.4*cm))
+
+    # ── 2. Contact Information ───────────────────────────────────────────────
+    story.append(section_header("2.  Contact Information"))
+    story.append(Spacer(1, 0.1*cm))
+
+    # Phones
+    phones = lead.get("phoneNumbers") or []
+    phone_text = "  |  ".join(
+        f"{p.get('contactCode','')} {p.get('contactNumber','')}".strip()
+        for p in phones if p.get("contactNumber")
+    ) or val(lead.get("phone"))
+
+    # Emails
+    emails = lead.get("emailAddresses") or []
+    email_text = "  |  ".join(
+        e.get("emailAddress","") for e in emails if e.get("emailAddress")
+    ) or val(lead.get("email"))
+
+    # Address
+    addrs = lead.get("addresses") or []
+    if addrs:
+        a = addrs[0]
+        addr_text = ", ".join(filter(None, [
+            a.get("addressLine1"), a.get("addressLine2"),
+            a.get("city"), a.get("state"), a.get("country"), a.get("zipcode")
+        ])) or "—"
+    else:
+        addr_text = ", ".join(filter(None, [
+            lead.get("addressLine1"), lead.get("addressLine2"),
+            lead.get("city"), lead.get("state"), lead.get("country"), lead.get("zipcode")
+        ])) or "—"
+
+    contact_pairs = [
+        ("Phone(s)",   phone_text),
+        ("Email(s)",   email_text),
+        ("Source",     lead.get("source")),
+        ("Address",    addr_text),
+    ]
+    for r in two_col_row(contact_pairs):
+        story.append(r)
+    story.append(Spacer(1, 0.4*cm))
+
+    # ── 3. Services ─────────────────────────────────────────────────────────
+    services = lead.get("services") or []
+    if services:
+        story.append(section_header("3.  Services"))
+        story.append(Spacer(1, 0.1*cm))
+        svc_header = [Paragraph(h, ParagraphStyle("sh", fontName="Helvetica-Bold", fontSize=8, textColor=colors.white))
+                      for h in ["Service", "Product Line", "Status", "Quality", "Source", "Assigned To"]]
+        svc_rows = [svc_header]
+        for s in services:
+            svc_rows.append([
+                Paragraph(val(s.get("customServiceName")), value_style),
+                Paragraph(val(s.get("productLine")),       value_style),
+                Paragraph(val(s.get("leadStatus")),        value_style),
+                Paragraph(val(s.get("leadQuality")),       value_style),
+                Paragraph(val(s.get("source")),            value_style),
+                Paragraph(val(s.get("assignTo")),          value_style),
+            ])
+        col_w = [doc.width * w for w in [0.25, 0.14, 0.14, 0.12, 0.14, 0.21]]
+        svc_tbl = Table(svc_rows, colWidths=col_w)
+        svc_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,0), brand),
+            ("ROWBACKGROUNDS", (0,1), (-1,-1), [gray50, colors.white]),
+            ("GRID",       (0,0), (-1,-1), 0.4, gray200),
+            ("TOPPADDING",    (0,0), (-1,-1), 5),
+            ("BOTTOMPADDING", (0,0), (-1,-1), 5),
+            ("LEFTPADDING",   (0,0), (-1,-1), 6),
+            ("FONTSIZE", (0,0), (-1,-1), 8),
+            ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+        ]))
+        story.append(svc_tbl)
+        story.append(Spacer(1, 0.4*cm))
+
+    # ── 4. Secondary Applicants ──────────────────────────────────────────────
+    secondary = lead.get("secondaryApplicants") or []
+    if secondary:
+        story.append(section_header("4.  Secondary Applicants"))
+        story.append(Spacer(1, 0.1*cm))
+        for idx, sa in enumerate(secondary, 1):
+            sa_pairs = [
+                (f"#{idx} Full Name",  f"{sa.get('firstName','')} {sa.get('lastName','')}".strip()),
+                ("Relationship",       sa.get("relationship")),
+                ("Date of Birth",      sa.get("dateOfBirth")),
+                ("Passport",           sa.get("passportNumber")),
+                ("Phone",              f"{sa.get('contactCode','')} {sa.get('contactNumber','')}".strip()),
+                ("Email",              sa.get("email")),
+            ]
+            for r in two_col_row(sa_pairs):
+                story.append(r)
+        story.append(Spacer(1, 0.4*cm))
+
+    # ── 5. Lead Meta ─────────────────────────────────────────────────────────
+    story.append(section_header("5.  Lead Information"))
+    story.append(Spacer(1, 0.1*cm))
+    created_at = lead.get("createdAt")
+    created_str = created_at.strftime("%d %b %Y, %I:%M %p") if hasattr(created_at, "strftime") else val(created_at)
+    meta_pairs = [
+        ("Lead Code",    lead.get("leadCode") or lead.get("leadNo")),
+        ("Status",       lead.get("leadStatus")),
+        ("Product Line", lead.get("productLine")),
+        ("Source",       lead.get("source")),
+        ("Branch",       branch.get("name") if branch else None),
+        ("Assigned To",  owner.get("name") if owner else None),
+        ("Created At",   created_str),
+        ("Tags",         ", ".join(lead.get("tags") or []) or None),
+    ]
+    for r in two_col_row(meta_pairs):
+        story.append(r)
+
+    # Notes
+    if lead.get("notes"):
+        story.append(Spacer(1, 0.4*cm))
+        story.append(section_header("6.  Notes"))
+        story.append(Spacer(1, 0.1*cm))
+        note_tbl = Table([[Paragraph(escape(lead["notes"]), value_style)]], colWidths=[doc.width])
+        note_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,-1), gray50),
+            ("TOPPADDING",    (0,0), (-1,-1), 8),
+            ("BOTTOMPADDING", (0,0), (-1,-1), 8),
+            ("LEFTPADDING",   (0,0), (-1,-1), 10),
+            ("LINEBELOW", (0,0), (-1,-1), 0.4, gray200),
+        ]))
+        story.append(note_tbl)
+
+    # ── Footer ───────────────────────────────────────────────────────────────
+    story.append(Spacer(1, 0.5*cm))
+    story.append(HRFlowable(width="100%", thickness=0.5, color=gray200))
+    story.append(Paragraph(
+        f"<font color='#94a3b8' size='7'>Confidential — Pangaea Pathways CRM  •  {datetime.now().strftime('%d %b %Y')}</font>",
+        ParagraphStyle("footer", alignment=TA_CENTER, spaceAfter=0)
+    ))
+
+    doc.build(story)
+    buf.seek(0)
+    filename = f"Lead-{lead.get('leadCode') or lead_id}-Summary.pdf"
+    return StreamingResponse(
+        buf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ─── Update Lead ──────────────────────────────────────────────────────────────
+
+@router.patch("/{lead_id}")
+def update_lead(
+    lead_id: str,
+    updates: LeadUpdate,
+    current_user=Depends(get_current_user)
+):
+    """
+    CEO: can edit any lead.
+    Director: can only edit leads within their country's branches.
+    Branch Admin: can only edit leads within their own branch.
+    """
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    # Directors can only edit leads in their branch
+    if current_user["role"] == "DIRECTOR":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            if str(lead.get("branchId")) != str(branch_id):
+                raise HTTPException(status_code=403, detail="Cannot edit leads outside your branch")
+        else:
+            branch = db.branches.find_one({"_id": lead.get("branchId")})
+            if not branch or branch.get("country") != current_user.get("country"):
+                raise HTTPException(status_code=403, detail="Cannot edit leads outside your country")
+
+    # Branch Admins/Admins can only edit leads in their own branch
+    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+        if str(lead.get("branchId")) != str(current_user.get("branchId")):
+            raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
+
+    update_dict = updates.model_dump(exclude_unset=True)
+    _sync_flat_properties(update_dict)
+    if not update_dict:
+        return {"message": "No updates provided"}
+
+    if "branchId" in update_dict and update_dict["branchId"]:
+        update_dict["branchId"] = ObjectId(update_dict["branchId"])
+    if "ownerId" in update_dict and update_dict["ownerId"]:
+        update_dict["ownerId"] = ObjectId(update_dict["ownerId"])
+
+    update_dict["updatedAt"] = datetime.now(timezone.utc)
+
+    result = db.leads.update_one({"_id": ObjectId(lead_id)}, {"$set": update_dict})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    if is_tra_lead({**lead, **update_dict}):
+        name = (update_dict.get("fullName") or lead.get("fullName") or "TRA client").strip()
+        changed_fields = [key for key in update_dict if key != "updatedAt"]
+        if changed_fields:
+            if "traProgress" in changed_fields:
+                message = f"TRA progress updated: {name}"
+            else:
+                message = f"TRA client updated: {name}"
+            log_tra_activity(lead_id, current_user["_id"], message, "TRA_CLIENT_UPDATE")
+
+    from utils.student_pipeline import ensure_student_case
+    ensure_student_case(db, {**lead, **update_dict}, current_user["_id"])
+    return {"message": "Lead updated successfully"}
+
+
+# ─── Delete Lead ──────────────────────────────────────────────────────────────
+
+@router.delete("/{lead_id}")
+def delete_lead(lead_id: str, current_user=Depends(get_current_user)):
+    """Only CEO can delete leads."""
+    if current_user["role"] != "CEO":
+        raise HTTPException(status_code=403, detail="Only CEO can delete leads")
+
+    result = db.leads.delete_one({"_id": ObjectId(lead_id)})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    return {"message": "Lead deleted successfully"}
+
+
+# ─── Transfer Leads ───────────────────────────────────────────────────────────
+
+@router.post("/transfer")
+def transfer_leads(req: LeadTransferRequest, current_user=Depends(get_current_user)):
+    """Admin tool to bulk transfer leads between users."""
+    if current_user["role"] not in ("CEO", "DIRECTOR"):
+        raise HTTPException(status_code=403, detail="Only CEO or Director can transfer leads")
+
+    # Validate destination
+    if not db.users.find_one({"_id": ObjectId(req.destinationUserId)}):
+        raise HTTPException(status_code=404, detail="Destination user not found")
+    if not db.branches.find_one({"_id": ObjectId(req.destinationBranchId)}):
+        raise HTTPException(status_code=404, detail="Destination branch not found")
+
+    # Build query
+    query = {"ownerId": ObjectId(req.sourceUserId)}
+
+    if current_user["role"] == "DIRECTOR":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            query["branchId"] = branch_id
+        else:
+            country = current_user.get("country")
+            country_branches = list(db.branches.find({"country": country}, {"_id": 1}))
+            branch_ids = [b["_id"] for b in country_branches]
+            query["branchId"] = {"$in": branch_ids}
+
+    # If limit is specified, fetch IDs first
+    if req.limit and req.limit > 0:
+        leads = list(db.leads.find(query).limit(req.limit))
+        lead_ids = [lead["_id"] for lead in leads]
+        if not lead_ids:
+            return {"message": "No leads found to transfer", "transferred_count": 0}
+        filter_query = {"_id": {"$in": lead_ids}}
+    else:
+        filter_query = query
+
+    update_payload = transfer_update(
+        ObjectId(req.destinationUserId), ObjectId(req.destinationBranchId), current_user["_id"]
+    )
+
+    result = db.leads.update_many(filter_query, update_payload)
+
+    # Log audit
+    db.activities.insert_one({
+        "action": "LEAD_TRANSFER",
+        "performedBy": current_user["_id"],
+        "sourceUserId": ObjectId(req.sourceUserId),
+        "destinationUserId": ObjectId(req.destinationUserId),
+        "destinationBranchId": ObjectId(req.destinationBranchId),
+        "transferReason": req.transferReason,
+        "count": result.modified_count,
+        "timestamp": datetime.now(timezone.utc)
+    })
+
+    return {"message": "Leads transferred successfully", "transferred_count": result.modified_count}
+
+
+@router.post("/{lead_id}/transfer")
+def transfer_single_lead(
+    lead_id: str,
+    req: SingleLeadTransferRequest,
+    current_user=Depends(get_current_user),
+):
+    """Transfer one lead directly from its row in the leads list."""
+    if current_user["role"] not in ("CEO", "DIRECTOR"):
+        raise HTTPException(status_code=403, detail="Only CEO or Director can transfer leads")
+
+    try:
+        lead_oid = ObjectId(lead_id)
+        destination_user_id = ObjectId(req.destinationUserId)
+        destination_branch_id = ObjectId(req.destinationBranchId)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid lead, user, or branch ID")
+
+    lead = db.leads.find_one({"_id": lead_oid})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    destination_user = db.users.find_one({"_id": destination_user_id, "isActive": {"$ne": False}})
+    destination_branch = db.branches.find_one({"_id": destination_branch_id})
+    if not destination_user:
+        raise HTTPException(status_code=404, detail="Active destination user not found")
+    if not destination_branch:
+        raise HTTPException(status_code=404, detail="Destination branch not found")
+
+    if current_user["role"] == "DIRECTOR":
+        assigned_branch_id = current_user.get("branchId")
+        if assigned_branch_id:
+            if str(lead.get("branchId")) != str(assigned_branch_id):
+                raise HTTPException(status_code=403, detail="You can only transfer leads in your assigned branch")
+            if str(destination_branch_id) != str(assigned_branch_id):
+                raise HTTPException(status_code=403, detail="Directors can only transfer leads within their assigned branch")
+        elif destination_branch.get("country") != current_user.get("country"):
+            raise HTTPException(status_code=403, detail="Directors can only transfer leads within their country")
+
+    if destination_user.get("branchId") and str(destination_user["branchId"]) != str(destination_branch_id):
+        raise HTTPException(status_code=400, detail="Destination user is not assigned to the selected branch")
+
+    db.leads.update_one(
+        {"_id": lead_oid},
+        transfer_update(destination_user_id, destination_branch_id, current_user["_id"]),
+    )
+    db.activities.insert_one({
+        "action": "LEAD_TRANSFER",
+        "performedBy": current_user["_id"],
+        "leadId": lead_oid,
+        "sourceUserId": lead.get("ownerId"),
+        "destinationUserId": destination_user_id,
+        "destinationBranchId": destination_branch_id,
+        "transferReason": "Quick transfer from leads list",
+        "count": 1,
+        "timestamp": datetime.now(timezone.utc),
+    })
+    return {"message": "Lead transferred successfully"}
+
+
+# ─── File Notes Endpoints ───────────────────────────────────────────────────
+
+@router.get("/{lead_id}/notes")
+def get_lead_notes(lead_id: str, current_user=Depends(get_current_user)):
+    # Verify access to the lead
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    has_access = db.leads.find_one({"_id": lead["_id"], **get_lead_scope_query(current_user)}, {"_id": 1})
+
+    if not has_access:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    notes_cursor = db.notes.find({"leadId": ObjectId(lead_id)}).sort("createdAt", -1)
+
+    notes = []
+    for note in notes_cursor:
+        note["_id"] = str(note["_id"])
+        note["leadId"] = str(note["leadId"])
+        note["createdBy"] = str(note["createdBy"])
+        notes.append(note)
+    return notes
+
+
+@router.post("/{lead_id}/notes")
+async def create_lead_note(
+    lead_id: str,
+    body: str = Form(...),
+    sendToClient: bool = Form(False),
+    sendToAssigned: bool = Form(False),
+    sendToStaff: bool = Form(False),
+    sendToOthers: bool = Form(False),
+    othersEmails: str = Form(None),
+    file: UploadFile = File(None),
+    current_user=Depends(get_current_user)
+):
+    # Verify access to the lead
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    has_access = db.leads.find_one({"_id": lead["_id"], **get_lead_scope_query(current_user)}, {"_id": 1})
+
+    if not has_access:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    attachment = None
+
+    if file and file.filename:
+        # File type validation
+        ext = os.path.splitext(file.filename)[1].lower()
+        allowed_exts = [".png", ".jpg", ".jpeg", ".gif", ".docx", ".doc", ".pdf"]
+        if ext not in allowed_exts:
+            raise HTTPException(status_code=400, detail=f"Unsupported file format. Supported formats: {', '.join(allowed_exts)}")
+
+        # File size validation (2MB limit)
+        contents = await file.read()
+        size_bytes = len(contents)
+        if size_bytes > 2 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="File exceeds maximum size of 2MB")
+
+        await file.seek(0)
+
+        safe_filename = f"{int(datetime.now().timestamp())}_{file.filename.replace(' ', '_')}"
+        notes_dir = os.path.join(UPLOAD_DIR, "notes", lead_id)
+        os.makedirs(notes_dir, exist_ok=True)
+
+        file_path = os.path.join(notes_dir, safe_filename)
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        attachment = {
+            "filename": file.filename,
+            "storedPath": f"notes/{lead_id}/{safe_filename}",
+            "size": size_bytes
+        }
+
+    note_doc = {
+        "leadId": ObjectId(lead_id),
+        "body": body,
+        "sendToClient": sendToClient,
+        "sendToAssigned": sendToAssigned,
+        "sendToStaff": sendToStaff,
+        "sendToOthers": sendToOthers,
+        "othersEmails": othersEmails,
+        "attachment": attachment,
+        "createdAt": datetime.now(timezone.utc),
+        "createdBy": ObjectId(current_user["_id"]),
+        "creatorName": current_user.get("name", "Unknown User")
+    }
+
+    result = db.notes.insert_one(note_doc)
+    note_id = str(result.inserted_id)
+
+    # ─── Email dispatch simulations (dev logs only, safe on Vercel) ──────────
+    print(f"[DEV] FILE NOTE CREATED FOR LEAD: {lead.get('fullName')} (ID: {lead_id})")
+
+    if sendToClient:
+        client_email = lead.get("email", "N/A")
+        print(f"[DEV EMAIL] Sent file note to Client ({lead.get('fullName')}) at email: {client_email}")
+
+    if sendToAssigned:
+        owner_id = lead.get("ownerId")
+        if owner_id:
+            owner = db.users.find_one({"_id": ObjectId(owner_id)})
+            owner_email = owner.get("email", "N/A") if owner else "N/A"
+            owner_name = owner.get("name", "N/A") if owner else "N/A"
+            print(f"[DEV EMAIL] Sent file note to Assigned User ({owner_name}) at email: {owner_email}")
+        else:
+            print("[DEV EMAIL] Cannot send to assigned user: lead has no owner assigned.")
+
+    if sendToStaff:
+        branch_id = lead.get("branchId")
+        if branch_id:
+            staff_users = list(db.users.find({"branchId": branch_id}))
+            print(f"[DEV EMAIL] Sent file note to {len(staff_users)} Staff Members of Branch ID {branch_id}")
+        else:
+            print("[DEV EMAIL] Cannot send to staff: lead has no branchId.")
+
+    if sendToOthers and othersEmails:
+        emails_list = [e.strip() for e in othersEmails.split(",") if e.strip()]
+        print(f"[DEV EMAIL] Sent file note to custom recipients: {', '.join(emails_list)}")
+
+    # Add activity
+    db.activities.insert_one({
+        "leadId": ObjectId(lead_id),
+        "userId": ObjectId(current_user["_id"]),
+        "type": "FILE_NOTE",
+        "body": f"Added File Note: {body[:100]}...",
+        "createdAt": datetime.now(timezone.utc)
+    })
+
+    return {"message": "File Note created successfully", "id": note_id}
+
+
+@router.get("/notes/download/{note_id}")
+def download_note_attachment(note_id: str, current_user=Depends(get_current_user)):
+    note = db.notes.find_one({"_id": ObjectId(note_id)})
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+    attachment = note.get("attachment")
+    if not attachment:
+        raise HTTPException(status_code=404, detail="No attachment for this note")
+
+    file_path = os.path.join(UPLOAD_DIR, attachment["storedPath"])
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="File missing on disk")
+
+    return FileResponse(path=file_path, filename=attachment["filename"])
+
+
+# ─── Duplicate Lead and Service Check Endpoints ──────────────────────────────
+
+@router.get("/{lead_id}/duplicate-check")
+def check_duplicate_lead(
+    lead_id: str,
+    current_user=Depends(get_current_user)
+):
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    phones_to_check = set()
+    if lead.get("phone"):
+        phones_to_check.add(lead["phone"].strip())
+        parts = lead["phone"].split(None, 1)
+        if len(parts) > 1:
+            phones_to_check.add(parts[1].strip())
+    if lead.get("phoneNumbers"):
+        for pn in lead["phoneNumbers"]:
+            num = pn.get("contactNumber")
+            if num:
+                phones_to_check.add(num.strip())
+                code = pn.get("contactCode") or ""
+                if code:
+                    phones_to_check.add(f"{code} {num}".strip())
+                    phones_to_check.add(f"{code}{num}".strip())
+
+    emails_to_check = set()
+    if lead.get("email"):
+        emails_to_check.add(lead["email"].strip().lower())
+    if lead.get("emailAddresses"):
+        for em in lead["emailAddresses"]:
+            email_val = em.get("emailAddress")
+            if email_val:
+                emails_to_check.add(email_val.strip().lower())
+
+    or_clauses = []
+    for email in emails_to_check:
+        or_clauses.append({"email": email})
+        or_clauses.append({"emailAddresses.emailAddress": email})
+    for phone in phones_to_check:
+        or_clauses.append({"phone": phone})
+        or_clauses.append({"phoneNumbers.contactNumber": phone})
+
+    if not or_clauses:
+        return []
+
+    duplicates = list(db.leads.find({
+        "$or": or_clauses
+    }))
+
+    results = []
+    for d in duplicates:
+        branch_name = "Unknown"
+        if d.get("branchId"):
+            branch = db.branches.find_one({"_id": ObjectId(d["branchId"])})
+            if branch:
+                branch_name = branch.get("name", "Unknown")
+
+        assignee_name = "Unassigned"
+        if d.get("ownerId"):
+            owner = db.users.find_one({"_id": ObjectId(d["ownerId"])})
+            if owner:
+                assignee_name = owner.get("name", "Unassigned")
+
+        results.append({
+            "id": str(d["_id"]),
+            "branchName": branch_name,
+            "leadCode": d.get("leadCode") or f"LEAD-{str(d.get('leadNo') or 1).zfill(4)}",
+            "createdAt": d.get("createdAt").isoformat() if isinstance(d.get("createdAt"), datetime) else str(d.get("createdAt")),
+            "service": d.get("productLine", "Unknown"),
+            "assigneeName": assignee_name
+        })
+
+    return results
+
+
+@router.post("/{lead_id}/duplicate")
+def duplicate_lead(
+    lead_id: str,
+    req: DuplicateLeadRequest,
+    current_user=Depends(get_current_user)
+):
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    new_lead = dict(lead)
+    new_lead.pop("_id", None)
+    max_lead = db.leads.find_one(sort=[("leadNo", -1)])
+    new_lead["leadNo"] = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
+    _assign_branch_lead_code(new_lead)
+
+    new_lead["productLine"] = req.productLine
+    if req.serviceType:
+        new_lead["serviceType"] = req.serviceType
+        new_lead["preferredVisa"] = {
+            "Student Visa": "Student", "Visitor Visa": "Visitor", "PR Visa": "PR",
+            "Work Permit": "Work Permit", "Other": "Other",
+        }[req.serviceType]
+    new_lead["ownerId"] = ObjectId(req.ownerId)
+    new_lead["leadStatus"] = "NEW"
+    new_lead["createdAt"] = datetime.now(timezone.utc)
+    new_lead["updatedAt"] = datetime.now(timezone.utc)
+    new_lead["createdBy"] = current_user["_id"]
+
+    if req.comments:
+        new_lead["notes"] = req.comments
+
+    new_service = {
+        "productLine": req.productLine,
+        "assignTo": str(req.ownerId),
+        "leadStatus": "NEW",
+        "leadQuality": "1",
+        "source": lead.get("source", "WEBSITE"),
+        "comments": req.comments or ""
+    }
+    new_lead["services"] = [new_service]
+    if req.serviceType:
+        new_service["serviceType"] = req.serviceType
+
+    result = db.leads.insert_one(new_lead)
+    from utils.student_pipeline import ensure_student_case
+    ensure_student_case(db, {**new_lead, "_id": result.inserted_id}, current_user["_id"])
+    new_id = str(result.inserted_id)
+
+    # Audit log
+    db.activities.insert_one({
+        "leadId": ObjectId(lead_id),
+        "userId": ObjectId(current_user["_id"]),
+        "type": "SYSTEM",
+        "body": f"Duplicated lead for service {req.productLine}. New Lead ID: {new_id}",
+        "createdAt": datetime.now(timezone.utc)
+    })
+
+    db.activities.insert_one({
+        "leadId": ObjectId(new_id),
+        "userId": ObjectId(current_user["_id"]),
+        "type": "SYSTEM",
+        "body": f"Lead created by duplication from original Lead ID: {lead_id} with service {req.productLine}",
+        "createdAt": datetime.now(timezone.utc)
+    })
+
+    if req.comments:
+        db.notes.insert_one({
+            "leadId": ObjectId(new_id),
+            "body": req.comments,
+            "sendToClient": req.sendEmail,
+            "sendToAssigned": True,
+            "sendToStaff": False,
+            "sendToOthers": False,
+            "createdAt": datetime.now(timezone.utc),
+            "createdBy": ObjectId(current_user["_id"]),
+            "creatorName": current_user.get("name", "Unknown User")
+        })
+
+    if req.followupType:
+        db.activities.insert_one({
+            "leadId": ObjectId(new_id),
+            "userId": ObjectId(current_user["_id"]),
+            "type": req.followupType,
+            "subject": f"Scheduled {req.followupType}",
+            "outcome": "Follow Up Later",
+            "body": req.comments or f"Scheduled followup for service {req.productLine}",
+            "createdAt": datetime.now(timezone.utc)
+        })
+
+    return {"message": "Lead duplicated successfully", "id": new_id}
+
+
+@router.post("/{lead_id}/send-email")
+def send_lead_email(lead_id: str, current_user=Depends(get_current_user)):
+    from routes.documents import agreement_bytes
+    from utils.lead_email import prepare_email
+
+    if not ObjectId.is_valid(lead_id):
+        raise HTTPException(status_code=400, detail="Invalid lead ID")
+    lead = db.leads.find_one({"_id": ObjectId(lead_id), **get_lead_scope_query(current_user)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    documents = list(db.documents.find({"leadId": lead["_id"]}).sort("uploadedAt", 1))
+    recipient, html, text, attachments = prepare_email(lead, documents, agreement_bytes)
+    sent, message = send_reminder_email(
+        recipient, "Your details and documents - Pangaea Pathways", html, text,
+        attachments=attachments,
+    )
+    if not sent:
+        raise HTTPException(status_code=502, detail=message)
+    return {"message": "Email accepted for delivery.", "recipientEmail": recipient,
+            "attachmentCount": len(attachments)}

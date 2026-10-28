@@ -1,0 +1,238 @@
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from bson import ObjectId
+from datetime import datetime, timezone
+from utils.db import db
+from middleware.auth import get_current_user
+from models.schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
+from utils.pdf_gen import generate_invoice_pdf
+
+router = APIRouter(prefix="/api/finance", tags=["finance"])
+
+def generate_invoice_number():
+    year = datetime.now().year
+    count = db.invoices.count_documents({}) + 1
+    return f"INV-{year}-{count:05d}"
+
+def _invoice_lines(invoice_id):
+    """Return only JSON-safe invoice line fields, in their display order."""
+    rows = db.invoiceLines.find({"invoiceId": ObjectId(invoice_id)}).sort("sortOrder", 1)
+    return [{
+        "description": row.get("description", ""),
+        "quantity": row.get("quantity", 1),
+        "unitExGst": row.get("unitExGst", 0),
+        "gstRatePct": row.get("gstRatePct", 0),
+        "grossAmount": row.get("grossAmount", 0),
+    } for row in rows]
+
+def _serialise_invoice(inv):
+    inv["_id"] = str(inv["_id"])
+    inv["leadId"] = str(inv["leadId"])
+    inv["lines"] = _invoice_lines(inv["_id"])
+    inv["description"] = " + ".join(line["description"] for line in inv["lines"] if line["description"]) or "No description"
+    return inv
+
+def _issuer_country_for_lead(lead):
+    """Use the owning branch country; fall back to the lead address for legacy records."""
+    branch_id = lead.get("branchId") if lead else None
+    if branch_id:
+        try:
+            branch = db.branches.find_one({"_id": ObjectId(str(branch_id))})
+            if branch and branch.get("country"):
+                return branch["country"]
+        except Exception:
+            pass
+    return (lead or {}).get("country") or "India"
+
+def _country_key(country):
+    value = str(country or "").strip().casefold()
+    return {"au": "australia", "aus": "australia", "in": "india"}.get(value, value)
+
+@router.post("/invoices")
+def create_invoice(invoice: InvoiceCreate, current_user = Depends(get_current_user)):
+    inv_number = generate_invoice_number()
+    lead = db.leads.find_one({"_id": ObjectId(invoice.leadId)})
+    issuer_country = _issuer_country_for_lead(lead)
+    international = issuer_country.strip().lower() != "india"
+    
+    total_gross = 0
+    lines = []
+    
+    for line in invoice.lines:
+        net = line.quantity * line.unitExGst
+        gst_rate = line.gstRatePct
+        gst = net * (gst_rate / 100)
+        gross = net + gst
+        total_gross += gross
+        
+        lines.append({
+            "description": line.description,
+            "quantity": line.quantity,
+            "unitExGst": line.unitExGst,
+            "gstRatePct": gst_rate,
+            "grossAmount": gross
+        })
+        
+    inv_dict = {
+        "leadId": ObjectId(invoice.leadId),
+        "number": inv_number,
+        "status": "DRAFT",
+        "currency": invoice.currency,
+        "issuerCountry": issuer_country,
+        "notes": invoice.notes,
+        "dueDate": invoice.dueDate,
+        "createdAt": datetime.now(timezone.utc),
+        "updatedAt": datetime.now(timezone.utc),
+        "createdById": str(current_user["_id"]),
+        "totalAmount": total_gross,
+        "paidAmount": 0
+    }
+    
+    result = db.invoices.insert_one(inv_dict)
+    
+    for idx, line in enumerate(lines):
+        line["invoiceId"] = result.inserted_id
+        line["sortOrder"] = idx
+        db.invoiceLines.insert_one(line)
+        
+    return {"id": str(result.inserted_id), "number": inv_number}
+
+@router.put("/invoices/{invoice_id}")
+def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depends(get_current_user)):
+    try:
+        invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
+    except Exception:
+        invoice = None
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.get("status") == "PAID":
+        raise HTTPException(status_code=400, detail="A paid invoice cannot be edited")
+
+    changes = update.model_dump(exclude_unset=True, exclude={"lines"})
+    changes["updatedAt"] = datetime.now(timezone.utc)
+    if update.lines is not None:
+        replacement_lines = []
+        total_gross = 0
+        issuer_country = invoice.get("issuerCountry") or _issuer_country_for_lead(db.leads.find_one({"_id": invoice["leadId"]}))
+        international = issuer_country.strip().lower() != "india"
+        for item in update.lines:
+            net = item.quantity * item.unitExGst
+            gst_rate = item.gstRatePct
+            gross = net + net * (gst_rate / 100)
+            total_gross += gross
+            replacement_lines.append({
+                "description": item.description, "quantity": item.quantity,
+                "unitExGst": item.unitExGst, "gstRatePct": gst_rate,
+                "grossAmount": gross,
+            })
+        if total_gross < invoice.get("paidAmount", 0):
+            raise HTTPException(status_code=400, detail="Invoice total cannot be below the recorded payment")
+        db.invoiceLines.delete_many({"invoiceId": invoice["_id"]})
+        for index, line in enumerate(replacement_lines):
+            line.update({"invoiceId": invoice["_id"], "sortOrder": index})
+            db.invoiceLines.insert_one(line)
+        changes["totalAmount"] = total_gross
+        changes["issuerCountry"] = issuer_country
+        if invoice.get("paidAmount", 0) == 0:
+            changes["status"] = "DRAFT"
+    db.invoices.update_one({"_id": invoice["_id"]}, {"$set": changes})
+    return {"message": "Invoice updated"}
+
+@router.delete("/invoices/{invoice_id}")
+def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
+    try:
+        invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
+    except Exception:
+        invoice = None
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.get("paidAmount", 0) > 0:
+        raise HTTPException(status_code=400, detail="An invoice with payments cannot be deleted")
+    db.invoiceLines.delete_many({"invoiceId": invoice["_id"]})
+    db.invoices.delete_one({"_id": invoice["_id"]})
+    return {"message": "Invoice deleted"}
+
+@router.get("/invoices")
+def get_all_invoices(current_user = Depends(get_current_user)):
+    if current_user["role"] not in ["CEO", "DIRECTOR", "ADMIN", "FINANCE"]:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    user_country = _country_key(current_user.get("country"))
+    is_global = current_user["role"] == "CEO" or user_country in ("global", "all")
+    expected_currency = {"australia": "AUD", "india": "INR"}.get(user_country)
+    if not is_global and not user_country:
+        return []
+    cursor = db.invoices.find().sort("createdAt", -1)
+    invs = []
+    for inv in cursor:
+        if not is_global:
+            issuer_country = inv.get("issuerCountry")
+            if not issuer_country:
+                lead = db.leads.find_one({"_id": inv.get("leadId")})
+                issuer_country = _issuer_country_for_lead(lead)
+            if _country_key(issuer_country) != user_country:
+                continue
+            if expected_currency and str(inv.get("currency", "")).strip().upper() != expected_currency:
+                continue
+        invs.append(_serialise_invoice(inv))
+    return invs
+
+@router.get("/invoices/lead/{lead_id}")
+def get_lead_invoices(lead_id: str, current_user = Depends(get_current_user)):
+    cursor = db.invoices.find({"leadId": ObjectId(lead_id)}).sort("createdAt", -1)
+    invs = []
+    for inv in cursor:
+        invs.append(_serialise_invoice(inv))
+    return invs
+
+@router.post("/invoices/{invoice_id}/payments")
+def add_payment(invoice_id: str, payment: PaymentCreate, current_user = Depends(get_current_user)):
+    invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+        
+    if invoice["status"] == "VOID":
+        raise HTTPException(status_code=400, detail="Cannot pay void invoice")
+        
+    pay_dict = {
+        "invoiceId": ObjectId(invoice_id),
+        "amount": payment.amount,
+        "method": payment.method,
+        "reference": payment.reference,
+        "paidAt": datetime.now(timezone.utc),
+        "recordedById": str(current_user["_id"])
+    }
+    
+    db.payments.insert_one(pay_dict)
+    
+    new_paid = invoice.get("paidAmount", 0) + payment.amount
+    status = "PARTIAL"
+    if new_paid >= invoice["totalAmount"]:
+        status = "PAID"
+        
+    db.invoices.update_one({"_id": ObjectId(invoice_id)}, {
+        "$set": {
+            "paidAmount": new_paid,
+            "status": status,
+            "updatedAt": datetime.now(timezone.utc)
+        }
+    })
+    
+    return {"message": "Payment recorded"}
+
+@router.get("/invoices/{invoice_id}/pdf")
+def download_invoice_pdf(invoice_id: str, inline: bool = False, current_user = Depends(get_current_user)):
+    invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+        
+    lead = db.leads.find_one({"_id": invoice["leadId"]})
+    invoice["issuerCountry"] = invoice.get("issuerCountry") or _issuer_country_for_lead(lead)
+    lines = list(db.invoiceLines.find({"invoiceId": ObjectId(invoice_id)}).sort("sortOrder", 1))
+    
+    pdf_buffer = generate_invoice_pdf(invoice, lead, lines)
+    
+    return StreamingResponse(
+        pdf_buffer, 
+        media_type="application/pdf", 
+        headers={"Content-Disposition": ('inline' if inline else 'attachment') + f"; filename={invoice['number']}.pdf"}
+    )
