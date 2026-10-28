@@ -88,7 +88,7 @@ export default function LeadDetail() {
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
   const [traTab, setTraTab] = useState('Current Stage');
-  const [traQuick, setTraQuick] = useState({ stage: 'JRWA', factor: '0', status: 'Pending', date: '' });
+  const [traQuick, setTraQuick] = useState({ stage: 'PSA', factor: '0', status: 'Pending', date: '' });
   const [traSaving, setTraSaving] = useState('');
   const [traNotice, setTraNotice] = useState('');
   const [traDocumentUploading, setTraDocumentUploading] = useState('');
@@ -620,52 +620,46 @@ export default function LeadDetail() {
   };
 
   const traProgress = { ...emptyTraProgress(), ...(lead?.traProgress || {}), stages: { ...emptyTraProgress().stages, ...(lead?.traProgress?.stages || {}) } };
-  const jrwaDefinition = TRA_STAGES.find(stage => stage.code === 'JRWA');
-  const jrwaItems = jrwaDefinition.factors.map((_, index) => traProgress.stages?.JRWA?.[String(index)] || { status: 'Pending', date: '', notes: '' });
-  const jrwaComplete = jrwaItems.every(item => item.status === 'Completed');
-  const jrwaDate = jrwaItems.map(item => item.date).filter(Boolean).sort().at(-1);
+  const stageIsComplete = (progress, stage) => stage.factors.every((_, index) => progress.stages?.[stage.code]?.[String(index)]?.status === 'Completed');
+  const activeTraStageIndex = TRA_STAGES.findIndex(stage => !stageIsComplete(traProgress, stage));
+  const activeTraStage = TRA_STAGES[Math.max(0, activeTraStageIndex < 0 ? TRA_STAGES.length - 1 : activeTraStageIndex)];
+  const allTraStagesComplete = TRA_STAGES.every(stage => stageIsComplete(traProgress, stage));
+  const activeTraItems = activeTraStage.factors.map((_, index) => traProgress.stages?.[activeTraStage.code]?.[String(index)] || { status: 'Pending', date: '', notes: '' });
+  useEffect(() => {
+    if (allTraStagesComplete) return;
+    const currentItem = traProgress.stages?.[activeTraStage.code]?.[traQuick.factor] || { status: 'Pending', date: '' };
+    if (traQuick.stage !== activeTraStage.code) {
+      setTraQuick({ stage: activeTraStage.code, factor: '0', status: traProgress.stages?.[activeTraStage.code]?.['0']?.status || 'Pending', date: traProgress.stages?.[activeTraStage.code]?.['0']?.date || '' });
+    } else if (currentItem && (traQuick.status !== currentItem.status || traQuick.date !== currentItem.date)) {
+      setTraQuick(current => ({ ...current, status: currentItem.status || 'Pending', date: currentItem.date || '' }));
+    }
+  }, [activeTraStage.code, allTraStagesComplete, lead?.traProgress]);
   const saveTraProgress = async (stageCode, factorIndex, values) => {
+    if (stageCode !== activeTraStage.code) {
+      setTraNotice(`Complete ${activeTraStage.title} before updating another stage.`);
+      return;
+    }
     const prior = traProgress.stages?.[stageCode]?.[String(factorIndex)] || { status: 'Pending', date: '', notes: '' };
+    const updatedStage = { ...traProgress.stages[stageCode], [String(factorIndex)]: { ...prior, ...values } };
+    const updatedProgress = { ...traProgress, stages: { ...traProgress.stages, [stageCode]: updatedStage } };
+    const nextStage = TRA_STAGES.find(stage => !stageIsComplete(updatedProgress, stage));
     const nextProgress = {
-      ...traProgress,
-      currentStage: stageCode,
-      stages: { ...traProgress.stages, [stageCode]: { ...traProgress.stages[stageCode], [String(factorIndex)]: { ...prior, ...values } } },
+      ...updatedProgress,
+      currentStage: nextStage?.code || stageCode,
     };
     setTraSaving(`${stageCode}-${factorIndex}`);
     setTraNotice('');
     try {
       await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
       setLead(current => ({ ...current, traProgress: nextProgress }));
-      setTraNotice('TRA progress saved.');
+      const stageCompleted = stageIsComplete(nextProgress, TRA_STAGES.find(stage => stage.code === stageCode));
+      const nextStageIndex = TRA_STAGES.findIndex(stage => stage.code === stageCode) + 1;
+      setTraQuick(current => ({ ...current, stage: nextProgress.currentStage, factor: '0', status: nextProgress.stages[nextProgress.currentStage]?.['0']?.status || 'Pending', date: nextProgress.stages[nextProgress.currentStage]?.['0']?.date || '' }));
+      setTraNotice(stageCompleted
+        ? (TRA_STAGES[nextStageIndex] ? `${TRA_STAGES.find(stage => stage.code === stageCode).title} complete. ${TRA_STAGES[nextStageIndex].title} is now open.` : 'All TRA stages are complete.')
+        : 'Progress saved. Complete every factor in this step to unlock the next one.');
     } catch (error) {
       setTraNotice(error.response?.data?.detail || 'Could not save TRA progress.');
-    } finally {
-      setTraSaving('');
-    }
-  };
-
-  const completeTraStage = async (stageCode) => {
-    const stage = TRA_STAGES.find(item => item.code === stageCode);
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const currentStageData = traProgress.stages?.[stageCode] || {};
-    const completedStage = Object.fromEntries(stage.factors.map((_, index) => {
-      const prior = currentStageData[String(index)] || { status: 'Pending', date: '', notes: '' };
-      return [String(index), { ...prior, status: 'Completed', date: prior.date || today }];
-    }));
-    const nextProgress = {
-      ...traProgress,
-      currentStage: stageCode,
-      stages: { ...traProgress.stages, [stageCode]: completedStage },
-    };
-    setTraSaving(`${stageCode}-complete`);
-    setTraNotice('');
-    try {
-      await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
-      setLead(current => ({ ...current, traProgress: nextProgress }));
-      setTraNotice(`${stage.title} marked complete. ${TRA_STAGES[TRA_STAGES.findIndex(item => item.code === stageCode) + 1]?.title || 'Next stage'} is now unlocked.`);
-    } catch (error) {
-      setTraNotice(error.response?.data?.detail || `Could not complete ${stage.title}.`);
     } finally {
       setTraSaving('');
     }
@@ -1151,10 +1145,10 @@ export default function LeadDetail() {
             <p className="mt-1 text-sm text-slate-500">Finish each step before the next unlocks.</p>
             <div className="mt-6 space-y-1">
               {TRA_STAGES.map((stage, stageIndex) => {
-                const factors = Object.values(traProgress.stages?.[stage.code] || {});
-                const complete = factors.length === stage.factors.length && factors.every(item => item.status === 'Completed');
-                const locked = stageIndex > 0 && !TRA_STAGES.slice(0, stageIndex).every(previous => Object.values(traProgress.stages?.[previous.code] || {}).length === previous.factors.length && Object.values(traProgress.stages?.[previous.code] || {}).every(item => item.status === 'Completed'));
-                const inProgress = !complete && !locked && (stage.code === traProgress.currentStage || factors.some(item => item.status !== 'Pending'));
+                const factors = stage.factors.map((_, index) => traProgress.stages?.[stage.code]?.[String(index)] || { status: 'Pending', date: '', notes: '' });
+                const complete = stageIsComplete(traProgress, stage);
+                const locked = activeTraStageIndex >= 0 && stageIndex > activeTraStageIndex;
+                const inProgress = !complete && !locked && stageIndex === activeTraStageIndex;
                 return <div key={stage.code} className={`flex gap-3 rounded-lg border p-3 ${inProgress ? 'border-amber-400 bg-amber-50/60' : 'border-transparent'}`}>
                   <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${complete ? 'bg-emerald-600 text-white' : locked ? 'border border-slate-200 bg-slate-50 text-slate-400' : 'bg-amber-500 text-white'}`}>{complete ? '✓' : locked ? '⌑' : stageIndex + 1}</span>
                   <div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-slate-900">{stage.title}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${complete ? 'bg-emerald-100 text-emerald-800' : locked ? 'bg-slate-100 text-slate-500' : 'bg-amber-100 text-amber-800'}`}>{complete ? 'COMPLETED' : locked ? 'NOT STARTED' : 'IN PROGRESS'}</span></div><p className="mt-1 text-sm text-slate-500">{stage.title} – {stage.description}</p><p className="mt-1 text-xs text-slate-500">{locked ? 'Locked' : complete ? (factors.map(f => f.date).filter(Boolean).join(' – ') || 'Completed') : 'In progress'}</p></div>
@@ -1163,45 +1157,43 @@ export default function LeadDetail() {
             </div>
           </aside>
           <div className="min-w-0 overflow-hidden">
-            <section className={`mb-4 rounded-xl border p-4 ${jrwaComplete ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-300 bg-amber-50/60'}`}>
+            <section className={`mb-4 rounded-xl border p-4 ${allTraStagesComplete ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-300 bg-amber-50/60'}`}>
               <div className="flex items-start gap-3">
-                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-white ${jrwaComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}>{jrwaComplete ? '✓' : '3'}</span>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-white ${allTraStagesComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}>{allTraStagesComplete ? '✓' : activeTraStageIndex + 1}</span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold text-slate-900">JRWA</h2><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${jrwaComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{jrwaComplete ? 'COMPLETED' : 'IN PROGRESS'}</span></div>
-                  <p className="mt-1 text-sm text-slate-600">Workplace Assessment</p>
-                  <p className="mt-1 text-sm text-slate-500">{jrwaDate ? new Date(`${jrwaDate}T00:00:00`).toLocaleDateString() : 'Date not set'}</p>
-                  {!jrwaComplete && <button type="button" disabled={Boolean(traSaving)} onClick={() => completeTraStage('JRWA')} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{traSaving === 'JRWA-complete' ? 'Saving…' : 'Mark complete'}</button>}
+                  <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold text-slate-900">{allTraStagesComplete ? 'TRA complete' : activeTraStage.title}</h2><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${allTraStagesComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{allTraStagesComplete ? 'COMPLETED' : 'IN PROGRESS'}</span></div>
+                  <p className="mt-1 text-sm text-slate-600">{allTraStagesComplete ? 'All assessment stages are complete.' : activeTraStage.description}</p>
                 </div>
               </div>
             </section>
-            <div className="border-b border-emerald-200 p-1"><h2 className="px-3 py-3 text-xl font-semibold text-slate-900">Step 3 – JRWA – Workplace Assessment</h2><p className="px-3 pb-2 text-sm text-slate-500">Job Ready Program</p><p className="px-3 pb-3 text-sm text-slate-600">4 factors in this step — update each one below or use Quick update.</p></div>
-            <div className="max-h-[65vh] space-y-3 overflow-y-auto p-2">
-              {TRA_STAGES.find(stage => stage.code === 'JRWA').factors.map((factor, index) => {
-                const item = traProgress.stages?.JRWA?.[String(index)] || { status: 'Pending', date: '', notes: '' };
-                const key = `JRWA-${index}`;
-                const isQuickSelected = traQuick.stage === 'JRWA' && Number(traQuick.factor) === index;
+            <div className="border-b border-emerald-200 p-1"><h2 className="px-3 py-3 text-xl font-semibold text-slate-900">{allTraStagesComplete ? 'All TRA stages complete' : `Step ${activeTraStageIndex + 1} – ${activeTraStage.code} – ${activeTraStage.description}`}</h2><p className="px-3 pb-2 text-sm text-slate-500">Job Ready Program</p><p className="px-3 pb-3 text-sm text-slate-600">{allTraStagesComplete ? 'Every factor has been completed.' : `${activeTraStage.factors.length} factors in this step — update each one below or use Quick update.`}</p></div>
+            {!allTraStagesComplete && <div className="max-h-[65vh] space-y-3 overflow-y-auto p-2">
+              {activeTraStage.factors.map((factor, index) => {
+                const item = activeTraItems[index];
+                const key = `${activeTraStage.code}-${index}`;
+                const isQuickSelected = traQuick.stage === activeTraStage.code && Number(traQuick.factor) === index;
                 return <article key={key} className={`rounded-lg border p-4 ${isQuickSelected ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200'}`}>
-                  <div className="flex items-start justify-between gap-3"><button type="button" onClick={() => setTraQuick({ stage: 'JRWA', factor: String(index), status: item.status || 'Pending', date: item.date || '' })} className="text-left"><h3 className="font-medium text-slate-900">{index + 1}. {factor}</h3><p className="text-xs text-slate-500">{isQuickSelected ? 'Selected in Quick update' : item.status === 'Pending' ? 'Click to select' : 'Updated'}</p></button><span className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm">{item.status}</span></div>
+                  <div className="flex items-start justify-between gap-3"><button type="button" onClick={() => setTraQuick({ stage: activeTraStage.code, factor: String(index), status: item.status || 'Pending', date: item.date || '' })} className="text-left"><h3 className="font-medium text-slate-900">{index + 1}. {factor}</h3><p className="text-xs text-slate-500">{isQuickSelected ? 'Selected in Quick update' : item.status === 'Pending' ? 'Click to select' : 'Updated'}</p></button><span className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm">{item.status}</span></div>
                   <div className="mt-3 grid grid-cols-1 items-end gap-3 lg:grid-cols-[minmax(150px,1fr)_minmax(180px,1fr)_auto]">
-                    <label className="text-sm text-slate-700">Date<input type="date" value={item.date || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, JRWA: { ...traProgress.stages.JRWA, [String(index)]: { ...item, date: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
-                    <label className="text-sm text-slate-700">Status<select value={item.status || 'Pending'} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, JRWA: { ...traProgress.stages.JRWA, [String(index)]: { ...item, status: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
-                    <button type="button" disabled={Boolean(traSaving)} onClick={() => saveTraProgress('JRWA', index, lead.traProgress?.stages?.JRWA?.[String(index)] || item)} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">{traSaving === key ? 'Saving…' : '▣ Update'}</button>
+                    <label className="text-sm text-slate-700">Date<input type="date" value={item.date || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, [activeTraStage.code]: { ...traProgress.stages[activeTraStage.code], [String(index)]: { ...item, date: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
+                    <label className="text-sm text-slate-700">Status<select value={item.status || 'Pending'} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, [activeTraStage.code]: { ...traProgress.stages[activeTraStage.code], [String(index)]: { ...item, status: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
+                    <button type="button" disabled={Boolean(traSaving)} onClick={() => saveTraProgress(activeTraStage.code, index, lead.traProgress?.stages?.[activeTraStage.code]?.[String(index)] || item)} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">{traSaving === key ? 'Saving…' : '▣ Update'}</button>
                   </div>
-                  <label className="mt-3 block text-sm text-slate-700">Notes<textarea maxLength={500} value={item.notes || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, JRWA: { ...traProgress.stages.JRWA, [String(index)]: { ...item, notes: event.target.value } } } } }))} placeholder={`Add any notes related to ${factor}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 p-3" /></label>
+                  <label className="mt-3 block text-sm text-slate-700">Notes<textarea maxLength={500} value={item.notes || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, [activeTraStage.code]: { ...traProgress.stages[activeTraStage.code], [String(index)]: { ...item, notes: event.target.value } } } } }))} placeholder={`Add any notes related to ${factor}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 p-3" /></label>
                   <p className="mt-1 text-right text-xs text-slate-500">{(item.notes || '').length}/500</p>
                 </article>;
               })}
-            </div>
-            <form className="border-t border-slate-200 bg-slate-50 p-4" onSubmit={event => { event.preventDefault(); saveTraProgress(traQuick.stage, Number(traQuick.factor), { status: traQuick.status, date: traQuick.date }); }}>
+            </div>}
+            {!allTraStagesComplete && <form className="border-t border-slate-200 bg-slate-50 p-4" onSubmit={event => { event.preventDefault(); saveTraProgress(traQuick.stage, Number(traQuick.factor), { status: traQuick.status, date: traQuick.date }); }}>
               <h3 className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-600">Quick Update — one factor at a time</h3><div className="grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1.5fr_1fr_1fr_auto]">
-              <label className="text-sm text-slate-700">Stage<select value={traQuick.stage} onChange={event => { const stage = TRA_STAGES.find(item => item.code === event.target.value); const item = traProgress.stages?.[stage.code]?.['0'] || { status: 'Pending', date: '' }; setTraQuick(current => ({ ...current, stage: stage.code, factor: '0', status: item.status || 'Pending', date: item.date || '' })); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STAGES.map(stage => <option key={stage.code} value={stage.code}>{stage.code}</option>)}</select></label>
+              <label className="text-sm text-slate-700">Stage<select value={activeTraStage.code} disabled className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STAGES.map(stage => <option key={stage.code} value={stage.code}>{stage.code}</option>)}</select></label>
                 <label className="text-sm text-slate-700">Factor<select value={traQuick.factor} onChange={event => { const item = traProgress.stages?.[traQuick.stage]?.[event.target.value] || { status: 'Pending', date: '' }; setTraQuick(current => ({ ...current, factor: event.target.value, status: item.status || 'Pending', date: item.date || '' })); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STAGES.find(stage => stage.code === traQuick.stage).factors.map((factor, index) => <option key={factor} value={index}>{index + 1}. {factor}</option>)}</select></label>
                 <label className="text-sm text-slate-700">Status<select value={traQuick.status} onChange={event => setTraQuick(current => ({ ...current, status: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
                 <label className="text-sm text-slate-700">Date<input type="date" value={traQuick.date} onChange={event => setTraQuick(current => ({ ...current, date: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
                 <button type="submit" disabled={Boolean(traSaving)} className="rounded-lg bg-emerald-800 px-4 py-2.5 font-semibold text-white disabled:opacity-50">▣ Update</button>
               </div>
-            </form>
-            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ Next step: JRFA – Final Assessment.</div>
+            </form>}
+            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ {allTraStagesComplete ? 'All TRA assessment stages are complete.' : `Complete all ${activeTraStage.code} factors to unlock ${TRA_STAGES[activeTraStageIndex + 1]?.code || 'the next stage'}.`}</div>
           </div>
         </div>}
         {traTab === 'Documents' && <div className="p-5">
