@@ -377,7 +377,7 @@ class LeadUpdate(BaseModel):
 
 class DuplicateLeadRequest(BaseModel):
     productLine: str
-    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'Other']] = None
+    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'Other']] = None
     ownerId: str
     comments: Optional[str] = None
     followupType: Optional[str] = None

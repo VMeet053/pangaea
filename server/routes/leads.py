@@ -2110,7 +2110,7 @@ def duplicate_lead(
         new_lead["serviceType"] = req.serviceType
         new_lead["preferredVisa"] = {
             "Student Visa": "Student", "Visitor Visa": "Visitor", "PR Visa": "PR",
-            "Work Permit": "Work Permit", "Other": "Other",
+            "Work Permit": "Work Permit", "TRA": "TRA", "Other": "Other",
         }[req.serviceType]
     new_lead["ownerId"] = ObjectId(req.ownerId)
     new_lead["leadStatus"] = "NEW"

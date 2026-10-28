@@ -413,6 +413,10 @@ export default function LeadDetail() {
 
   const getServiceOptions = (search = serviceSearch) => {
     if (!serviceType) return [];
+    if (serviceType === 'TRA') {
+      const option = { value: 'AUSTRALIA', label: 'Australia TRA', code: 'AU' };
+      return `${option.label} ${option.value} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()) ? [option] : [];
+    }
     const countryMap = new Map(defaultCountries.map(country => [country.code, country]));
     countriesList.forEach(country => countryMap.set(country.code, country));
     const legacyValues = { US: 'USA', GB: 'UK' };
@@ -3298,6 +3302,7 @@ export default function LeadDetail() {
                     <option value="Visitor Visa">Visitor Visa</option>
                     <option value="PR Visa">PR Visa</option>
                     <option value="Work Permit">Work Permit</option>
+                    <option value="TRA">TRA</option>
                     <option value="Other">Other</option>
                   </select>
                 </div>
