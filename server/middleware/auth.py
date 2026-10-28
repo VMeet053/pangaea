@@ -1,0 +1,122 @@
+"""
+Auth middleware: decode session cookie and get current user.
+Also provides role-checking dependency helpers.
+"""
+from fastapi import Request, HTTPException, status, Depends
+from utils.auth_utils import decode_access_token
+from utils.db import db
+from bson import ObjectId
+from bson.errors import InvalidId
+
+
+def get_current_user(request: Request):
+    """Decode JWT session cookie and return the full user document."""
+    token = request.cookies.get("pangaea_session")
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+
+    payload = decode_access_token(token)
+    if not payload:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload")
+
+    try:
+        oid = ObjectId(user_id)
+    except (InvalidId, TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user ID format in token")
+
+    user = db.users.find_one({"_id": oid})
+
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    # Check token version for revocation
+    token_version = payload.get("tokenVersion", 1)
+    user_token_version = user.get("tokenVersion", 1)
+    if token_version != user_token_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been revoked/logged out")
+
+    if not user.get("isActive", True):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")
+
+    return user
+
+
+# ─── Role-Checking Dependencies ───────────────────────────────────────────────
+
+def require_ceo(current_user=Depends(get_current_user)):
+    """Only CEO can access this endpoint."""
+    if current_user["role"] != "CEO":
+        raise HTTPException(status_code=403, detail="CEO access required")
+    return current_user
+
+
+def require_ceo_or_director(current_user=Depends(get_current_user)):
+    """CEO or Director can access this endpoint."""
+    if current_user["role"] not in ("CEO", "DIRECTOR"):
+        raise HTTPException(status_code=403, detail="Director or CEO access required")
+    return current_user
+
+
+def require_lead_edit_permission(current_user=Depends(get_current_user)):
+    """Branch Admins cannot edit leads."""
+    if current_user["role"] == "BRANCH_ADMIN":
+        raise HTTPException(status_code=403, detail="Branch Admins do not have permission to edit leads")
+    return current_user
+
+
+# ─── Scoping Helpers (used in route handlers) ─────────────────────────────────
+
+def get_personal_lead_query(current_user: dict) -> dict:
+    user_id = current_user["_id"]
+    ids = [ObjectId(str(user_id)), str(user_id)]
+    # Earlier quick transfers logged a lead ID before shared access was stored.
+    historical_ids = db.activities.distinct("leadId", {
+        "action": "LEAD_TRANSFER",
+        "$or": [{"sourceUserId": {"$in": ids}}, {"performedBy": {"$in": ids}}],
+        "leadId": {"$ne": None},
+    })
+    return {"$or": [
+        {"ownerId": {"$in": ids}}, {"sharedUserIds": {"$in": ids}},
+        {"_id": {"$in": historical_ids}},
+    ]}
+
+
+def get_lead_scope_query(current_user: dict) -> dict:
+    """Enforce branch permissions within the user's profile country."""
+    role = current_user.get("role")
+    branch_id = current_user.get("branchId")
+
+    if role == "CEO":
+        return {}
+    personal = get_personal_lead_query(current_user)
+    scope = personal
+
+    if role in ("DIRECTOR", "BRANCH_ADMIN", "ADMIN") and branch_id:
+        ids = [ObjectId(str(branch_id)), str(branch_id)]
+        scope = {"$or": [personal, {"branchId": {"$in": ids}},
+                         {"sharedBranchIds": {"$in": ids}}]}
+
+    # Legacy directors without a branch assignment retain their country-wide scope.
+    elif role == "DIRECTOR" and current_user.get("country"):
+        branch_ids = [
+            branch["_id"]
+            for branch in db.branches.find({"country": current_user["country"]}, {"_id": 1})
+        ]
+        scope = {"$or": [personal, {"branchId": {"$in": branch_ids}},
+                         {"sharedBranchIds": {"$in": branch_ids}}]}
+
+    country = (current_user.get("country") or "").strip().casefold()
+    if country:
+        # A shared owner or historical transfer must not bypass the profile region.
+        # Use branch geography, never the applicant's address or visa destination.
+        country_branch_ids = []
+        for branch in db.branches.find({}, {"_id": 1, "country": 1}):
+            if (branch.get("country") or "").strip().casefold() == country:
+                country_branch_ids.extend([branch["_id"], str(branch["_id"])])
+        scope = {"$and": [scope, {"branchId": {"$in": country_branch_ids}}]}
+
+    return scope
