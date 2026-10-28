@@ -419,7 +419,7 @@ export default function LeadDetail() {
   const getServiceOptions = (search = serviceSearch) => {
     if (!serviceType) return [];
     if (serviceType === 'TRA') {
-      const option = { value: 'AUSTRALIA', label: 'Australia TRA', code: 'AU' };
+      const option = { value: 'AUSTRALIA', label: 'Australia', code: 'AU' };
       return `${option.label} ${option.value} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()) ? [option] : [];
     }
     if (serviceType === 'Other') return [];
