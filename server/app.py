@@ -33,6 +33,7 @@ from routes.dashboard import router as dashboard_router
 from routes.immigration import router as immigration_router
 from routes.appointments import router as appointments_router
 from routes.trash import router as trash_router
+from routes.screen_captures import router as screen_captures_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
 
@@ -126,6 +127,7 @@ app.include_router(dashboard_router)
 app.include_router(immigration_router)
 app.include_router(appointments_router)
 app.include_router(trash_router)
+app.include_router(screen_captures_router)
 
 
 @app.on_event("startup")

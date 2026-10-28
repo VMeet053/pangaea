@@ -23,6 +23,7 @@ import Tasks from './pages/Tasks';
 import HR from './pages/HR';
 import Appointments from './pages/Appointments';
 import Trash from './pages/Trash';
+import ScreenCaptures from './pages/ScreenCaptures';
 
 function App() {
   return (
@@ -65,6 +66,7 @@ function App() {
               <Route element={<ProtectedRoute roles={['CEO']} />}>
                 <Route path="/directors" element={<ManageDirectors />} />
                 <Route path="/trash" element={<Trash />} />
+                <Route path="/screen-captures" element={<ScreenCaptures />} />
               </Route>
 
               {/* CEO + Director — manage branches */}
