@@ -11,6 +11,75 @@ from utils.db import db
 
 router = APIRouter(prefix="/api/audit-logs", tags=["audit-logs"])
 
+PAGE_NAMES = {
+    "/dashboard": "Dashboard",
+    "/immigration": "Immigration Pipeline",
+    "/client-portal": "Client Portal",
+    "/profile": "My Profile",
+    "/leads": "Leads",
+    "/leads/new": "New Lead",
+    "/agreements": "Agreements",
+    "/finance": "Finance",
+    "/attendance": "Attendance",
+    "/tasks": "Tasks",
+    "/appointments": "Appointments",
+    "/hr": "HR Management",
+    "/branches": "Branches",
+    "/branch-admins": "Branch Admins",
+    "/directors": "Directors",
+    "/trash": "Trash",
+    "/screen-captures": "Screen Captures",
+    "/activity-logs": "Activity Logs",
+}
+
+
+def describe_audit_event(item):
+    resource = item.get("resource", "")
+    source = item.get("source")
+    method = item.get("method", "")
+    if source == "page_view":
+        page = PAGE_NAMES.get(resource)
+        if not page and resource.startswith("/leads/"):
+            page = "Lead Details"
+        page = page or "CRM page"
+        return page, f"Opened the {page} page"
+
+    if resource in {"/api/immigration/search", "/api/public/search"}:
+        return "Immigration Search", "Searched immigration records"
+    if resource in {"/api/auth/login", "/api/auth/google/login", "/api/auth/mfa"}:
+        return "Login", "Signed in"
+    if resource == "/api/auth/logout":
+        return "Login", "Signed out"
+    if resource in {"/api/auth/create-user", "/api/auth/google/create-account"}:
+        return "Account Management", "Created a user account"
+
+    parts = [part for part in resource.strip("/").split("/") if part]
+    subject = parts[1].replace("-", " ").replace("_", " ").title() if len(parts) > 1 else "CRM data"
+    if subject in {"Leads", "Lead"}:
+        subject = "lead"
+    elif subject in {"Cases", "Case"}:
+        subject = "immigration case"
+    elif subject in {"Users", "User"}:
+        subject = "user account"
+    elif subject in {"Activities", "Activity"}:
+        subject = "client activity"
+    elif subject == "Finance":
+        subject = "finance record"
+    elif subject == "Hr":
+        subject = "HR record"
+    else:
+        subject = subject.lower() or "CRM data"
+
+    if method == "POST":
+        verb = "Created or submitted"
+    elif method in {"PUT", "PATCH"}:
+        verb = "Updated"
+    elif method == "DELETE":
+        verb = "Deleted"
+    else:
+        verb = item.get("action", "Activity")
+    return subject.title(), f"{verb} {subject}"
+
 
 class PageVisit(BaseModel):
     path: str = Field(min_length=1, max_length=300)
@@ -59,6 +128,7 @@ def list_audit_logs(
     for item in items:
         item["id"] = str(item.pop("_id"))
         item["userId"] = str(item["userId"])
+        item["pageName"], item["details"] = describe_audit_event(item)
     users = list(db.users.find({}, {"name": 1, "role": 1}).sort("name", 1))
     for user in users:
         user["id"] = str(user.pop("_id"))
