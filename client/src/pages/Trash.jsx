@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { RotateCcw, Trash2, X } from 'lucide-react';
+import { RotateCcw, Trash2, X, ArchiveRestore, Search } from 'lucide-react';
 
 const CATEGORIES = ['All', 'Leads', 'Finance', 'Documents', 'Appointments', 'Branches', 'Users', 'Immigration Cases'];
 
@@ -41,6 +41,7 @@ export default function Trash() {
   const [error, setError] = useState('');
   const [restoringId, setRestoringId] = useState('');
   const [selectedItem, setSelectedItem] = useState(null);
+  const [search, setSearch] = useState('');
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -57,6 +58,8 @@ export default function Trash() {
 
   useEffect(() => { loadItems(); }, [loadItems]);
 
+  const visibleItems = items.filter(item => `${item.category} ${item.recordType} ${item.label} ${item.deletedByName}`.toLowerCase().includes(search.trim().toLowerCase()));
+
   const restoreItem = async item => {
     setRestoringId(item._id);
     setError('');
@@ -72,40 +75,50 @@ export default function Trash() {
   };
 
   return (
-    <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
-      <div className="flex items-center gap-3">
-        <Trash2 className="h-7 w-7 text-sky-700" />
+    <main className="w-full space-y-6 p-4 md:p-6 xl:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800"><Trash2 className="h-6 w-6" /></span>
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Trash</h1>
-          <p className="text-sm text-slate-500">Deleted records are kept here until restored.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 md:text-3xl">Trash</h1>
+          <p className="mt-1 text-sm text-slate-500">Review deleted records and restore them when needed.</p>
         </div>
+        </div>
+        <div className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 shadow-sm"><span className="font-bold text-slate-900">{items.length}</span> {items.length === 1 ? 'record' : 'records'} in Trash</div>
       </div>
 
-      <section className="rounded-xl border border-sky-100 bg-white p-4 shadow-sm">
-        <label htmlFor="trash-category" className="mb-2 block text-sm font-semibold text-slate-700">Filter by type</label>
-        <select id="trash-category" value={category} onChange={event => setCategory(event.target.value)} className="w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800">
+      <section className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[minmax(230px,0.7fr)_minmax(280px,1.3fr)] md:items-end md:p-5">
+        <div>
+        <label htmlFor="trash-category" className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-600">Filter by type</label>
+        <select id="trash-category" value={category} onChange={event => setCategory(event.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100">
           {CATEGORIES.map(option => <option key={option} value={option}>{option === 'All' ? 'All deleted items' : option}</option>)}
         </select>
+        </div>
+        <div>
+          <label htmlFor="trash-search" className="mb-2 block text-xs font-bold uppercase tracking-wide text-slate-600">Search records</label>
+          <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input id="trash-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by record, type, or deleted by…" className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-100" /></div>
+        </div>
       </section>
 
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
-      <section className="overflow-hidden rounded-xl border border-sky-100 bg-white shadow-sm">
-        {loading ? <p className="p-8 text-center text-slate-500">Loading Trash…</p> : items.length === 0 ? (
-          <div className="p-12 text-center text-slate-500">Trash is empty for this type.</div>
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Deleted records</h2><p className="mt-0.5 text-sm text-slate-500">{visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'} shown</p></div><ArchiveRestore className="h-5 w-5 text-slate-400" /></div>
+        {loading ? <p className="p-8 text-center text-slate-500">Loading Trash…</p> : visibleItems.length === 0 ? (
+          <div className="p-12 text-center text-slate-500"><Trash2 className="mx-auto mb-3 h-9 w-9 text-slate-300" /><p className="font-medium text-slate-700">{search ? 'No matching records' : 'Trash is empty'}</p><p className="mt-1 text-sm">{search ? 'Try a different search.' : 'Deleted records will appear here.'}</p></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">
-                <tr><th className="px-5 py-3">Type</th><th className="px-5 py-3">Record</th><th className="px-5 py-3">Deleted</th><th className="px-5 py-3">Deleted by</th><th className="px-5 py-3 text-right">Action</th></tr>
+            <table className="min-w-[760px] w-full divide-y divide-slate-100">
+              <thead className="bg-slate-50/80 text-left text-[11px] uppercase tracking-wider text-slate-500">
+                <tr><th className="px-5 py-3.5 font-bold">Type</th><th className="px-5 py-3.5 font-bold">Record</th><th className="px-5 py-3.5 font-bold">Deleted</th><th className="px-5 py-3.5 font-bold">Deleted by</th><th className="px-5 py-3.5 text-right font-bold">Action</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {items.map(item => <tr key={item._id}>
-                  <td className="whitespace-nowrap px-5 py-4"><span className="font-medium text-slate-800">{item.category}</span><span className="ml-2 text-sm text-slate-500">{item.recordType}</span></td>
-                  <td className="px-5 py-4"><button type="button" onClick={() => setSelectedItem(item)} className="text-left font-medium text-sky-800 hover:text-sky-950 hover:underline">{item.label}</button></td>
+                {visibleItems.map(item => <tr key={item._id} className="transition hover:bg-sky-50/40">
+                  <td className="whitespace-nowrap px-5 py-4"><span className="inline-flex items-center rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800">{item.category}</span><span className="ml-2 text-xs text-slate-500">{item.recordType}</span></td>
+                  <td className="max-w-[360px] px-5 py-4"><button type="button" onClick={() => setSelectedItem(item)} className="truncate text-left font-semibold text-slate-800 hover:text-sky-800 hover:underline">{item.label}</button></td>
                   <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{item.deletedAt ? new Date(item.deletedAt).toLocaleString() : '—'}</td>
-                  <td className="px-5 py-4 text-sm text-slate-600">{item.deletedByName}</td>
-                  <td className="px-5 py-4 text-right"><button type="button" onClick={() => restoreItem(item)} disabled={Boolean(restoringId)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 px-3 py-2 text-sm font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50"><RotateCcw size={16} />{restoringId === item._id ? 'Restoring…' : 'Restore'}</button></td>
+                  <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{item.deletedByName}</td>
+                  <td className="px-5 py-4 text-right"><button type="button" onClick={() => restoreItem(item)} disabled={Boolean(restoringId)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"><RotateCcw size={15} />{restoringId === item._id ? 'Restoring…' : 'Restore'}</button></td>
                 </tr>)}
               </tbody>
             </table>
