@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from bson import ObjectId
 from utils.db import db
 from middleware.auth import get_current_user
+from utils.trash import archive_record
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -280,7 +281,7 @@ def activate_user(user_id: str, current_user=Depends(get_current_user)):
 @router.delete("/{user_id}")
 def delete_user(user_id: str, current_user=Depends(get_current_user)):
     """
-    Permanently delete a user account.
+    Move a user account to Trash.
     CEO → can delete any Director or Branch Admin
     Director → can delete Branch Admins in their own country/branch only
     """
@@ -311,5 +312,5 @@ def delete_user(user_id: str, current_user=Depends(get_current_user)):
         elif target.get("country") != current_user.get("country"):
             raise HTTPException(status_code=403, detail="Cannot delete users outside your country")
 
-    db.users.delete_one({"_id": oid})
-    return {"message": f"User '{target.get('name', user_id)}' deleted permanently"}
+    archive_record("users", target, "Users", "User", current_user, target.get("name") or target.get("email") or user_id)
+    return {"message": f"User '{target.get('name', user_id)}' moved to Trash"}

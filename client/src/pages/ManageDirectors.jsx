@@ -42,7 +42,7 @@ export default function ManageDirectors() {
   const deleteDirector = async (userId) => {
     try {
       await axios.delete(`/api/users/${userId}`, { withCredentials: true });
-      setActionMsg({ type: 'success', text: '✅ Director deleted permanently.' });
+      setActionMsg({ type: 'success', text: '✅ Director moved to Trash.' });
       setDeleteConfirm(null);
       fetchDirectors();
     } catch (err) {
@@ -206,7 +206,7 @@ export default function ManageDirectors() {
                     ) : (
                       <button
                         onClick={() => setDeleteConfirm(d._id)}
-                        title="Delete director permanently"
+                        title="Move director to Trash"
                         className="manage-directors-action-btn delete-btn"
                       >
                         <Trash2 size={16} />

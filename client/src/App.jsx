@@ -22,6 +22,7 @@ import ClientPortal from './pages/ClientPortal';
 import Tasks from './pages/Tasks';
 import HR from './pages/HR';
 import Appointments from './pages/Appointments';
+import Trash from './pages/Trash';
 
 function App() {
   return (
@@ -63,6 +64,7 @@ function App() {
               {/* CEO only */}
               <Route element={<ProtectedRoute roles={['CEO']} />}>
                 <Route path="/directors" element={<ManageDirectors />} />
+                <Route path="/trash" element={<Trash />} />
               </Route>
 
               {/* CEO + Director — manage branches */}

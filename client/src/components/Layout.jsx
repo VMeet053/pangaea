@@ -4,7 +4,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -64,6 +64,12 @@ export default function Layout() {
       path: '/finance',
       icon: FileText,
       roles: ['CEO', 'DIRECTOR'],
+    },
+    {
+      name: 'Trash',
+      path: '/trash',
+      icon: Trash2,
+      roles: ['CEO'],
     },
     {
       name: 'Attendance',

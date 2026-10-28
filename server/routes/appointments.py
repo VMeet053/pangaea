@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user
 from models.schemas import AppointmentCreate, AppointmentUpdate
+from utils.trash import archive_record
 
 router = APIRouter(prefix="/api/appointments", tags=["appointments"])
 
@@ -190,5 +191,5 @@ def delete_appointment(appt_id: str, current_user=Depends(get_current_user)):
     if current_user["role"] != "CEO":
         raise HTTPException(status_code=403, detail="Only CEO can delete appointments")
 
-    db.appointments.delete_one({"_id": ObjectId(appt_id)})
-    return {"message": "Appointment deleted"}
+    archive_record("appointments", appt, "Appointments", "Appointment", current_user, appt.get("title") or appt.get("clientName") or str(appt["_id"]))
+    return {"message": "Appointment moved to Trash"}

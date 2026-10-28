@@ -6,6 +6,7 @@ from utils.db import db
 from middleware.auth import get_current_user
 from models.schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
 from utils.pdf_gen import generate_invoice_pdf
+from utils.trash import archive_record
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -141,7 +142,7 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
 @router.delete("/invoices/{invoice_id}")
 def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
     if current_user.get("role") != "CEO":
-        raise HTTPException(status_code=403, detail="Only the CEO can delete invoices")
+        raise HTTPException(status_code=403, detail="Only the CEO can move invoices to Trash")
     try:
         invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
     except Exception:
@@ -149,10 +150,15 @@ def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.get("paidAmount", 0) > 0:
-        raise HTTPException(status_code=400, detail="An invoice with payments cannot be deleted")
+        raise HTTPException(status_code=400, detail="An invoice with payments cannot be moved to Trash")
+    invoice_lines = list(db.invoiceLines.find({"invoiceId": invoice["_id"]}))
+    archive_record(
+        "invoices", invoice, "Finance", "Invoice", current_user,
+        invoice.get("number") or str(invoice["_id"]),
+        related_data={"invoiceLines": invoice_lines},
+    )
     db.invoiceLines.delete_many({"invoiceId": invoice["_id"]})
-    db.invoices.delete_one({"_id": invoice["_id"]})
-    return {"message": "Invoice deleted"}
+    return {"message": "Invoice moved to Trash"}
 
 @router.get("/invoices")
 def get_all_invoices(current_user = Depends(get_current_user)):

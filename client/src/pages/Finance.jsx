@@ -17,14 +17,14 @@ export default function Finance() {
 
   const handleDeleteInvoice = async (invoice, event) => {
     event.stopPropagation();
-    if (!isCEO || invoice.paidAmount > 0 || !window.confirm(`Delete invoice ${invoice.number}? This cannot be undone.`)) return;
+    if (!isCEO || invoice.paidAmount > 0 || !window.confirm(`Move invoice ${invoice.number} to Trash?`)) return;
     setDeletingInvoiceId(invoice._id);
     setActionError('');
     try {
       await axios.delete(`/api/finance/invoices/${encodeURIComponent(invoice._id)}`);
       setInvoices(current => current.filter(item => item._id !== invoice._id));
     } catch (err) {
-      setActionError(err.response?.data?.detail || 'Could not delete this invoice.');
+      setActionError(err.response?.data?.detail || 'Could not move this invoice to Trash.');
     } finally {
       setDeletingInvoiceId('');
     }
@@ -105,7 +105,7 @@ export default function Finance() {
                       <a onClick={e => e.stopPropagation()} href={invoiceUrl(inv._id)} target="_blank" rel="noreferrer" className="text-sky-600 hover:text-sky-800 flex items-center">
                         <Download className="w-4 h-4 mr-1"/> PDF
                       </a>
-                      {isCEO && <button type="button" onClick={event => handleDeleteInvoice(inv, event)} disabled={Boolean(deletingInvoiceId) || Number(inv.paidAmount || 0) > 0} title={Number(inv.paidAmount || 0) > 0 ? 'Invoices with recorded payments cannot be deleted' : 'Delete invoice'} className="inline-flex items-center text-red-600 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="mr-1 h-4 w-4" />{deletingInvoiceId === inv._id ? 'Deleting…' : 'Delete'}</button>}
+                      {isCEO && <button type="button" onClick={event => handleDeleteInvoice(inv, event)} disabled={Boolean(deletingInvoiceId) || Number(inv.paidAmount || 0) > 0} title={Number(inv.paidAmount || 0) > 0 ? 'Invoices with recorded payments cannot be deleted' : 'Move invoice to Trash'} className="inline-flex items-center text-red-600 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="mr-1 h-4 w-4" />{deletingInvoiceId === inv._id ? 'Moving…' : 'Move to Trash'}</button>}
                       </div>
                     </td>
                   </tr>

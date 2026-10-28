@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
 from utils.tra_activity import is_tra_lead, log_tra_activity
+from utils.trash import archive_record
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -214,20 +215,12 @@ def delete_document(doc_id: str, current_user = Depends(get_current_user)):
     lead = db.leads.find_one({"_id": doc.get("leadId")}, {"_id": 1, "preferredVisa": 1, "serviceType": 1, "visaType": 1, "services": 1})
     if is_tra_lead(lead) or "TRA" in str(doc.get("category", "")).upper():
         log_tra_activity(doc.get("leadId"), current_user["_id"], f"TRA document deleted: {doc.get('category') or 'Document'} — {doc.get('originalFileName') or doc.get('name') or 'file'}", "TRA_DOCUMENT_DELETE")
-    if doc.get("gridFsId"):
-        gridfs.GridFS(db).delete(doc["gridFsId"])
-        db.documents.delete_one({"_id": oid})
-        return {"message": "Document deleted"}
-    base = pathlib.Path(UPLOAD_DIR).resolve()
-    file_path = (base / doc["storedPath"]).resolve()
-    if base not in file_path.parents:
-        raise HTTPException(status_code=400, detail="Invalid document path")
-    try:
-        file_path.unlink(missing_ok=True)
-    except OSError:
-        raise HTTPException(status_code=500, detail="Could not remove the file. Please try again.")
-    db.documents.delete_one({"_id": oid})
-    return {"message": "Document deleted"}
+    archive_record(
+        "documents", doc, "Documents", "Document", current_user,
+        doc.get("originalFileName") or doc.get("name") or str(doc["_id"]),
+    )
+    # Keep the GridFS/file-system payload so Trash restore can recover the document exactly.
+    return {"message": "Document moved to Trash"}
 
 
 @router.post("/agreements/{kind}/preview")

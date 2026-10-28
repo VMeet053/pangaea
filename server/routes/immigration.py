@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
+from utils.trash import archive_record
 from pydantic import BaseModel
 from typing import Optional
 import os
@@ -463,20 +464,15 @@ def delete_immigration_case(case_id: str, current_user: dict = Depends(get_curre
     if current_user["role"] != "CEO":
         raise HTTPException(status_code=403, detail="Only CEO can delete immigration cases")
 
-    result = db.immigration_cases.delete_one({"_id": ObjectId(case_id)})
-    if result.deleted_count == 0:
+    try:
+        oid = ObjectId(case_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid case ID")
+    case = db.immigration_cases.find_one({"_id": oid})
+    if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-
-        
-    # Clean up uploaded files for this case
-    case_dir = os.path.join(UPLOAD_DIR, "cases", case_id)
-    if os.path.exists(case_dir):
-        try:
-            shutil.rmtree(case_dir)
-        except Exception as e:
-            print(f"Failed to delete case directory {case_dir}: {e}")
-            
-    return {"message": "Case deleted successfully"}
+    archive_record("immigration_cases", case, "Immigration Cases", "Immigration Case", current_user, case.get("trackingId") or case.get("clientName") or case_id)
+    return {"message": "Case moved to Trash"}
 
 
 

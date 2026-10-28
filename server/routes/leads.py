@@ -985,6 +985,7 @@ from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLe
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
 from utils.tra_activity import is_tra_lead, log_tra_activity
+from utils.trash import archive_record
 import io
 from fastapi.responses import StreamingResponse
 from reportlab.lib.pagesizes import A4
@@ -1842,11 +1843,16 @@ def delete_lead(lead_id: str, current_user=Depends(get_current_user)):
     if current_user["role"] != "CEO":
         raise HTTPException(status_code=403, detail="Only CEO can delete leads")
 
-    result = db.leads.delete_one({"_id": ObjectId(lead_id)})
-    if result.deleted_count == 0:
+    try:
+        lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    except Exception:
+        lead = None
+    if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
 
-    return {"message": "Lead deleted successfully"}
+    code = lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
+    archive_record("leads", lead, "Leads", "Lead", current_user, f"{lead.get('fullName') or 'Unnamed client'} · {code}")
+    return {"message": "Lead moved to Trash"}
 
 
 # ─── Transfer Leads ───────────────────────────────────────────────────────────
