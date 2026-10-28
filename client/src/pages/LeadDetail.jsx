@@ -3328,7 +3328,7 @@ export default function LeadDetail() {
                     <option value="Visitor Visa">Visitor Visa</option>
                     <option value="PR Visa">PR Visa</option>
                     <option value="Work Permit">Work Permit</option>
-                    <option value="TRA">TRA</option>
+                    <option value="TRA">Skill Assessment</option>
                     <option value="Other">Other</option>
                   </select>
                 </div>
