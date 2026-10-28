@@ -24,6 +24,7 @@ import HR from './pages/HR';
 import Appointments from './pages/Appointments';
 import Trash from './pages/Trash';
 import ScreenCaptures from './pages/ScreenCaptures';
+import AuditLogs from './pages/AuditLogs';
 
 function App() {
   return (
@@ -67,6 +68,7 @@ function App() {
                 <Route path="/directors" element={<ManageDirectors />} />
                 <Route path="/trash" element={<Trash />} />
                 <Route path="/screen-captures" element={<ScreenCaptures />} />
+                <Route path="/activity-logs" element={<AuditLogs />} />
               </Route>
 
               {/* CEO + Director — manage branches */}

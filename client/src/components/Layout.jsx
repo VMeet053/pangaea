@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
+import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import {
-  LayoutDashboard, Users, FileText, Calendar, LogOut,
+  LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
   ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, Camera
 } from 'lucide-react';
@@ -15,6 +16,10 @@ export default function Layout() {
   const { user, logout, isCEO, isDirector, canEditLeads } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    axios.post('/api/audit-logs/page-view', { path: location.pathname }).catch(() => {});
+  }, [location.pathname]);
 
   // Build nav items based on role
   const allNavItems = [
@@ -118,6 +123,12 @@ export default function Layout() {
       name: 'Screen Captures',
       path: '/screen-captures',
       icon: Camera,
+      roles: ['CEO'],
+    },
+    {
+      name: 'Activity Logs',
+      path: '/activity-logs',
+      icon: History,
       roles: ['CEO'],
     },
   ];

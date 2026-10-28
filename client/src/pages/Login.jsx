@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { Lock, Mail, Shield, AlertCircle, KeyRound, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react';
@@ -34,8 +34,55 @@ export default function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [showNewPassword, setShowNewPassword] = useState(false);
 
-    const { login, googleLogin, verifyMfa } = useAuth();
+    const { login, googleLogin, verifyMfa, setPendingCaptureStream } = useAuth();
     const navigate = useNavigate();
+    const [captureConsent, setCaptureConsent] = useState(false);
+    const [captureStream, setCaptureStream] = useState(null);
+    const captureStreamRef = useRef(null);
+    const captureTransferredRef = useRef(false);
+
+    useEffect(() => () => {
+        if (!captureTransferredRef.current) captureStreamRef.current?.getTracks().forEach(track => track.stop());
+    }, []);
+
+    const transferCaptureAfterLogin = () => {
+        if (!captureStreamRef.current) return;
+        captureTransferredRef.current = true;
+        setPendingCaptureStream(captureStreamRef.current);
+    };
+
+    const startCaptureBeforeLogin = async () => {
+        setError('');
+        try {
+            if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('This browser does not support tab capture. Use the CRM in a secure Chrome or Edge tab.');
+            const nextStream = await navigator.mediaDevices.getDisplayMedia({
+                video: { displaySurface: 'browser', frameRate: 1 },
+                audio: false,
+                preferCurrentTab: true,
+                selfBrowserSurface: 'include',
+                surfaceSwitching: 'exclude',
+            });
+            const track = nextStream.getVideoTracks()[0];
+            if (track?.getSettings().displaySurface !== 'browser') {
+                nextStream.getTracks().forEach(item => item.stop());
+                throw new Error('For privacy, choose only the CRM browser tab. Full-screen and other-window capture are disabled.');
+            }
+            captureStreamRef.current = nextStream;
+            setCaptureStream(nextStream);
+            track.addEventListener('ended', () => {
+                captureStreamRef.current = null;
+                setCaptureStream(null);
+            }, { once: true });
+        } catch (captureError) {
+            if (captureError.name !== 'NotAllowedError') setError(captureError.message || 'Could not start tab capture.');
+        }
+    };
+
+    const stopLoginCapture = () => {
+        captureStreamRef.current?.getTracks().forEach(track => track.stop());
+        captureStreamRef.current = null;
+        setCaptureStream(null);
+    };
 
     // Standard email/password login
     const handleLogin = async (e) => {
@@ -48,6 +95,7 @@ export default function Login() {
                 setView('mfa');
                 setCode('');
             } else {
+                transferCaptureAfterLogin();
                 navigate('/dashboard');
             }
         } catch (err) {
@@ -73,6 +121,7 @@ export default function Login() {
         setLoading(true);
         try {
             await verifyMfa(email, code);
+            transferCaptureAfterLogin();
             navigate('/dashboard');
         } catch (err) {
             setError(parseErrorDetail(err.response?.data?.detail) || 'Verification failed.');
@@ -221,9 +270,17 @@ export default function Login() {
                                 </div>
                             </div>
 
-                            <button type="submit" disabled={loading} className="login-btn-primary">
-                                {loading ? 'Signing in...' : 'Sign In'}
-                            </button>
+                            <label className="login-capture-consent">
+                                <input type="checkbox" checked={captureConsent} onChange={event => setCaptureConsent(event.target.checked)} />
+                                <span>Optional: save a CRM browser-tab snapshot every minute for the CEO. The browser will ask you to select the CRM tab.</span>
+                            </label>
+                            {captureStream && <p className="login-capture-active" role="status">CRM tab selected. Capture will start after sign-in. Browser sharing indicator remains visible.</p>}
+                            <div className="login-action-row">
+                                <button type="submit" disabled={loading} className="login-btn-primary">
+                                    {loading ? 'Signing in...' : 'Sign In'}
+                                </button>
+                                {captureStream ? <button type="button" onClick={stopLoginCapture} disabled={loading} className="login-btn-capture login-btn-capture-stop">Stop Capture</button> : <button type="button" onClick={startCaptureBeforeLogin} disabled={loading || !captureConsent} className="login-btn-capture">Start Capture</button>}
+                            </div>
                         </form>
 
                         <p className="login-footer-text mt-6">
@@ -245,7 +302,7 @@ export default function Login() {
                         <button type="submit" disabled={loading} className="login-btn-primary">
                             {loading ? 'Verifying...' : 'Verify Code'}
                         </button>
-                        <button type="button" onClick={resetFlow} className="login-btn-secondary">
+                        <button type="button" onClick={() => { stopLoginCapture(); resetFlow(); }} className="login-btn-secondary">
                             ← Back to Login
                         </button>
                     </form>
