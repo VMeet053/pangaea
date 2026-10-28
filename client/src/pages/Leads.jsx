@@ -94,7 +94,7 @@ const getTraServiceFee = lead => {
   return Number.isFinite(number) ? new Intl.NumberFormat('en-AU', { style: 'currency', currency: lead.currency || 'AUD' }).format(number) : String(amount);
 };
 
-function TraLeadsTable({ leads, loading }) {
+function TraLeadsTable({ leads, loading, error, onRetry }) {
   const headers = ['Client Name', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees'];
   return <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
     <div className="overflow-x-auto">
@@ -103,7 +103,7 @@ function TraLeadsTable({ leads, loading }) {
           <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</td></tr> : leads.map(lead => {
+          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</td></tr> : error ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</td></tr> : leads.map(lead => {
             const visa = getTraValue(lead, ['currentVisaType', 'visaSubclass', 'visaSubClass', 'visaType', 'visa']);
             const expiryDate = lead.visaExpiryDate ? new Date(lead.visaExpiryDate) : null;
             const expiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? format(expiryDate, 'dd MMM yyyy') : '';
@@ -131,6 +131,7 @@ export default function Leads() {
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [leadsError, setLeadsError] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState(statusParam || '');
@@ -198,11 +199,16 @@ export default function Leads() {
 
   const fetchLeads = async (scope) => {
     setLoading(true);
+    setLeadsError('');
     try {
       const res = await axios.get(`/api/leads?scope=${scope}`);
+      if (!Array.isArray(res.data)) throw new Error('The server returned an invalid leads response.');
       setLeads(res.data);
     } catch (err) {
       console.error(err);
+      setLeads([]);
+      const detail = err.response?.data?.detail;
+      setLeadsError(typeof detail === 'string' ? detail : err.message || 'Server error');
     } finally {
       setLoading(false);
     }
@@ -390,7 +396,7 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
+      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
         <div className="hidden xl:grid xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
@@ -408,9 +414,7 @@ export default function Leads() {
             </div>
           ) : paginatedLeads.length === 0 ? (
             <div className="px-6 py-12 text-center text-slate-500">
-              <Users className="w-12 h-12 mx-auto mb-3 text-slate-300" />
-              <p className="font-medium">No leads found</p>
-              <p className="text-sm mt-1">Try adjusting your filters or <Link to="/leads/new" className="text-sky-600 hover:underline">create a new lead</Link></p>
+              {leadsError ? <><p className="font-medium text-red-700">Could not load leads</p><p className="mt-1 text-sm text-red-600">{leadsError}</p><button type="button" onClick={() => fetchLeads(activeTab)} className="mt-3 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800">Retry</button></> : <><Users className="w-12 h-12 mx-auto mb-3 text-slate-300" /><p className="font-medium">No leads found</p><p className="text-sm mt-1">Try adjusting your filters or <Link to="/leads/new" className="text-sky-600 hover:underline">create a new lead</Link></p></>}
             </div>
           ) : (
             paginatedLeads.map((lead, idx) => (

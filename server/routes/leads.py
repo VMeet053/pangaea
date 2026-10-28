@@ -971,6 +971,7 @@ Leads route — RBAC enforced:
 """
 import os
 import shutil
+import logging
 from html import escape
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
@@ -1028,12 +1029,38 @@ def _current_tra_stage(progress: dict):
     return next((code for code in TRA_STAGE_FACTORS if not _tra_stage_complete(progress, code)), None)
 
 
+def _json_safe(value):
+    """Convert nested Mongo/BSON values so one legacy field cannot break lead-list JSON."""
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if hasattr(value, "to_decimal"):
+        try:
+            return float(value.to_decimal())
+        except Exception:
+            return str(value)
+    if value.__class__.__module__.startswith("bson") and not isinstance(value, (str, int, float, bool)):
+        return str(value)
+    return value
+
+
 def _serialize_lead(lead: dict) -> dict:
     from utils.lead_time import branch_time_zone
     if not lead.get("createdTimeZone"):
         branch_id = lead.get("branchId")
-        branch = db.branches.find_one({"_id": ObjectId(str(branch_id))}) if branch_id else None
-        lead["createdTimeZone"] = branch_time_zone(branch)
+        try:
+            branch = db.branches.find_one({"_id": ObjectId(str(branch_id))}) if branch_id else None
+        except Exception:
+            branch = None
+        try:
+            lead["createdTimeZone"] = branch_time_zone(branch)
+        except Exception:
+            lead["createdTimeZone"] = "UTC"
     if isinstance(lead.get("createdAt"), datetime) and lead["createdAt"].tzinfo is None:
         lead["createdAt"] = lead["createdAt"].replace(tzinfo=timezone.utc)
     lead["_id"] = str(lead["_id"])
@@ -1044,8 +1071,11 @@ def _serialize_lead(lead: dict) -> dict:
         lead["createdBy"] = str(lead["createdBy"])
     for field in ("sharedUserIds", "sharedBranchIds"):
         if field in lead:
-            lead[field] = [str(value) for value in lead[field]]
-    return lead
+            values = lead[field] or []
+            if not isinstance(values, (list, tuple, set)):
+                values = [values]
+            lead[field] = [str(value) for value in values]
+    return _json_safe(lead)
 
 
 def _assign_branch_lead_code(lead: dict) -> None:
@@ -1157,12 +1187,41 @@ def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
 
     leads = []
     for lead in leads_cursor:
-        serialized = _serialize_lead(lead)
-        if serialized.get("ownerId"):
-            owner = db.users.find_one({"_id": ObjectId(serialized["ownerId"])})
-            serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
-        else:
-            serialized["ownerName"] = "Unassigned"
+        try:
+            serialized = _serialize_lead(lead)
+        except Exception:
+            logging.exception("Could not fully serialize lead %s; returning its basic details", lead.get("_id"))
+            serialized = _json_safe({
+                "_id": lead.get("_id"),
+                "leadNo": lead.get("leadNo"),
+                "leadCode": lead.get("leadCode"),
+                "fullName": lead.get("fullName") or "Unnamed client",
+                "firstName": lead.get("firstName"),
+                "lastName": lead.get("lastName"),
+                "email": lead.get("email"),
+                "phone": lead.get("phone"),
+                "productLine": lead.get("productLine"),
+                "serviceType": lead.get("serviceType"),
+                "preferredVisa": lead.get("preferredVisa"),
+                "leadStatus": lead.get("leadStatus"),
+                "source": lead.get("source"),
+                "createdAt": lead.get("createdAt"),
+                "branchId": lead.get("branchId"),
+                "ownerId": lead.get("ownerId"),
+                "services": [],
+            })
+        owner = None
+        owner_id = serialized.get("ownerId")
+        if owner_id:
+            try:
+                owner = db.users.find_one({"_id": ObjectId(owner_id)})
+            except Exception:
+                # Legacy records may contain an invalid or non-ObjectId owner reference.
+                try:
+                    owner = db.users.find_one({"_id": owner_id})
+                except Exception:
+                    owner = None
+        serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
         leads.append(serialized)
     return leads
 
