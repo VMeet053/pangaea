@@ -24,12 +24,9 @@ const formatSource = (src) => {
   return src.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 };
 
-const isTraLead = lead => [
-  lead?.productLine, lead?.preferredVisa, lead?.serviceType, lead?.visaType,
-  ...(lead?.services || []).flatMap(service => typeof service === 'string'
-    ? [service]
-    : [service.productLine, service.serviceType, service.preferredVisa, service.visaType]),
-].some(value => String(value || '').toUpperCase().includes('TRA'));
+const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
+  || (lead?.services || []).some(service => typeof service === 'object'
+    && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
 
 const getTraValue = (lead, keys) => {
   const candidates = [
