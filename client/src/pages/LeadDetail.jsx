@@ -1051,6 +1051,16 @@ export default function LeadDetail() {
     setCalculatedPoints(agePts + eduPts + langPts + expPts);
   };
 
+  const traCurrency = String(lead?.paymentCurrency || invoices.find(invoice => invoice.status !== 'VOID')?.currency || 'AUD').toUpperCase();
+  const traCurrencyInvoices = invoices.filter(invoice => invoice.status !== 'VOID' && String(invoice.currency || traCurrency).toUpperCase() === traCurrency);
+  const invoiceFeeTotal = traCurrencyInvoices.reduce((total, invoice) => total + Number(invoice.totalAmount || 0), 0);
+  const invoiceFeePaid = traCurrencyInvoices.reduce((total, invoice) => total + Number(invoice.paidAmount || 0), 0);
+  const leadFeeValue = lead?.serviceFee ?? lead?.serviceFees ?? lead?.totalServiceFee ?? lead?.totalServiceFees ?? lead?.feeAmount;
+  const leadFeeAmount = Number(String(typeof leadFeeValue === 'object' ? (leadFeeValue?.amount ?? leadFeeValue?.total ?? '') : (leadFeeValue ?? '')).replace(/[^\d.-]/g, '')) || 0;
+  const traFeeTotal = invoiceFeeTotal || leadFeeAmount;
+  const traFeeDue = invoiceFeeTotal ? Math.max(0, invoiceFeeTotal - invoiceFeePaid) : leadFeeAmount;
+  const formatTraCurrency = amount => new Intl.NumberFormat('en-AU', { style: 'currency', currency: traCurrency }).format(amount);
+
   if (loading) return <div className="p-8 text-center text-sky-800">Loading Lead Profiles...</div>;
   if (!lead) return <div className="p-8 text-red-500 text-center font-bold">{loadError || 'Lead profile not found'}</div>;
 
@@ -1127,6 +1137,18 @@ export default function LeadDetail() {
           </select>
         </div>
       </div>
+
+      {isTraLead(lead) && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Mobile</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.email || lead.emailAddresses?.find(item => item.isPreferred)?.emailAddress || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current Visa</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.currentVisaType || lead.visaSubclass || lead.visaSubClass || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Service Fees</p><p className="mt-1 text-sm font-medium text-slate-900">{traFeeTotal ? `${formatTraCurrency(traFeeTotal)} · ${traFeeDue > 0 ? 'Due' : 'Paid'}` : '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.traId || lead.username || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Password</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.traPassword || lead.password || '—'}</p></div>
+          <div className="sm:col-span-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Security Q&amp;A</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.traSecurityQuestion || lead.traSecurityAnswer || lead.securityQuestion || lead.securityAnswer ? `${lead.traSecurityQuestion || lead.securityQuestion || '—'} · ${lead.traSecurityAnswer || lead.securityAnswer || '—'}` : '—'}</p></div>
+        </div>
+      </section>}
 
       {/* ─── Horizontal Tabs Navigation (Pic 2 style) ────────────────────────────── */}
       {isTraLead(lead) ? (
