@@ -1088,14 +1088,9 @@ export default function LeadDetail() {
         <button onClick={() => navigate('/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
           <ArrowLeft className="w-4 h-4 mr-2" /> Lead / LEAD LIST
         </button>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
-            Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
-          </span>
-          {canEditLeads && <button type="button" onClick={() => navigate(`/leads/${id}/edit`)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
-            <Edit2 className="h-4 w-4" /> Edit Lead
-          </button>}
-        </div>
+        <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
+          Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
+        </span>
       </div>
 
       {/* ─── Top CRM Information Header (Pic 2 style) ──────────────────────────────── */}
@@ -1154,6 +1149,11 @@ export default function LeadDetail() {
       </div>
 
       {isTraLead(lead) && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        {canEditLeads && <div className="mb-4 flex justify-end">
+          <button type="button" onClick={() => navigate(`/leads/${id}/edit`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
+            <Edit2 className="h-4 w-4" /> Edit Lead
+          </button>
+        </div>}
         <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Mobile</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.email || lead.emailAddresses?.find(item => item.isPreferred)?.emailAddress || '—'}</p></div>
