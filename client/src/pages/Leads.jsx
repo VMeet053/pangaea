@@ -24,9 +24,17 @@ const formatSource = (src) => {
   return src.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 };
 
+const isTraLead = lead => [
+  lead?.productLine, lead?.preferredVisa, lead?.serviceType, lead?.visaType,
+  ...(lead?.services || []).flatMap(service => typeof service === 'string'
+    ? [service]
+    : [service.productLine, service.serviceType, service.preferredVisa, service.visaType]),
+].some(value => String(value || '').toUpperCase().includes('TRA'));
+
 export default function Leads() {
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
+  const traOnly = searchParams.get('serviceType')?.toUpperCase() === 'TRA';
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -176,7 +184,7 @@ export default function Leads() {
       lead.phone?.includes(searchQuery);
     const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
     const matchesSource = !sourceFilter || lead.source === sourceFilter;
-    const matchesService = !serviceFilter || lead.productLine === serviceFilter;
+    const matchesService = traOnly ? isTraLead(lead) : (!serviceFilter || lead.productLine === serviceFilter);
     return matchesSearch && matchesStatus && matchesSource && matchesService;
   });
 

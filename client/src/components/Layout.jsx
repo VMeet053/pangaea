@@ -4,7 +4,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock
+  ClipboardList, HeartHandshake, CalendarClock, Award
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -51,6 +51,12 @@ export default function Layout() {
       name: 'Leads',
       path: '/leads',
       icon: Users,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
+      name: 'TRA',
+      path: '/leads?serviceType=TRA',
+      icon: Award,
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
@@ -146,7 +152,12 @@ export default function Layout() {
         <nav className="layout-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = location.pathname.startsWith(item.path);
+            const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
+            const isActive = item.name === 'TRA'
+              ? isTraRoute
+              : item.name === 'Leads'
+                ? location.pathname.startsWith('/leads') && !isTraRoute
+                : location.pathname.startsWith(item.path);
             return (
               <Link
                 key={item.name}
