@@ -1140,7 +1140,7 @@ export default function LeadDetail() {
               : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
             ).map((r) => (
               <option key={r.id} value={r.id}>
-                {`${r.serviceType || 'Service'} · ${serviceLabels[r.productLine] || r.productLine} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
+                {`${String(r.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (r.serviceType || 'Service')} · ${String(r.serviceType || '').toUpperCase() === 'TRA' ? (r.assessmentBody || r.productLine || 'Skills Assessment') : (r.preferredVisa || r.visaType || serviceLabels[r.productLine] || r.productLine || 'Service')} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
               </option>
             ))}
           </select>

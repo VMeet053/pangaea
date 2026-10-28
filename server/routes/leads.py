@@ -1309,6 +1309,9 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "id": str(r_lead["_id"]),
                 "productLine": r_lead.get("productLine", "Unknown"),
                 "serviceType": r_lead.get("serviceType") or r_lead.get("preferredVisa") or "",
+                "preferredVisa": r_lead.get("preferredVisa"),
+                "visaType": r_lead.get("visaType"),
+                "assessmentBody": r_lead.get("assessmentBody") or r_lead.get("mainAssessment"),
                 "fullName": r_lead.get("fullName", "Unknown"),
                 "leadCode": r_lead.get("leadCode") or f"LEAD-{str(r_lead.get('leadNo') or 1).zfill(4)}"
             })
@@ -1318,6 +1321,9 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "id": str(lead["_id"]),
             "productLine": lead.get("productLine", "Unknown"),
             "serviceType": lead.get("serviceType") or lead.get("preferredVisa") or "",
+            "preferredVisa": lead.get("preferredVisa"),
+            "visaType": lead.get("visaType"),
+            "assessmentBody": lead.get("assessmentBody") or lead.get("mainAssessment"),
             "fullName": lead.get("fullName", "Unknown"),
             "leadCode": lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
         })
