@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { RotateCcw, Trash2, X, ArchiveRestore, Search } from 'lucide-react';
+import { RotateCcw, Trash2, X, ArchiveRestore, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const CATEGORIES = ['All', 'Leads', 'Finance', 'Documents', 'Appointments', 'Branches', 'Users', 'Immigration Cases'];
 
@@ -42,6 +42,8 @@ export default function Trash() {
   const [restoringId, setRestoringId] = useState('');
   const [selectedItem, setSelectedItem] = useState(null);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -59,6 +61,13 @@ export default function Trash() {
   useEffect(() => { loadItems(); }, [loadItems]);
 
   const visibleItems = items.filter(item => `${item.category} ${item.recordType} ${item.label} ${item.deletedByName}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const pageCount = Math.max(1, Math.ceil(visibleItems.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = visibleItems.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const firstVisible = visibleItems.length ? (currentPage - 1) * pageSize + 1 : 0;
+  const lastVisible = Math.min(currentPage * pageSize, visibleItems.length);
+
+  useEffect(() => { setPage(1); }, [category, search, pageSize]);
 
   const restoreItem = async item => {
     setRestoringId(item._id);
@@ -103,7 +112,7 @@ export default function Trash() {
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Deleted records</h2><p className="mt-0.5 text-sm text-slate-500">{visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'} shown</p></div><ArchiveRestore className="h-5 w-5 text-slate-400" /></div>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Deleted records</h2><p className="mt-0.5 text-sm text-slate-500">{visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'} found</p></div><ArchiveRestore className="h-5 w-5 text-slate-400" /></div>
         {loading ? <p className="p-8 text-center text-slate-500">Loading Trash…</p> : visibleItems.length === 0 ? (
           <div className="p-12 text-center text-slate-500"><Trash2 className="mx-auto mb-3 h-9 w-9 text-slate-300" /><p className="font-medium text-slate-700">{search ? 'No matching records' : 'Trash is empty'}</p><p className="mt-1 text-sm">{search ? 'Try a different search.' : 'Deleted records will appear here.'}</p></div>
         ) : (
@@ -113,7 +122,7 @@ export default function Trash() {
                 <tr><th className="px-5 py-3.5 font-bold">Type</th><th className="px-5 py-3.5 font-bold">Record</th><th className="px-5 py-3.5 font-bold">Deleted</th><th className="px-5 py-3.5 font-bold">Deleted by</th><th className="px-5 py-3.5 text-right font-bold">Action</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visibleItems.map(item => <tr key={item._id} className="transition hover:bg-sky-50/40">
+                {pageItems.map(item => <tr key={item._id} className="transition hover:bg-sky-50/40">
                   <td className="whitespace-nowrap px-5 py-4"><span className="inline-flex items-center rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800">{item.category}</span><span className="ml-2 text-xs text-slate-500">{item.recordType}</span></td>
                   <td className="max-w-[360px] px-5 py-4"><button type="button" onClick={() => setSelectedItem(item)} className="truncate text-left font-semibold text-slate-800 hover:text-sky-800 hover:underline">{item.label}</button></td>
                   <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{item.deletedAt ? new Date(item.deletedAt).toLocaleString() : '—'}</td>
@@ -124,6 +133,21 @@ export default function Trash() {
             </table>
           </div>
         )}
+        {!loading && visibleItems.length > 0 && <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+            <span>Showing <strong className="text-slate-800">{firstVisible}–{lastVisible}</strong> of <strong className="text-slate-800">{visibleItems.length}</strong></span>
+            <label className="flex items-center gap-2">Rows per page<select value={pageSize} onChange={event => setPageSize(Number(event.target.value))} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700"><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label>
+          </div>
+          <div className="flex items-center justify-end gap-1">
+            <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(value => Math.max(1, value - 1))} className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={16} /></button>
+            {Array.from({ length: Math.min(pageCount, 5) }, (_, index) => {
+              const start = Math.min(Math.max(1, currentPage - 2), Math.max(1, pageCount - 4));
+              const pageNumber = start + index;
+              return <button key={pageNumber} type="button" onClick={() => setPage(pageNumber)} className={`h-9 min-w-9 rounded-lg px-2 text-sm font-semibold ${currentPage === pageNumber ? 'bg-sky-700 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}>{pageNumber}</button>;
+            })}
+            <button type="button" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(value => Math.min(pageCount, value + 1))} className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"><ChevronRight size={16} /></button>
+          </div>
+        </div>}
       </section>
 
       {selectedItem && <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" onClick={() => setSelectedItem(null)}>
