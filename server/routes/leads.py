@@ -2132,6 +2132,9 @@ def duplicate_lead(
     new_lead["services"] = [new_service]
     if req.serviceType:
         new_service["serviceType"] = req.serviceType
+    if req.skillsAssessmentBody:
+        new_lead["skillsAssessmentBody"] = req.skillsAssessmentBody
+        new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
 
     result = db.leads.insert_one(new_lead)
     from utils.student_pipeline import ensure_student_case

@@ -55,6 +55,48 @@ const TRA_STAGES = [
   { code: 'JRFA', title: 'JRFA', description: 'Final Assessment', factors: ['Application Submitted', 'Assessment Conducted', 'Outcome Received'] },
 ];
 const TRA_STATUSES = ['Pending', 'In Progress', 'Completed', 'Not Applicable'];
+const SKILLS_ASSESSMENT_BODIES = [
+  'ACS – Australian Computer Society',
+  'ACS – Data Scientist',
+  'Engineers Australia',
+  'VETASSESS',
+  'VETASSESS – Non-Trades',
+  'TRA – Trades Recognition Australia',
+  'TRA – Trades',
+  'CA ANZ – Chartered Accountants Australia and New Zealand',
+  'CPA Australia',
+  'IPA – Institute of Public Accountants',
+  'IML – Institute of Managers and Leaders',
+  'AACA – Architects Accreditation Council of Australia',
+  'AIQS – Australian Institute of Quantity Surveyors',
+  'ISNSW – Institution of Surveyors NSW',
+  'ANMAC – Australian Nursing & Midwifery Accreditation Council',
+  'MedBA – Medical Board of Australia',
+  'ADC – Australian Dental Council',
+  'APharmC – Australian Pharmacy Council',
+  'APC – Australian Physiotherapy Council',
+  'AIMS – Australian Institute of Medical Scientists',
+  'APS – Australian Psychological Society',
+  'OTC – Occupational Therapy Council of Australia',
+  'OCANZ – Optometry Council of Australia and New Zealand',
+  'PodBA – Podiatry Board of Australia',
+  'SPA – Speech Pathology Australia',
+  'ASMIRT – Australian Society of Medical Imaging and Radiation Therapy',
+  'ANZSNM – Australian and New Zealand Society of Nuclear Medicine',
+  'ACPSEM – Australasian College of Physical Scientists and Engineers in Medicine',
+  'CCEA – Council on Chiropractic Education Australasia',
+  'CMBA – Chinese Medicine Board of Australia',
+  'AOAC – Australasian Osteopathic Accreditation Council',
+  'AOPA – Australian Orthotic Prosthetic Association',
+  'DAA – Dietitians Australia',
+  "ACECQA – Australian Children's Education and Care Quality Authority",
+  'AASW – Australian Association of Social Workers',
+  'Community Work Australia',
+  'CASA – Civil Aviation Safety Authority',
+  'AMSA – Australian Maritime Safety Authority',
+  'AVBC – Australasian Veterinary Boards Council',
+  'NAATI – National Accreditation Authority for Translators and Interpreters',
+];
 const emptyTraProgress = () => ({
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
@@ -183,6 +225,7 @@ export default function LeadDetail() {
   // Add Services Drawer/Modal states
   const [showAddServiceDrawer, setShowAddServiceDrawer] = useState(false);
   const [serviceType, setServiceType] = useState('');
+  const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
   const [selectedService, setSelectedService] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [assigneeUser, setAssigneeUser] = useState('');
@@ -446,7 +489,7 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
-    if (!serviceType || !selectedService.trim() || !assigneeUser) {
+    if (!serviceType || !selectedService.trim() || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody)) {
       alert('Please fill all required fields');
       return;
     }
@@ -471,6 +514,7 @@ export default function LeadDetail() {
       const payload = {
         productLine: selectedService.trim(),
         serviceType,
+        skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -484,6 +528,7 @@ export default function LeadDetail() {
       setShowAddServiceDrawer(false);
       setShowDuplicateModal(false);
       setServiceType('');
+      setSkillsAssessmentBody('');
       setSelectedService('');
       setServiceSearch('');
       setAssigneeUser('');
@@ -3292,6 +3337,7 @@ export default function LeadDetail() {
                     value={serviceType}
                     onChange={(e) => {
                       setServiceType(e.target.value);
+                      setSkillsAssessmentBody('');
                       setSelectedService('');
                       setServiceSearch('');
                     }}
@@ -3307,6 +3353,21 @@ export default function LeadDetail() {
                     <option value="Other">Other</option>
                   </select>
                 </div>
+
+                {serviceType === 'TRA' && <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-500">
+                    <span className="mr-0.5 text-red-500">*</span>Skills Assessment Body
+                  </label>
+                  <select
+                    value={skillsAssessmentBody}
+                    onChange={event => setSkillsAssessmentBody(event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                    required
+                  >
+                    <option value="">Select Skills Assessment Body</option>
+                    {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
+                  </select>
+                </div>}
 
                 {/* Service */}
                 <div>
