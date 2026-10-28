@@ -1235,9 +1235,9 @@ export default function LeadDetail() {
           </div>
         </div>}
         {traTab === 'Documents' && <div className="p-5">
-          <p className="mb-4 text-sm text-slate-600">Upload PSA, EVR, SPR, ECF, and JRWA documents for this file.</p>
+          <p className="mb-4 text-sm text-slate-600">Upload documents for this TRA file. Passport, qualification, and employment documents are available throughout all assessment steps.</p>
           <div className="space-y-3">
-            {['PSA', 'EVR', 'SPR', 'ECF', 'JRWA'].map(shortName => {
+            {['Passport', 'Qualification', 'Employment', 'PSA', 'EVR', 'SPR', 'ECF', 'JRWA'].map(shortName => {
               const matchingDocs = documents.filter(doc => String(doc.category || '').toUpperCase() === `TRA - ${shortName}`);
               const latestDoc = matchingDocs[0];
               return <div key={shortName} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 px-5 py-4">
