@@ -603,6 +603,10 @@ export default function LeadDetail() {
   };
 
   const traProgress = { ...emptyTraProgress(), ...(lead?.traProgress || {}), stages: { ...emptyTraProgress().stages, ...(lead?.traProgress?.stages || {}) } };
+  const jrwaDefinition = TRA_STAGES.find(stage => stage.code === 'JRWA');
+  const jrwaItems = jrwaDefinition.factors.map((_, index) => traProgress.stages?.JRWA?.[String(index)] || { status: 'Pending', date: '', notes: '' });
+  const jrwaComplete = jrwaItems.every(item => item.status === 'Completed');
+  const jrwaDate = jrwaItems.map(item => item.date).filter(Boolean).sort().at(-1);
   const saveTraProgress = async (stageCode, factorIndex, values) => {
     const prior = traProgress.stages?.[stageCode]?.[String(factorIndex)] || { status: 'Pending', date: '', notes: '' };
     const nextProgress = {
@@ -618,6 +622,33 @@ export default function LeadDetail() {
       setTraNotice('TRA progress saved.');
     } catch (error) {
       setTraNotice(error.response?.data?.detail || 'Could not save TRA progress.');
+    } finally {
+      setTraSaving('');
+    }
+  };
+
+  const completeTraStage = async (stageCode) => {
+    const stage = TRA_STAGES.find(item => item.code === stageCode);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const currentStageData = traProgress.stages?.[stageCode] || {};
+    const completedStage = Object.fromEntries(stage.factors.map((_, index) => {
+      const prior = currentStageData[String(index)] || { status: 'Pending', date: '', notes: '' };
+      return [String(index), { ...prior, status: 'Completed', date: prior.date || today }];
+    }));
+    const nextProgress = {
+      ...traProgress,
+      currentStage: stageCode,
+      stages: { ...traProgress.stages, [stageCode]: completedStage },
+    };
+    setTraSaving(`${stageCode}-complete`);
+    setTraNotice('');
+    try {
+      await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
+      setLead(current => ({ ...current, traProgress: nextProgress }));
+      setTraNotice(`${stage.title} marked complete. ${TRA_STAGES[TRA_STAGES.findIndex(item => item.code === stageCode) + 1]?.title || 'Next stage'} is now unlocked.`);
+    } catch (error) {
+      setTraNotice(error.response?.data?.detail || `Could not complete ${stage.title}.`);
     } finally {
       setTraSaving('');
     }
@@ -1115,6 +1146,17 @@ export default function LeadDetail() {
             </div>
           </aside>
           <div className="min-w-0 overflow-hidden">
+            <section className={`mb-4 rounded-xl border p-4 ${jrwaComplete ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-300 bg-amber-50/60'}`}>
+              <div className="flex items-start gap-3">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-white ${jrwaComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}>{jrwaComplete ? '✓' : '3'}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold text-slate-900">JRWA</h2><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${jrwaComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{jrwaComplete ? 'COMPLETED' : 'IN PROGRESS'}</span></div>
+                  <p className="mt-1 text-sm text-slate-600">Workplace Assessment</p>
+                  <p className="mt-1 text-sm text-slate-500">{jrwaDate ? new Date(`${jrwaDate}T00:00:00`).toLocaleDateString() : 'Date not set'}</p>
+                  {!jrwaComplete && <button type="button" disabled={Boolean(traSaving)} onClick={() => completeTraStage('JRWA')} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{traSaving === 'JRWA-complete' ? 'Saving…' : 'Mark complete'}</button>}
+                </div>
+              </div>
+            </section>
             <div className="border-b border-emerald-200 p-1"><h2 className="px-3 py-3 text-xl font-semibold text-slate-900">Step 3 – JRWA – Workplace Assessment</h2><p className="px-3 pb-2 text-sm text-slate-500">Job Ready Program</p><p className="px-3 pb-3 text-sm text-slate-600">4 factors in this step — update each one below or use Quick update.</p></div>
             <div className="max-h-[65vh] space-y-3 overflow-y-auto p-2">
               {TRA_STAGES.find(stage => stage.code === 'JRWA').factors.map((factor, index) => {
@@ -1142,6 +1184,7 @@ export default function LeadDetail() {
                 <button type="submit" disabled={Boolean(traSaving)} className="rounded-lg bg-emerald-800 px-4 py-2.5 font-semibold text-white disabled:opacity-50">▣ Update</button>
               </div>
             </form>
+            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ Next step: JRFA – Final Assessment.</div>
           </div>
         </div>}
         {traTab === 'Documents' && <div className="p-5">
