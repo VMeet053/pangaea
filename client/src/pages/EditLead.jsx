@@ -5,7 +5,7 @@ import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
-import { SKILLS_ASSESSMENT_BODIES } from '../lib/traOptions';
+import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 const parseErrorDetail = (detail) => {
   if (!detail) return '';
   if (typeof detail === 'string') return detail;
@@ -69,6 +69,7 @@ export default function EditLead() {
     traPassword: '',
     traSecurityQuestion: '',
     traSecurityAnswer: '',
+    traSecurityQA: [{ question: '', answer: '', custom: false }],
     currentVisaType: '',
     travelledCountries: '',
     visaRejected: 'No',
@@ -129,6 +130,9 @@ export default function EditLead() {
         }
         
         const lead = leadRes.data;
+        const loadedSecurityQA = Array.isArray(lead.traSecurityQA) && lead.traSecurityQA.length
+          ? lead.traSecurityQA
+          : [{ question: lead.traSecurityQuestion || '', answer: lead.traSecurityAnswer || '', custom: Boolean(lead.traSecurityQuestion && !TRA_SECURITY_QUESTIONS.includes(lead.traSecurityQuestion)) }];
         setLeadCode(lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`);
  
         // Parse fullName into first/last
@@ -220,6 +224,7 @@ export default function EditLead() {
         setFormData(prev => ({
           ...prev,
           ...lead,
+          traSecurityQA: loadedSecurityQA,
           firstName,
           lastName,
           phoneNumbers: loadedPhoneNumbers,
@@ -265,13 +270,19 @@ export default function EditLead() {
       : formData.serviceType;
     const traFields = name === 'preferredVisa'
       ? (val === 'TRA' ? { serviceType: 'TRA' } : {
-          serviceType: preferredVisaServiceType,
+          serviceType: preferredVisaServiceType, traSecurityQA: [{ question: '', answer: '', custom: false }],
           skillsAssessmentBody: '', traId: '', traPassword: '', traSecurityQuestion: '', traSecurityAnswer: '',
         })
       : {};
     setFormData({ ...formData, [name]: val, ...traFields, ...(name === 'visaRejected' && val !== 'Yes' ? { visaRejectedCountries: [] } : {}) });
     if (errors[name]) setErrors({ ...errors, [name]: null });
   };
+
+  const updateTraSecurityQA = (index, changes) => setFormData(current => {
+    const rows = current.traSecurityQA?.length ? [...current.traSecurityQA] : [{ question: '', answer: '', custom: false }];
+    rows[index] = { ...rows[index], ...changes };
+    return { ...current, traSecurityQA: rows, traSecurityQuestion: rows[0]?.question || '', traSecurityAnswer: rows[0]?.answer || '' };
+  });
 
   const addPhoneNumber = () => {
     setFormData({
@@ -633,6 +644,7 @@ export default function EditLead() {
 
     const payload = {
       ...formData,
+      traSecurityQA: (formData.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer),
       fullName: `${formData.firstName} ${formData.lastName}`.trim(),
       phone: prefPhone && prefPhone.contactNumber ? `${prefPhone.contactCode} ${prefPhone.contactNumber}`.trim() : '',
       email: prefEmail ? prefEmail.emailAddress.trim() : '',
@@ -840,8 +852,11 @@ export default function EditLead() {
                   </div>
                   <div><label className={labelClass}>ID</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
                   <div><label className={labelClass}>Pass</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
-                  <div><label className={labelClass}>Security Question</label><input type="text" name="traSecurityQuestion" value={formData.traSecurityQuestion} onChange={handleChange} className={getInputClass('traSecurityQuestion')} /></div>
-                  <div><label className={labelClass}>Security Answer</label><input type="text" name="traSecurityAnswer" value={formData.traSecurityAnswer} onChange={handleChange} className={getInputClass('traSecurityAnswer')} /></div>
+                  <div className="md:col-span-2 space-y-3">{(formData.traSecurityQA || []).map((row, index) => <div key={index} className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
+                    <div><label className={labelClass}>Security Question</label><select value={row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question)) ? 'Other' : row.question} onChange={event => updateTraSecurityQA(index, event.target.value === 'Other' ? { question: TRA_SECURITY_QUESTIONS.includes(row.question) ? '' : row.question, custom: true } : { question: event.target.value, custom: false })} className={getInputClass(`traSecurityQA_${index}_question`)}><option value="">Select Security Question</option>{TRA_SECURITY_QUESTIONS.map(question => <option key={question} value={question}>{question}</option>)}<option value="Other">Other</option></select>{(row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question))) && <input type="text" value={row.question} onChange={event => updateTraSecurityQA(index, { question: event.target.value, custom: true })} placeholder="Enter security question" className={`${getInputClass(`traSecurityQA_${index}_custom`)} mt-2`} />}</div>
+                    <div><label className={labelClass}>Security Answer</label><input type="text" value={row.answer || ''} onChange={event => updateTraSecurityQA(index, { answer: event.target.value })} className={getInputClass(`traSecurityQA_${index}_answer`)} /></div>
+                    {formData.traSecurityQA.length > 1 && <button type="button" onClick={() => setFormData(current => { const rows = current.traSecurityQA.filter((_, rowIndex) => rowIndex !== index); return { ...current, traSecurityQA: rows, traSecurityQuestion: rows[0]?.question || '', traSecurityAnswer: rows[0]?.answer || '' }; })} className="mb-1 rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50" aria-label="Remove security question and answer"><X className="h-4 w-4" /></button>}
+                  </div>)}<button type="button" onClick={() => setFormData(current => ({ ...current, traSecurityQA: [...(current.traSecurityQA || []), { question: '', answer: '', custom: false }] }))} className="inline-flex items-center gap-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50"><Plus className="h-4 w-4" /> Add security Q&amp;A</button></div>
                 </div>
               </div>}
               <div>

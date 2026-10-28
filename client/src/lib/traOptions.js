@@ -1,3 +1,11 @@
+export const TRA_SECURITY_QUESTIONS = [
+  "What is your mother's maiden name?",
+  'What was the name of your first pet?',
+  'What city were you born in?',
+  'What was the name of your first school?',
+  'What is your favorite food?',
+];
+
 export const SKILLS_ASSESSMENT_BODIES = [
   'ACS – Australian Computer Society',
   'ACS – Data Scientist',

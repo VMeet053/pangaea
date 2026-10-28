@@ -205,6 +205,7 @@ class LeadCreate(BaseModel):
     traPassword: Optional[str] = None
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
+    traSecurityQA: Optional[List[dict]] = []
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: str
@@ -305,6 +306,7 @@ class LeadUpdate(BaseModel):
     traPassword: Optional[str] = None
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
+    traSecurityQA: Optional[List[dict]] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: Optional[str] = None
