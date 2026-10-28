@@ -454,10 +454,16 @@ export default function LeadDetail() {
     }
 
     try {
-      const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`);
+      const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`, {
+        params: { serviceType, productLine: selectedService.trim() }
+      });
 
-      if (checkRes.data && checkRes.data.length > 0) {
-        setDuplicateLeads(checkRes.data);
+      if (checkRes.data?.serviceExists) {
+        alert('This client already has this service. Choose another service to avoid a duplicate.');
+        return;
+      }
+      if (checkRes.data?.relatedLeads?.length > 0) {
+        setDuplicateLeads(checkRes.data.relatedLeads);
         setShowDuplicateModal(true);
       } else {
         await executeDuplication();
@@ -1121,7 +1127,7 @@ export default function LeadDetail() {
               : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
             ).map((r) => (
               <option key={r.id} value={r.id}>
-                {`${serviceLabels[r.productLine] || r.productLine} - (${r.fullName})`}
+                {`${r.serviceType || 'Service'} · ${serviceLabels[r.productLine] || r.productLine} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
               </option>
             ))}
           </select>

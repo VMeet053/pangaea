@@ -24,9 +24,49 @@ const formatSource = (src) => {
   return src.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 };
 
+const getLeadServiceLabel = lead => {
+  if (isTraLead(lead)) return `TRA${lead.productLine ? ` - ${getServiceDisplayName(lead.productLine).replace(/^Application \+ Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
+  if (lead.productLine === 'OTHER') return lead.services?.find(service => service?.customServiceName)?.customServiceName || getServiceDisplayName(lead.productLine);
+  return getServiceDisplayName(lead.productLine);
+};
+
 const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
   || (lead?.services || []).some(service => typeof service === 'object'
     && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
+
+const leadIdentityKeys = lead => {
+  const keys = new Set();
+  const emails = [lead?.email, ...(lead?.emailAddresses || []).map(item => item?.emailAddress)]
+    .map(value => String(value || '').trim().toLowerCase()).filter(Boolean);
+  const phones = [lead?.phone, ...(lead?.phoneNumbers || []).map(item => `${item?.contactCode || ''}${item?.contactNumber || ''}`)]
+    .map(value => String(value || '').replace(/\D/g, '')).filter(value => value.length >= 7);
+  emails.forEach(value => keys.add(`email:${value}`));
+  phones.forEach(value => keys.add(`phone:${value}`));
+  if (!keys.size && lead?.fullName) keys.add(`name:${String(lead.fullName).trim().toLowerCase().replace(/\s+/g, ' ')}`);
+  return [...keys];
+};
+
+const groupRelatedLeads = (items) => {
+  const groups = [];
+  for (const lead of items) {
+    const keys = leadIdentityKeys(lead);
+    const matching = groups.filter(group => [group, ...(group.relatedLeads || [])]
+      .some(record => leadIdentityKeys(record).some(key => keys.includes(key))));
+    if (!matching.length) {
+      groups.push({ ...lead, relatedLeadCount: 1 });
+      continue;
+    }
+    const target = matching[0];
+    const allRecords = matching.flatMap(group => [group, ...(group.relatedLeads || [])]).concat(lead);
+    const uniqueRecords = [...new Map(allRecords.map(item => [item._id, item])).values()];
+    const primary = uniqueRecords[0];
+    const merged = { ...primary, relatedLeadCount: uniqueRecords.length, relatedLeads: uniqueRecords.slice(1) };
+    const insertionIndex = groups.indexOf(target);
+    groups.splice(insertionIndex, 1, merged);
+    for (const group of matching.slice(1)) groups.splice(groups.indexOf(group), 1);
+  }
+  return groups;
+};
 
 const getTraValue = (lead, keys) => {
   const candidates = [
@@ -230,15 +270,21 @@ export default function Leads() {
     }
   };
 
-  const filteredLeads = leads.filter(lead => {
-    const matchesSearch = !searchQuery ||
-      lead.fullName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.phone?.includes(searchQuery);
-    const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
-    const matchesSource = !sourceFilter || lead.source === sourceFilter;
-    const matchesService = traOnly ? isTraLead(lead) : (!serviceFilter || lead.productLine === serviceFilter);
-    return matchesSearch && matchesStatus && matchesSource && matchesService;
+  const groups = groupRelatedLeads(leads);
+  const filteredLeads = groups.flatMap(group => {
+    const records = [group, ...(group.relatedLeads || [])];
+    const matchingRecords = records.filter(lead => {
+      const query = searchQuery.trim().toLowerCase();
+      const matchesSearch = !query || [lead.fullName, lead.email, lead.phone, lead.leadCode]
+        .some(value => String(value || '').toLowerCase().includes(query));
+      const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
+      const matchesSource = !sourceFilter || lead.source === sourceFilter;
+      const matchesService = traOnly ? isTraLead(lead) : (!serviceFilter || lead.productLine === serviceFilter);
+      return matchesSearch && matchesStatus && matchesSource && matchesService;
+    });
+    if (!matchingRecords.length) return [];
+    const primary = matchingRecords[0];
+    return [{ ...primary, relatedLeads: records.filter(item => item._id !== primary._id) }];
   });
 
   const totalPages = Math.ceil(filteredLeads.length / perPage) || 1;
@@ -439,8 +485,10 @@ export default function Leads() {
                 {/* SERVICES */}
                 <div className="xl:col-span-1 space-y-1 min-w-0">
                   <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Service</div>
-                  <div className="text-sm text-slate-700 font-bold">
-                    {lead.productLine === 'OTHER' ? (lead.services?.[0]?.customServiceName || getServiceDisplayName(lead.productLine)) : getServiceDisplayName(lead.productLine)}
+                  <div className="flex flex-wrap gap-1.5">
+                    {[...new Set([lead, ...(lead.relatedLeads || [])].map(getLeadServiceLabel))].map(service => (
+                      <span key={service} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{service}</span>
+                    ))}
                   </div>
                 </div>
 

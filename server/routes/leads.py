@@ -1224,14 +1224,18 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             related_leads.append({
                 "id": str(r_lead["_id"]),
                 "productLine": r_lead.get("productLine", "Unknown"),
-                "fullName": r_lead.get("fullName", "Unknown")
+                "serviceType": r_lead.get("serviceType") or r_lead.get("preferredVisa") or "",
+                "fullName": r_lead.get("fullName", "Unknown"),
+                "leadCode": r_lead.get("leadCode") or f"LEAD-{str(r_lead.get('leadNo') or 1).zfill(4)}"
             })
 
     if not any(r["id"] == str(lead["_id"]) for r in related_leads):
         related_leads.append({
             "id": str(lead["_id"]),
             "productLine": lead.get("productLine", "Unknown"),
-            "fullName": lead.get("fullName", "Unknown")
+            "serviceType": lead.get("serviceType") or lead.get("preferredVisa") or "",
+            "fullName": lead.get("fullName", "Unknown"),
+            "leadCode": lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
         })
 
     serialized["relatedLeads"] = related_leads
@@ -2018,6 +2022,8 @@ def download_note_attachment(note_id: str, current_user=Depends(get_current_user
 @router.get("/{lead_id}/duplicate-check")
 def check_duplicate_lead(
     lead_id: str,
+    serviceType: str = "",
+    productLine: str = "",
     current_user=Depends(get_current_user)
 ):
     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
@@ -2057,14 +2063,27 @@ def check_duplicate_lead(
         or_clauses.append({"phoneNumbers.contactNumber": phone})
 
     if not or_clauses:
-        return []
+        return {"serviceExists": False, "relatedLeads": []}
 
     duplicates = list(db.leads.find({
         "$or": or_clauses
     }))
 
     results = []
+    service_exists = False
     for d in duplicates:
+        same_service = (
+            str(d.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
+            and str(d.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
+        )
+        service_rows = d.get("services") or []
+        same_service = same_service or any(
+            str(service.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
+            and str(service.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
+            for service in service_rows if isinstance(service, dict)
+        )
+        if same_service and serviceType and productLine:
+            service_exists = True
         branch_name = "Unknown"
         if d.get("branchId"):
             branch = db.branches.find_one({"_id": ObjectId(d["branchId"])})
@@ -2083,10 +2102,11 @@ def check_duplicate_lead(
             "leadCode": d.get("leadCode") or f"LEAD-{str(d.get('leadNo') or 1).zfill(4)}",
             "createdAt": d.get("createdAt").isoformat() if isinstance(d.get("createdAt"), datetime) else str(d.get("createdAt")),
             "service": d.get("productLine", "Unknown"),
+            "serviceType": d.get("serviceType") or "",
             "assigneeName": assignee_name
         })
 
-    return results
+    return {"serviceExists": service_exists, "relatedLeads": results}
 
 
 @router.post("/{lead_id}/duplicate")
