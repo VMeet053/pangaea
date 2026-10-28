@@ -6,7 +6,6 @@ const AuthContext = createContext(null);
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [pendingCaptureStream, setPendingCaptureStream] = useState(null);
   const resourceCache = useRef(new Map()).current;
 
   useEffect(() => {
@@ -83,8 +82,6 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
-        pendingCaptureStream,
-        setPendingCaptureStream,
         resourceCache,
         loading,
         login,

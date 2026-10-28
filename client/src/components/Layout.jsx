@@ -5,12 +5,11 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, Camera
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
 import AppointmentReminder from './AppointmentReminder';
-import ScreenCaptureAgent from './ScreenCaptureAgent';
 
 export default function Layout() {
   const { user, logout, isCEO, isDirector, canEditLeads } = useAuth();
@@ -117,12 +116,6 @@ export default function Layout() {
       name: 'Trash',
       path: '/trash',
       icon: Trash2,
-      roles: ['CEO'],
-    },
-    {
-      name: 'Screen Captures',
-      path: '/screen-captures',
-      icon: Camera,
       roles: ['CEO'],
     },
     {
@@ -254,8 +247,6 @@ export default function Layout() {
       {/* ─── Main Area ───────────────────────────────────────────────────────── */}
       <div className="layout-main-area">
         <AppointmentReminder />
-        <ScreenCaptureAgent />
-
         {/* Top bar */}
         <header className="layout-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>

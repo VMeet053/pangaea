@@ -37,7 +37,6 @@ from routes.dashboard import router as dashboard_router
 from routes.immigration import router as immigration_router
 from routes.appointments import router as appointments_router
 from routes.trash import router as trash_router
-from routes.screen_captures import router as screen_captures_router
 from routes.audit_logs import router as audit_logs_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
@@ -132,7 +131,6 @@ app.include_router(dashboard_router)
 app.include_router(immigration_router)
 app.include_router(appointments_router)
 app.include_router(trash_router)
-app.include_router(screen_captures_router)
 app.include_router(audit_logs_router)
 
 
@@ -144,8 +142,7 @@ async def record_successful_user_actions(request: Request, call_next):
     method = request.method.upper()
     if (not path.startswith("/api/") or response.status_code >= 400
             or method not in {"POST", "PUT", "PATCH", "DELETE"}
-            or path.startswith("/api/audit-logs")
-            or path.startswith("/api/screen-captures")):
+            or path.startswith("/api/audit-logs")):
         return response
 
     token = request.cookies.get("pangaea_session")

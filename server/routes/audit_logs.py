@@ -28,7 +28,6 @@ PAGE_NAMES = {
     "/branch-admins": "Branch Admins",
     "/directors": "Directors",
     "/trash": "Trash",
-    "/screen-captures": "Screen Captures",
     "/activity-logs": "Activity Logs",
 }
 
