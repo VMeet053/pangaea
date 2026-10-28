@@ -66,12 +66,6 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR'],
     },
     {
-      name: 'Trash',
-      path: '/trash',
-      icon: Trash2,
-      roles: ['CEO'],
-    },
-    {
       name: 'Attendance',
       path: '/attendance',
       icon: Calendar,
@@ -112,6 +106,12 @@ export default function Layout() {
       path: '/hr',
       icon: HeartHandshake,
       roles: ['CEO', 'DIRECTOR', 'HR'],
+    },
+    {
+      name: 'Trash',
+      path: '/trash',
+      icon: Trash2,
+      roles: ['CEO'],
     },
   ];
 
