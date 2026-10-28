@@ -28,6 +28,7 @@ def list_trash(category: str = "All", current_user=Depends(get_current_user)):
         "label": item.get("label", "Deleted item"),
         "deletedAt": item.get("deletedAt"),
         "deletedByName": item.get("deletedByName", "Unknown user"),
+        "recordData": item.get("recordData", {}),
     }) for item in db.trash.find(query).sort("deletedAt", -1)]
 
 
