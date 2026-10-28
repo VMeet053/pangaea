@@ -66,6 +66,7 @@ export default function NewLead() {
     passportIssuePlace: '',
     placeOfBirth: '',
     preferredVisa: '',
+    serviceType: '',
     currentVisaType: '',
     travelledCountries: '',
     visaRejected: 'No',
@@ -155,7 +156,10 @@ export default function NewLead() {
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     const val = type === 'checkbox' ? checked : value;
-    setFormData({ ...formData, [name]: val, ...(name === 'visaRejected' && val !== 'Yes' ? { visaRejectedCountries: [] } : {}) });
+    const preferredVisaServiceType = name === 'preferredVisa'
+      ? (val === 'TRA' ? 'TRA' : formData.serviceType === 'TRA' ? '' : formData.serviceType)
+      : formData.serviceType;
+    setFormData({ ...formData, [name]: val, ...(name === 'preferredVisa' ? { serviceType: preferredVisaServiceType } : {}), ...(name === 'visaRejected' && val !== 'Yes' ? { visaRejectedCountries: [] } : {}) });
     if (errors[name]) setErrors({ ...errors, [name]: null });
   };
 
@@ -960,6 +964,7 @@ export default function NewLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
+                  <option value="TRA">TRA</option>
                 </select>
               </div>
               <div>

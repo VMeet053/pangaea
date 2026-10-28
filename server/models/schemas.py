@@ -199,6 +199,7 @@ class LeadCreate(BaseModel):
     source: str = "WEBSITE"
     leadStatus: str = "NEW"
     productLine: str = "UK"
+    serviceType: Optional[str] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: str
@@ -293,6 +294,7 @@ class LeadUpdate(BaseModel):
     source: Optional[str] = None
     leadStatus: Optional[str] = None
     productLine: Optional[str] = None
+    serviceType: Optional[str] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: Optional[str] = None
