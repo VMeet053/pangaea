@@ -633,6 +633,7 @@ export default function LeadDetail() {
   const activeTraStageIndex = TRA_STAGES.findIndex(stage => !stageIsComplete(traProgress, stage));
   const activeTraStage = TRA_STAGES[Math.max(0, activeTraStageIndex < 0 ? TRA_STAGES.length - 1 : activeTraStageIndex)];
   const allTraStagesComplete = TRA_STAGES.every(stage => stageIsComplete(traProgress, stage));
+  const traStageIsUnlocked = stageIndex => TRA_STAGES.slice(0, stageIndex).every(stage => stageIsComplete(traProgress, stage));
   const activeTraItems = activeTraStage.factors.map((_, index) => traProgress.stages?.[activeTraStage.code]?.[String(index)] || { status: 'Pending', date: '', notes: '' });
   useEffect(() => {
     if (allTraStagesComplete) return;
@@ -1177,8 +1178,9 @@ export default function LeadDetail() {
             <div className="mt-6 space-y-1">
               {TRA_STAGES.map((stage, stageIndex) => {
                 const factors = stage.factors.map((_, index) => traProgress.stages?.[stage.code]?.[String(index)] || { status: 'Pending', date: '', notes: '' });
-                const complete = stageIsComplete(traProgress, stage);
-                const locked = activeTraStageIndex >= 0 && stageIndex > activeTraStageIndex;
+                const unlocked = traStageIsUnlocked(stageIndex);
+                const complete = unlocked && stageIsComplete(traProgress, stage);
+                const locked = !unlocked;
                 const inProgress = !complete && !locked && stageIndex === activeTraStageIndex;
                 return <div key={stage.code} className={`flex gap-3 rounded-lg border p-3 ${inProgress ? 'border-amber-400 bg-amber-50/60' : 'border-transparent'}`}>
                   <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${complete ? 'bg-emerald-600 text-white' : locked ? 'border border-slate-200 bg-slate-50 text-slate-400' : 'bg-amber-500 text-white'}`}>{complete ? '✓' : locked ? '⌑' : stageIndex + 1}</span>
