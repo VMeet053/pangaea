@@ -1084,13 +1084,18 @@ export default function LeadDetail() {
       {loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{loadError}</div>}
 
       {/* ─── Breadcrumb & Top Controls ────────────────────────────────────────── */}
-      <div className="flex items-center justify-between border-b pb-4 border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 border-slate-200">
         <button onClick={() => navigate('/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
           <ArrowLeft className="w-4 h-4 mr-2" /> Lead / LEAD LIST
         </button>
-        <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1 px-3 rounded-full">
-          Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
+            Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
+          </span>
+          {canEditLeads && <button type="button" onClick={() => navigate(`/leads/${id}/edit`)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
+            <Edit2 className="h-4 w-4" /> Edit Lead
+          </button>}
+        </div>
       </div>
 
       {/* ─── Top CRM Information Header (Pic 2 style) ──────────────────────────────── */}
