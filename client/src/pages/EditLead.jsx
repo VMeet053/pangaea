@@ -825,7 +825,7 @@ export default function EditLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
-                  <option value="TRA">TRA</option>
+                  <option value="TRA">Skill Assessment</option>
                 </select>
               </div>
               {formData.preferredVisa === 'TRA' && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
@@ -838,8 +838,8 @@ export default function EditLead() {
                     </select>
                     {errors.skillsAssessmentBody && <p className="mt-1 text-xs text-red-600">{errors.skillsAssessmentBody}</p>}
                   </div>
-                  <div><label className={labelClass}>TRA ID</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
-                  <div><label className={labelClass}>TRA Password</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
+                  <div><label className={labelClass}>ID</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
+                  <div><label className={labelClass}>Pass</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
                   <div><label className={labelClass}>Security Question</label><input type="text" name="traSecurityQuestion" value={formData.traSecurityQuestion} onChange={handleChange} className={getInputClass('traSecurityQuestion')} /></div>
                   <div><label className={labelClass}>Security Answer</label><input type="text" name="traSecurityAnswer" value={formData.traSecurityAnswer} onChange={handleChange} className={getInputClass('traSecurityAnswer')} /></div>
                 </div>
