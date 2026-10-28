@@ -140,6 +140,8 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
 
 @router.delete("/invoices/{invoice_id}")
 def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
+    if current_user.get("role") != "CEO":
+        raise HTTPException(status_code=403, detail="Only the CEO can delete invoices")
     try:
         invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
     except Exception:
