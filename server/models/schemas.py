@@ -393,6 +393,9 @@ class DuplicateLeadRequest(BaseModel):
     productLine: str
     serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'Other']] = None
     skillsAssessmentBody: Optional[str] = None
+    traId: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQA: Optional[List[dict]] = None
     ownerId: str
     comments: Optional[str] = None
     followupType: Optional[str] = None

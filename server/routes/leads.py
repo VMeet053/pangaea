@@ -2256,6 +2256,18 @@ def duplicate_lead(
     if req.skillsAssessmentBody:
         new_lead["skillsAssessmentBody"] = req.skillsAssessmentBody
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
+    if req.serviceType == "TRA":
+        security_qa = req.traSecurityQA or []
+        first_security_qa = next((item for item in security_qa if item.get("question") or item.get("answer")), {})
+        credentials = {
+            "traId": req.traId or "",
+            "traPassword": req.traPassword or "",
+            "traSecurityQA": security_qa,
+            "traSecurityQuestion": first_security_qa.get("question", ""),
+            "traSecurityAnswer": first_security_qa.get("answer", ""),
+        }
+        new_lead.update(credentials)
+        new_service.update(credentials)
 
     result = db.leads.insert_one(new_lead)
     from utils.student_pipeline import ensure_student_case

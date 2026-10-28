@@ -13,7 +13,7 @@ import FollowUpModal from '../components/FollowUpModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
-import { SKILLS_ASSESSMENT_BODIES } from '../lib/traOptions';
+import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 
 const format = (date, formatStr) => {
   if (!date) return '';
@@ -185,6 +185,9 @@ export default function LeadDetail() {
   const [showAddServiceDrawer, setShowAddServiceDrawer] = useState(false);
   const [serviceType, setServiceType] = useState('');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
+  const [serviceTraId, setServiceTraId] = useState('');
+  const [serviceTraPassword, setServiceTraPassword] = useState('');
+  const [serviceTraSecurityQA, setServiceTraSecurityQA] = useState([{ question: '', answer: '', custom: false }]);
   const [selectedService, setSelectedService] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [assigneeUser, setAssigneeUser] = useState('');
@@ -480,6 +483,9 @@ export default function LeadDetail() {
         productLine: selectedService.trim(),
         serviceType,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
+        traId: serviceType === 'TRA' ? serviceTraId : undefined,
+        traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
+        traSecurityQA: serviceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -494,6 +500,9 @@ export default function LeadDetail() {
       setShowDuplicateModal(false);
       setServiceType('');
       setSkillsAssessmentBody('');
+      setServiceTraId('');
+      setServiceTraPassword('');
+      setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
       setSelectedService('');
       setServiceSearch('');
       setAssigneeUser('');
@@ -3315,8 +3324,14 @@ export default function LeadDetail() {
                   <select
                     value={serviceType}
                     onChange={(e) => {
-                      setServiceType(e.target.value);
+                      const nextServiceType = e.target.value;
+                      setServiceType(nextServiceType);
                       setSkillsAssessmentBody('');
+                      if (nextServiceType !== 'TRA') {
+                        setServiceTraId('');
+                        setServiceTraPassword('');
+                        setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
+                      }
                       setSelectedService('');
                       setServiceSearch('');
                     }}
@@ -3346,6 +3361,22 @@ export default function LeadDetail() {
                     <option value="">Select Skills Assessment Body</option>
                     {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                   </select>
+                </div>}
+
+                {serviceType === 'TRA' && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-600">Username / ID<input type="text" value={serviceTraId} onChange={event => setServiceTraId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="off" /></label>
+                    <label className="block text-xs font-semibold text-slate-600">Password<input type="password" value={serviceTraPassword} onChange={event => setServiceTraPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="new-password" /></label>
+                  </div>
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold text-slate-600">Security Question &amp; Answer</p>
+                    {serviceTraSecurityQA.map((row, index) => <div key={index} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                      <div><label className="block text-xs font-semibold text-slate-600">Security Question</label><select value={row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question)) ? 'Other' : row.question} onChange={event => { const value = event.target.value; setServiceTraSecurityQA(current => current.map((item, rowIndex) => rowIndex === index ? (value === 'Other' ? { ...item, question: TRA_SECURITY_QUESTIONS.includes(item.question) ? '' : item.question, custom: true } : { ...item, question: value, custom: false }) : item)); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="">Select Security Question</option>{TRA_SECURITY_QUESTIONS.map(question => <option key={question} value={question}>{question}</option>)}<option value="Other">Other</option></select>{(row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question))) && <input type="text" value={row.question} onChange={event => setServiceTraSecurityQA(current => current.map((item, rowIndex) => rowIndex === index ? { ...item, question: event.target.value, custom: true } : item))} placeholder="Enter security question" className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm" />}</div>
+                      <label className="block text-xs font-semibold text-slate-600">Security Answer<input type="text" value={row.answer} onChange={event => setServiceTraSecurityQA(current => current.map((item, rowIndex) => rowIndex === index ? { ...item, answer: event.target.value } : item))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" /></label>
+                      {serviceTraSecurityQA.length > 1 && <button type="button" onClick={() => setServiceTraSecurityQA(current => current.filter((_, rowIndex) => rowIndex !== index))} className="mb-1 rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50" aria-label="Remove security question and answer"><X className="h-4 w-4" /></button>}
+                    </div>)}
+                    <button type="button" onClick={() => setServiceTraSecurityQA(current => [...current, { question: '', answer: '', custom: false }])} className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"><Plus className="h-4 w-4" /> Add security Q&amp;A</button>
+                  </div>
                 </div>}
 
                 {/* Service */}
