@@ -31,6 +31,62 @@ const isTraLead = lead => [
     : [service.productLine, service.serviceType, service.preferredVisa, service.visaType]),
 ].some(value => String(value || '').toUpperCase().includes('TRA'));
 
+const getTraValue = (lead, keys) => {
+  const candidates = [
+    lead,
+    ...(lead?.services || []).filter(service => typeof service === 'object'),
+    lead?.educationDetails,
+    lead?.studyDetails,
+    lead?.admissionDetails,
+    lead?.traDetails,
+  ];
+  for (const source of candidates) {
+    for (const key of keys) {
+      const value = source?.[key];
+      if (value !== undefined && value !== null && value !== '') return value;
+    }
+  }
+  return '';
+};
+
+const getTraServiceFee = lead => {
+  const value = getTraValue(lead, ['serviceFee', 'serviceFees', 'totalServiceFee', 'totalServiceFees', 'feeAmount']);
+  const amount = typeof value === 'object' ? (value.amount ?? value.total ?? value.balance) : value;
+  if (amount === '' || amount === undefined || amount === null) return '—';
+  const number = Number(String(amount).replace(/[^\d.-]/g, ''));
+  return Number.isFinite(number) ? new Intl.NumberFormat('en-AU', { style: 'currency', currency: lead.currency || 'AUD' }).format(number) : String(amount);
+};
+
+function TraLeadsTable({ leads, loading }) {
+  const headers = ['Client Name', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees'];
+  return <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[1050px] border-collapse text-left">
+        <thead className="bg-slate-50">
+          <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</td></tr> : leads.map(lead => {
+            const visa = getTraValue(lead, ['currentVisaType', 'visaSubclass', 'visaSubClass', 'visaType', 'visa']);
+            const expiryDate = lead.visaExpiryDate ? new Date(lead.visaExpiryDate) : null;
+            const expiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? format(expiryDate, 'dd MMM yyyy') : '';
+            const stage = lead.traProgress?.currentStage || lead.stage || lead.currentStage || 'PSA';
+            return <tr key={lead._id} className="hover:bg-sky-50/40">
+              <td className="px-5 py-4"><Link to={`/leads/${lead._id}?serviceType=TRA`} className="font-medium text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link><div className="mt-1 text-xs text-slate-500">{lead.email || ''}</div><div className="text-xs text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div></td>
+              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</td>
+              <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']) || '—'}</td>
+              <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['courseName', 'course', 'courseTitle', 'programName']) || '—'}</td>
+              <td className="px-5 py-4 text-sm text-slate-700">{visa || '—'}{expiry && <div className="mt-1 text-xs text-slate-500">{expiry}</div>}</td>
+              <td className="px-5 py-4"><span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{stage}</span></td>
+              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{getTraServiceFee(lead)}</td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
+  </div>;
+}
+
 export default function Leads() {
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
@@ -207,12 +263,12 @@ export default function Leads() {
     <div className="space-y-4">
       {/* Breadcrumb */}
       <div className="text-sm text-slate-500">
-        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">LEAD LIST</span>
+        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">{traOnly ? 'TRA CLIENTS' : 'LEAD LIST'}</span>
       </div>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center space-x-6">
+        {traOnly ? <h1 className="text-lg font-bold text-slate-800">TRA Clients</h1> : <div className="flex items-center space-x-6">
           <button
             onClick={() => { setActiveTab('all'); setCurrentPage(1); }}
             className={`flex items-center space-x-2 pb-1 border-b-2 transition-colors ${activeTab === 'all' ? 'border-sky-600 text-sky-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
@@ -227,7 +283,7 @@ export default function Leads() {
             <User className="w-5 h-5" />
             <span className="text-sm font-semibold">My Leads</span>
           </button>
-        </div>
+        </div>}
         <div className="flex items-center space-x-2">
           <button className="p-2 border border-slate-200 rounded-lg text-slate-500 hover:bg-slate-50" title="Export">
             <Download className="w-4 h-4" />
@@ -291,7 +347,7 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-sky-100">
+      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
         <div className="hidden xl:grid xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
@@ -530,7 +586,7 @@ export default function Leads() {
             </div>
           </div>
         )}
-      </div>
+      </div>}
       <FollowUpModal
         isOpen={followUpModalOpen}
         onClose={() => { setFollowUpModalOpen(false); setSelectedLeadId(null); }}
