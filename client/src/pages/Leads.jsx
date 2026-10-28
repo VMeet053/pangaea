@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { useAuth } from '../lib/AuthContext';
 import FollowUpModal from '../components/FollowUpModal';
 import { formatLeadCreatedAt } from '../lib/leadTime';
+import { createPortal } from 'react-dom';
 
 const getServiceDisplayName = (prod) => {
   const mapping = {
@@ -96,8 +97,30 @@ const getTraServiceFee = lead => {
 
 function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, isCEO, handleDelete, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen }) {
   const headers = ['Client Name', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees', 'Actions'];
-  return <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-    <div className="overflow-x-auto">
+  const [menuPosition, setMenuPosition] = React.useState(null);
+  const menuButtonRef = React.useRef(null);
+  React.useEffect(() => {
+    if (!openMenuId) return undefined;
+    const updatePosition = () => {
+      const button = menuButtonRef.current;
+      if (!button) return;
+      const rect = button.getBoundingClientRect();
+      const menuHeight = isCEO ? 210 : 170;
+      setMenuPosition({
+        left: Math.max(8, Math.min(rect.right - 192, window.innerWidth - 200)),
+        top: rect.bottom + menuHeight + 8 > window.innerHeight ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4,
+      });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [openMenuId, isCEO]);
+  return <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div className="overflow-x-auto overflow-y-visible">
       <table className="w-full min-w-[1050px] border-collapse text-left">
         <thead className="bg-slate-50">
           <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
@@ -117,14 +140,14 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
               <td className="px-5 py-4"><span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{stage}</span></td>
               <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{getTraServiceFee(lead)}</td>
               <td className="px-5 py-4 text-right"><div className="relative inline-block" onClick={event => event.stopPropagation()}>
-                <button type="button" aria-label={`Actions for ${lead.fullName || 'lead'}`} aria-expanded={openMenuId === lead._id} onClick={() => setOpenMenuId(openMenuId === lead._id ? null : lead._id)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><MoreVertical className="h-4 w-4" /></button>
-                {openMenuId === lead._id && <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg">
+                <button ref={openMenuId === lead._id ? menuButtonRef : null} type="button" aria-label={`Actions for ${lead.fullName || 'lead'}`} aria-expanded={openMenuId === lead._id} onClick={() => setOpenMenuId(openMenuId === lead._id ? null : lead._id)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><MoreVertical className="h-4 w-4" /></button>
+                {openMenuId === lead._id && menuPosition && createPortal(<div style={{ position: 'fixed', left: menuPosition.left, top: menuPosition.top }} className="z-[9999] w-48 rounded-lg border border-slate-200 bg-white py-1 text-left shadow-xl" onClick={event => event.stopPropagation()}>
                   <button type="button" onClick={() => { navigate(`/leads/${lead._id}/edit`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Edit className="mr-2 h-3.5 w-3.5 text-sky-600" />Edit Lead</button>
                   <button type="button" onClick={() => { navigate(`/leads/${lead._id}?serviceType=TRA`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><FileText className="mr-2 h-3.5 w-3.5 text-sky-600" />View Details</button>
                   <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 disabled:opacity-50"><Mail className="mr-2 h-3.5 w-3.5 text-sky-600" />{emailSendingId === lead._id ? 'Sending email…' : 'Send Email'}</button>
                   <button type="button" onClick={() => { setSelectedLeadId(lead._id); setFollowUpModalOpen(true); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Calendar className="mr-2 h-3.5 w-3.5 text-sky-600" />Add Follow-up</button>
                   {isCEO && <><div className="my-1 border-t border-slate-100" /><button type="button" onClick={() => handleDelete(lead._id)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50"><Trash2 className="mr-2 h-3.5 w-3.5" />Delete Lead</button></>}
-                </div>}
+                </div>, document.body)}
               </div></td>
             </tr>;
           })}
