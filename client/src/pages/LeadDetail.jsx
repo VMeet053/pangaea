@@ -59,7 +59,9 @@ const emptyTraProgress = () => ({
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
 });
-const isTraLead = lead => [lead?.productLine, lead?.preferredVisa, lead?.serviceType, lead?.visaType, ...(lead?.services || []).flatMap(service => typeof service === 'string' ? [service] : [service.productLine, service.serviceType, service.preferredVisa, service.visaType])].some(value => String(value || '').toUpperCase().includes('TRA'));
+const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
+  || (lead?.services || []).some(service => typeof service === 'object'
+    && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
 
 export default function LeadDetail() {
   const { id } = useParams();
