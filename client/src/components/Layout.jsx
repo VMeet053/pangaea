@@ -5,16 +5,22 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
 import AppointmentReminder from './AppointmentReminder';
+import EoiAlertReminder from './EoiAlertReminder';
 
 export default function Layout() {
   const { user, logout, isCEO, isDirector, canEditLeads } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
+
+  useEffect(() => {
+    if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
+  }, [location.pathname]);
 
   useEffect(() => {
     axios.post('/api/audit-logs/page-view', { path: location.pathname }).catch(() => {});
@@ -69,6 +75,14 @@ export default function Layout() {
       path: '/eoi',
       icon: FileText,
       parent: 'TRA',
+      children: [
+        { name: 'Overview', path: '/eoi', icon: Activity },
+        { name: 'EOI Records', path: '/eoi/records', icon: ClipboardList },
+        { name: 'Points & Evidence', path: '/eoi/points', icon: ShieldCheck },
+        { name: 'Alerts & Tasks', path: '/eoi/alerts', icon: Bell },
+        { name: 'Rules & Settings', path: '/eoi/rules', icon: Settings2 },
+        { name: 'PDF Uploads', path: '/eoi/pdf-uploads', icon: FileText },
+      ],
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
@@ -176,7 +190,7 @@ export default function Layout() {
         <nav className="layout-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isEoiRoute = location.pathname === '/eoi';
+            const isEoiRoute = location.pathname.startsWith('/eoi');
             const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
             const isActive = item.name === 'TRA'
               ? isTraRoute
@@ -185,6 +199,15 @@ export default function Layout() {
               : item.name === 'Leads'
                 ? location.pathname.startsWith('/leads') && !isTraRoute
                 : location.pathname.startsWith(item.path);
+            if (item.name === 'EOI') {
+              return <div key={item.name} style={{ marginLeft: '1rem' }}>
+                <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%', paddingLeft: '0.75rem' }}>
+                  <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
+                  <button type="button" aria-label={eoiExpanded ? 'Collapse EOI menu' : 'Expand EOI menu'} aria-expanded={eoiExpanded} onClick={() => setEoiExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{eoiExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
+                </div>
+                {eoiExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/eoi' ? location.pathname === '/eoi' : location.pathname === child.path; return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>; })}</div>}
+              </div>;
+            }
             return (
               <Link
                 key={item.name}
@@ -258,6 +281,7 @@ export default function Layout() {
       {/* ─── Main Area ───────────────────────────────────────────────────────── */}
       <div className="layout-main-area">
         <AppointmentReminder />
+        <EoiAlertReminder />
         {/* Top bar */}
         <header className="layout-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -265,7 +289,7 @@ export default function Layout() {
               <Menu size={24} />
             </button>
             <h2 className="layout-header-title">
-              {location.pathname === '/eoi' ? 'EOI' : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
+              {location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
             </h2>
           </div>
           <div className="layout-header-right">

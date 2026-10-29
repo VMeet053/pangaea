@@ -39,6 +39,7 @@ from routes.appointments import router as appointments_router
 from routes.trash import router as trash_router
 from routes.audit_logs import router as audit_logs_router
 from routes.eoi import router as eoi_router
+from routes.eoi_tracking import router as eoi_tracking_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
 
@@ -134,6 +135,7 @@ app.include_router(appointments_router)
 app.include_router(trash_router)
 app.include_router(audit_logs_router)
 app.include_router(eoi_router)
+app.include_router(eoi_tracking_router)
 
 
 @app.middleware("http")

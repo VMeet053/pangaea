@@ -62,6 +62,23 @@ def _field_value(fields, labels):
     return ""
 
 
+def _eoi_number(record, fields):
+    number = _field_value(fields, {"eoi id", "eoi number", "expression of interest id"})
+    if number:
+        return number
+    full_text = record.get("fullText") or "\n".join(page.get("text") or "" for page in (record.get("pages") or []))
+    # PDF extraction may place the label and value on adjacent lines or put table
+    # columns out of order. Only accept an identifier-like token containing digits.
+    labelled_id = re.search(
+        r"(?:expression\s+of\s+interest\s+id|eoi\s+(?:id|number))\s*[:#]?\s*((?=[A-Z0-9-]{7,}(?:\s|$))(?=[A-Z0-9-]*\d)[A-Z0-9-]+)",
+        full_text,
+        re.IGNORECASE,
+    )
+    if labelled_id:
+        return labelled_id.group(1)
+    return _field_value(record.get("formFields") or [], {"eoi id", "eoi number", "expression of interest id"})
+
+
 def _serialize_record(record, include_details=False):
     fields = record.get("fields") or []
     given_name = _field_value(fields, {"given name", "given names", "first name"})
@@ -75,7 +92,7 @@ def _serialize_record(record, include_details=False):
         "fileName": record.get("fileName") or "EOI.pdf",
         "pageCount": record.get("pageCount") or 0,
         "applicantName": applicant_name,
-        "eoiNumber": _field_value(fields, {"eoi id", "eoi number", "expression of interest id", "reference number"}),
+        "eoiNumber": _eoi_number(record, fields),
         "createdAt": record.get("createdAt").isoformat() if record.get("createdAt") else None,
         "createdByName": record.get("createdByName") or "Unknown",
         "pdfUrl": f"/api/eoi/records/{record['_id']}/pdf",
