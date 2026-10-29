@@ -185,10 +185,20 @@ async def extract_eoi_pdf(file: UploadFile = File(...), current_user=Depends(get
 
 
 @router.get("/records")
-def list_eoi_records(current_user=Depends(get_current_user)):
+def list_eoi_records(page: int = 1, page_size: int = 10, current_user=Depends(get_current_user)):
     scope = _record_scope(current_user)
-    records = db.eoiRecords.find(scope).sort("createdAt", -1)
-    return [_serialize_record(record) for record in records]
+    page_size = min(50, max(1, page_size))
+    total = db.eoiRecords.count_documents(scope)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page = min(max(1, page), total_pages)
+    records = db.eoiRecords.find(scope).sort("createdAt", -1).skip((page - 1) * page_size).limit(page_size)
+    return {
+        "items": [_serialize_record(record) for record in records],
+        "total": total,
+        "page": page,
+        "pageSize": page_size,
+        "totalPages": total_pages,
+    }
 
 
 @router.post("/records")
@@ -252,6 +262,17 @@ async def save_eoi_record(
 def get_eoi_record(record_id: str, current_user=Depends(get_current_user)):
     record = _reload_legacy_record(_find_record(record_id, current_user))
     return _serialize_record(record, include_details=True)
+
+
+@router.delete("/records/{record_id}")
+def delete_eoi_record(record_id: str, current_user=Depends(get_current_user)):
+    record = _find_record(record_id, current_user)
+    db.eoiRecords.delete_one({"_id": record["_id"]})
+    try:
+        gridfs.GridFS(db).delete(record["gridFsId"])
+    except (gridfs.errors.NoFile, KeyError):
+        pass
+    return {"message": "EOI record deleted"}
 
 
 @router.put("/records/{record_id}")

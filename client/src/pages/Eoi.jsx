@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { AlertCircle, CheckCircle2, FileText, Loader2, Save, Upload, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileText, Loader2, Save, Trash2, Upload, X } from 'lucide-react';
+
+const EOI_PAGE_SIZE = 10;
 
 const KNOWN_LABELS = [
   'applicant name', 'family name', 'given names', 'given name', 'first name', 'middle name', 'surname', 'date of birth', 'birth date',
@@ -111,22 +113,27 @@ export default function Eoi() {
   const [sourceFile, setSourceFile] = useState(null);
   const [fields, setFields] = useState([]);
   const [records, setRecords] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: EOI_PAGE_SIZE, totalPages: 1 });
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [openingId, setOpeningId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
   const [loadingRecords, setLoadingRecords] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const pages = document?.pages || selectedRecord?.pages || [];
 
-  const loadRecords = async () => {
+  const loadRecords = async (pageToLoad = currentPage) => {
     setLoadingRecords(true);
     try {
-      const response = await axios.get('/api/eoi/records');
-      setRecords(response.data || []);
+      const response = await axios.get('/api/eoi/records', { params: { page: pageToLoad, page_size: EOI_PAGE_SIZE } });
+      setRecords(response.data.items || []);
+      setPagination(response.data);
+      if (response.data.page !== currentPage) setCurrentPage(response.data.page);
     } catch (loadError) {
       setError(loadError.response?.data?.detail || 'Could not load saved EOI PDFs.');
     } finally {
@@ -135,8 +142,8 @@ export default function Eoi() {
   };
 
   useEffect(() => {
-    loadRecords();
-  }, []);
+    loadRecords(currentPage);
+  }, [currentPage]);
 
   const handleUpload = async event => {
     const file = event.target.files?.[0];
@@ -208,7 +215,7 @@ export default function Eoi() {
       setDocument(null);
       setSourceFile(null);
       setNotice('EOI saved. It is now in the saved list below.');
-      await loadRecords();
+      await loadRecords(1);
       requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (saveError) {
       setError(saveError.response?.data?.detail || 'Could not save this EOI. Please try again.');
@@ -265,6 +272,29 @@ export default function Eoi() {
     }
   };
 
+  const deleteRecord = async (event, record) => {
+    event.stopPropagation();
+    if (!window.confirm(`Delete ${record.fileName}? The saved PDF and its details will be permanently removed.`)) return;
+
+    setDeletingId(record._id);
+    setError('');
+    try {
+      await axios.delete(`/api/eoi/records/${record._id}`);
+      if (selectedRecord?._id === record._id) {
+        setSelectedRecord(null);
+        setFields([]);
+      }
+      setNotice(`${record.fileName} was deleted.`);
+      const nextPage = records.length === 1 && currentPage > 1 ? currentPage - 1 : currentPage;
+      if (nextPage !== currentPage) setCurrentPage(nextPage);
+      else await loadRecords(currentPage);
+    } catch (deleteError) {
+      setError(deleteError.response?.data?.detail || 'Could not delete this EOI. Please try again.');
+    } finally {
+      setDeletingId('');
+    }
+  };
+
   const formatDate = value => value ? new Date(value).toLocaleDateString() : '—';
 
   return (
@@ -298,7 +328,7 @@ export default function Eoi() {
       </section>}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6"><div><h2 className="text-lg font-bold text-slate-900">Saved EOI PDFs</h2><p className="mt-1 text-sm text-slate-500">Select an EOI to open its saved details in the form.</p></div><span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{records.length} saved</span></div>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6"><div><h2 className="text-lg font-bold text-slate-900">Saved EOI PDFs</h2><p className="mt-1 text-sm text-slate-500">Select an EOI to open its saved details in the form.</p></div><span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{pagination.total} saved</span></div>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-100 text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 font-semibold">PDF / Applicant</th><th className="px-5 py-3 font-semibold">EOI number</th><th className="px-5 py-3 font-semibold">Pages</th><th className="px-5 py-3 font-semibold">Uploaded by</th><th className="px-5 py-3 font-semibold">Saved on</th><th className="px-5 py-3" /></tr></thead>
@@ -308,10 +338,26 @@ export default function Eoi() {
                   : records.map(record => <tr key={record._id} onClick={() => openRecord(record._id)} className={`cursor-pointer transition hover:bg-sky-50 ${selectedRecord?._id === record._id ? 'bg-sky-50' : ''}`}>
                     <td className="px-5 py-3.5"><div className="flex min-w-56 items-center gap-3"><FileText size={18} className="shrink-0 text-sky-700" /><div className="min-w-0"><p className="truncate font-semibold text-slate-800" title={record.fileName}>{record.applicantName || record.fileName}</p><p className="truncate text-xs text-slate-500" title={record.fileName}>{record.fileName}</p></div></div></td>
                     <td className="px-5 py-3.5 text-slate-600">{record.eoiNumber || '—'}</td><td className="px-5 py-3.5 text-slate-600">{record.pageCount || '—'}</td><td className="px-5 py-3.5 text-slate-600">{record.createdByName || '—'}</td><td className="px-5 py-3.5 text-slate-600">{formatDate(record.createdAt)}</td>
-                    <td className="px-5 py-3.5 text-right">{openingId === record._id ? <Loader2 size={16} className="inline animate-spin text-sky-700" /> : <span className="font-semibold text-sky-800">Open</span>}</td>
+                    <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                      <button type="button" onClick={event => { event.stopPropagation(); openRecord(record._id); }} disabled={openingId === record._id || deletingId === record._id} className="mr-3 inline-flex items-center gap-1.5 font-semibold text-sky-800 hover:text-sky-950 disabled:opacity-60">
+                        {openingId === record._id ? <><Loader2 size={15} className="animate-spin" />Opening…</> : 'Open'}
+                      </button>
+                      <button type="button" onClick={event => deleteRecord(event, record)} disabled={deletingId === record._id || openingId === record._id} aria-label={`Delete ${record.fileName}`} title="Delete EOI" className="inline-flex items-center gap-1.5 font-semibold text-red-700 hover:text-red-900 disabled:cursor-wait disabled:opacity-60">
+                        {deletingId === record._id ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                        Delete
+                      </button>
+                    </td>
                   </tr>)}
             </tbody>
           </table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3.5 text-sm text-slate-600 sm:px-6">
+          <span>Showing {pagination.total === 0 ? 0 : ((currentPage - 1) * pagination.pageSize) + 1}–{Math.min(currentPage * pagination.pageSize, pagination.total)} of {pagination.total}</span>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setCurrentPage(page => Math.max(1, page - 1))} disabled={loadingRecords || currentPage <= 1} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">Previous</button>
+            <span className="whitespace-nowrap">Page {currentPage} of {pagination.totalPages}</span>
+            <button type="button" onClick={() => setCurrentPage(page => Math.min(pagination.totalPages, page + 1))} disabled={loadingRecords || currentPage >= pagination.totalPages} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">Next</button>
+          </div>
         </div>
       </section>
 
