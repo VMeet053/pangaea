@@ -20,6 +20,7 @@ MAX_PDF_SIZE = 20 * 1024 * 1024
 MAX_PDF_PAGES = 100
 MAX_STORED_TEXT_BYTES = 2_000_000
 MAX_FIELDS_JSON_SIZE = 2_000_000
+CURRENT_EXTRACT_VERSION = 3
 
 
 class EoiField(BaseModel):
@@ -114,7 +115,7 @@ def _find_record(record_id, current_user):
 
 
 def _reload_legacy_record(record):
-    if record.get("extractVersion", 0) >= 2:
+    if record.get("extractVersion", 0) >= CURRENT_EXTRACT_VERSION:
         return record
     try:
         contents = gridfs.GridFS(db).get(record["gridFsId"]).read()
@@ -227,7 +228,7 @@ async def save_eoi_record(
         "formFields": pdf_fields,
         "fields": safe_fields,
         "fullText": canonical_text,
-        "extractVersion": 2,
+        "extractVersion": CURRENT_EXTRACT_VERSION,
         "createdAt": now,
         "updatedAt": now,
         "createdBy": str(current_user["_id"]),
@@ -261,7 +262,7 @@ def update_eoi_record(record_id: str, update: EoiRecordUpdate, current_user=Depe
         raise HTTPException(status_code=413, detail="EOI fields are too large to save.")
     db.eoiRecords.update_one(
         {"_id": record["_id"]},
-        {"$set": {"fields": fields, "extractVersion": 2, "updatedAt": datetime.now(timezone.utc)}},
+        {"$set": {"fields": fields, "extractVersion": CURRENT_EXTRACT_VERSION, "updatedAt": datetime.now(timezone.utc)}},
     )
     record["fields"] = fields
     return _serialize_record(record, include_details=True)

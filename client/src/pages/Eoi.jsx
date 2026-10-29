@@ -13,7 +13,8 @@ const KNOWN_LABELS = [
   'is this employment related to the nominated occupation', 'skills assessment', 'name of assessing authority',
   'assessing authority', 'assessment authority', 'date of skills assessment', 'assessment date',
   'english test score', 'english test', 'points score', 'total points', 'state or territory nomination', 'state nomination',
-  'visa type', 'expression of interest id', 'eoi id', 'eoi number', 'date submitted', 'date of submission',
+  'visa type', 'expression of interest id', 'eoi initially submitted on', 'eoi last submitted on',
+  'eoi id', 'eoi number', 'date submitted', 'date of submission',
   'other passports', 'status', 'last submitted on', 'partner skills', 'highest qualification', 'qualification',
   'employer name', 'position', 'reference number/receipt number', 'reference number', 'receipt number', 'date from', 'date to', 'country',
   'suitable skills assessment',
@@ -62,14 +63,22 @@ function extractFields(pages, pdfFormFields = []) {
 
   pages.forEach(({ page, text }) => {
     const lines = text.split(/\r?\n/).map(line => line.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()).filter(Boolean);
+    let detailNumber = 0;
+    const addRawLine = (line, index) => fields.push({
+      id: `${page}-${index}-detail-${detailNumber++}`,
+      label: `PDF detail ${detailNumber}`,
+      value: cleanLine(line),
+      page,
+    });
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
-      const submissionHeader = line.match(/^Page\s+\d+\s+of\s+\d+\s+EOI last submitted on\s+(.+?)\s+EOI ID\s+(.+)$/i);
+      const submissionHeader = line.match(/^Page\s+\d+\s+of\s+\d+\s+EOI last submitted on[:：]?\s+(.+?)\s+EOI ID[:：]?\s+(.+)$/i);
       if (submissionHeader) {
         fields.push({ id: `${page}-${index}-${fields.length}`, label: 'Last Submitted On', value: cleanLine(submissionHeader[1]), page });
         fields.push({ id: `${page}-${index}-${fields.length}`, label: 'EOI ID', value: cleanLine(submissionHeader[2]), page });
         continue;
       }
+      if (/^Page\s+\d+(?:\s+of\s+\d+)?$/i.test(line)) continue;
       const parsed = parseKnownLabel(line);
       if (parsed) {
         let value = parsed.value;
@@ -77,9 +86,11 @@ function extractFields(pages, pdfFormFields = []) {
           value = cleanLine(lines[index + 1]);
           index += 1;
         }
-        if (value && value.length <= 500) {
+        if (value && value.length <= 20_000) {
           fields.push({ id: `${page}-${index}-${fields.length}`, label: toDisplayLabel(parsed.label), value, page });
-        }
+        } else addRawLine(line, index);
+      } else {
+        addRawLine(line, index);
       }
     }
   });
