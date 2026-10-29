@@ -65,6 +65,13 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
+      name: 'EOI',
+      path: '/eoi',
+      icon: FileText,
+      parent: 'TRA',
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
       name: 'Finance',
       path: '/finance',
       icon: FileText,
@@ -169,9 +176,12 @@ export default function Layout() {
         <nav className="layout-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
+            const isEoiRoute = location.pathname === '/eoi';
+            const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA' || isEoiRoute;
             const isActive = item.name === 'TRA'
               ? isTraRoute
+              : item.name === 'EOI'
+                ? isEoiRoute
               : item.name === 'Leads'
                 ? location.pathname.startsWith('/leads') && !isTraRoute
                 : location.pathname.startsWith(item.path);
@@ -180,6 +190,7 @@ export default function Layout() {
                 key={item.name}
                 to={item.path}
                 className={`layout-nav-link ${isActive ? 'active' : ''}`}
+                style={item.parent ? { marginLeft: '1rem', width: 'calc(100% - 1rem)', paddingLeft: '0.75rem' } : undefined}
                 onClick={() => setSidebarOpen(false)}
               >
                 <Icon size={18} style={{ flexShrink: 0 }} />
@@ -254,7 +265,7 @@ export default function Layout() {
               <Menu size={24} />
             </button>
             <h2 className="layout-header-title">
-              {location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
+              {location.pathname === '/eoi' ? 'EOI' : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
             </h2>
           </div>
           <div className="layout-header-right">

@@ -24,6 +24,7 @@ import HR from './pages/HR';
 import Appointments from './pages/Appointments';
 import Trash from './pages/Trash';
 import AuditLogs from './pages/AuditLogs';
+import Eoi from './pages/Eoi';
 
 function App() {
   return (
@@ -41,6 +42,7 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/eoi" element={<Eoi />} />
               <Route path="/leads/new" element={<NewLead />} />
               <Route path="/leads/:id" element={<LeadDetail />} />
               <Route path="/leads/:id/edit" element={<EditLead />} />
