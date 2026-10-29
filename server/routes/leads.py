@@ -1015,7 +1015,7 @@ TRA_STAGE_FACTORS = {
 
 def _tra_stage_complete(progress: dict, stage_code: str) -> bool:
     stage = (progress.get("stages") or {}).get(stage_code) or {}
-    return all((stage.get(str(index)) or {}).get("status") == "Completed" for index in range(TRA_STAGE_FACTORS[stage_code]))
+    return all((stage.get(str(index)) or {}).get("status") in ("Completed", "Not Applicable") for index in range(TRA_STAGE_FACTORS[stage_code]))
 
 
 def _normalized_tra_stage(progress: dict, stage_code: str) -> dict:
@@ -1801,18 +1801,18 @@ def update_lead(
         previous_progress = lead.get("traProgress") or {}
         requested_progress = update_dict.get("traProgress") or {}
         previous_stage = _current_tra_stage(previous_progress)
-        if previous_stage is None:
-            raise HTTPException(status_code=400, detail="All TRA stages are already complete.")
+        stage_order = list(TRA_STAGE_FACTORS)
+        current_stage_index = stage_order.index(previous_stage) if previous_stage else len(stage_order)
         previous_stages = previous_progress.get("stages") or {}
         requested_stages = requested_progress.get("stages") or {}
-        for stage_code in TRA_STAGE_FACTORS:
+        for stage_index, stage_code in enumerate(stage_order):
             old_stage = _normalized_tra_stage(previous_progress, stage_code)
             new_stage = _normalized_tra_stage({"stages": requested_stages}, stage_code) if stage_code in requested_stages else old_stage
-            if stage_code != previous_stage and new_stage != old_stage:
+            if stage_index > current_stage_index and new_stage != old_stage:
                 raise HTTPException(status_code=400, detail=f"Complete {previous_stage} before changing {stage_code}.")
         merged_progress = {**previous_progress, **requested_progress, "stages": {**previous_stages, **requested_stages}}
         next_stage = _current_tra_stage(merged_progress)
-        requested_progress["currentStage"] = next_stage or previous_stage
+        requested_progress["currentStage"] = next_stage or previous_stage or update_dict.get("traProgress", {}).get("currentStage")
         update_dict["traProgress"] = requested_progress
 
     if "branchId" in update_dict and update_dict["branchId"]:
