@@ -63,7 +63,7 @@ def _field_value(fields, labels):
 
 def _serialize_record(record, include_details=False):
     fields = record.get("fields") or []
-    given_name = _field_value(fields, {"given name", "first name"})
+    given_name = _field_value(fields, {"given name", "given names", "first name"})
     family_name = _field_value(fields, {"family name", "surname", "last name"})
     applicant_name = _field_value(fields, {"applicant name", "full name", "name"})
     if not applicant_name:
@@ -83,6 +83,8 @@ def _serialize_record(record, include_details=False):
         result["fields"] = fields
         result["fullText"] = record.get("fullText") or ""
         result["pages"] = record.get("pages") or _restore_pages_from_text(record.get("fullText") or "")
+        result["formFields"] = record.get("formFields") or []
+        result["reparsed"] = bool(record.get("_reparsed"))
     return result
 
 
@@ -108,6 +110,24 @@ def _find_record(record_id, current_user):
     record = db.eoiRecords.find_one({"_id": oid, **_record_scope(current_user)})
     if not record:
         raise HTTPException(status_code=404, detail="EOI record not found")
+    return record
+
+
+def _reload_legacy_record(record):
+    if record.get("extractVersion", 0) >= 2:
+        return record
+    try:
+        contents = gridfs.GridFS(db).get(record["gridFsId"]).read()
+        pages, pdf_fields = _read_pdf(contents, record.get("fileName") or "EOI.pdf")
+    except (KeyError, gridfs.errors.NoFile, HTTPException):
+        return record
+
+    full_text = "\n\n".join(f"Page {page['page']}\n{page['text']}" for page in pages)
+    db.eoiRecords.update_one(
+        {"_id": record["_id"]},
+        {"$set": {"pages": pages, "formFields": pdf_fields, "pageCount": len(pages), "fullText": full_text}},
+    )
+    record.update({"pages": pages, "formFields": pdf_fields, "pageCount": len(pages), "fullText": full_text, "_reparsed": True})
     return record
 
 
@@ -174,14 +194,14 @@ def list_eoi_records(current_user=Depends(get_current_user)):
 async def save_eoi_record(
     file: UploadFile = File(...),
     fields: str = Form("[]"),
-    full_text: str = Form(""),
     page_count: int = Form(0),
     current_user=Depends(get_current_user),
 ):
     scope = _record_scope(current_user)
     contents = await file.read(MAX_PDF_SIZE + 1)
-    pages, _ = _read_pdf(contents, file.filename or "EOI.pdf")
-    if len(full_text.encode("utf-8")) > MAX_STORED_TEXT_BYTES:
+    pages, pdf_fields = _read_pdf(contents, file.filename or "EOI.pdf")
+    canonical_text = "\n\n".join(f"Page {page['page']}\n{page['text']}" for page in pages)
+    if len(canonical_text.encode("utf-8")) > MAX_STORED_TEXT_BYTES:
         raise HTTPException(status_code=413, detail="Extracted PDF text is too large to save.")
     if len(fields.encode("utf-8")) > MAX_FIELDS_JSON_SIZE:
         raise HTTPException(status_code=413, detail="Extracted EOI fields are too large to save.")
@@ -202,10 +222,12 @@ async def save_eoi_record(
     record = {
         "fileName": file_name,
         "gridFsId": grid_file_id,
-        "pageCount": page_count,
+        "pageCount": len(pages),
         "pages": pages,
+        "formFields": pdf_fields,
         "fields": safe_fields,
-        "fullText": full_text,
+        "fullText": canonical_text,
+        "extractVersion": 2,
         "createdAt": now,
         "updatedAt": now,
         "createdBy": str(current_user["_id"]),
@@ -227,7 +249,8 @@ async def save_eoi_record(
 
 @router.get("/records/{record_id}")
 def get_eoi_record(record_id: str, current_user=Depends(get_current_user)):
-    return _serialize_record(_find_record(record_id, current_user), include_details=True)
+    record = _reload_legacy_record(_find_record(record_id, current_user))
+    return _serialize_record(record, include_details=True)
 
 
 @router.put("/records/{record_id}")
@@ -238,7 +261,7 @@ def update_eoi_record(record_id: str, update: EoiRecordUpdate, current_user=Depe
         raise HTTPException(status_code=413, detail="EOI fields are too large to save.")
     db.eoiRecords.update_one(
         {"_id": record["_id"]},
-        {"$set": {"fields": fields, "updatedAt": datetime.now(timezone.utc)}},
+        {"$set": {"fields": fields, "extractVersion": 2, "updatedAt": datetime.now(timezone.utc)}},
     )
     record["fields"] = fields
     return _serialize_record(record, include_details=True)

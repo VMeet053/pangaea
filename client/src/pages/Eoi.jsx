@@ -1,41 +1,58 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { AlertCircle, CheckCircle2, FileText, Loader2, Save, Upload, X } from 'lucide-react';
 
 const KNOWN_LABELS = [
-  'applicant name', 'family name', 'given name', 'first name', 'middle name', 'surname', 'date of birth', 'birth date',
+  'applicant name', 'family name', 'given names', 'given name', 'first name', 'middle name', 'surname', 'date of birth', 'birth date',
   'gender', 'sex', 'country of birth', 'country of citizenship', 'citizenship', 'nationality', 'marital status',
   'passport number', 'passport country', 'passport issue date', 'passport expiry date', 'passport expiry',
-  'country of passport', 'passport issue place', 'passport expiry', 'email', 'email address', 'phone', 'phone number',
-  'mobile', 'mobile number', 'residential address', 'postal address', 'address', 'country of residence',
-  'visa subclass', 'subclass', 'occupation', 'nominated occupation', 'anzsco code', 'skills assessment',
-  'assessment authority', 'assessment date', 'english test', 'english test score', 'points score', 'total points',
-  'state nomination', 'state or territory nomination', 'visa type', 'eoi id', 'eoi number',
-  'expression of interest id', 'date submitted', 'date of submission', 'partner skills', 'qualification',
-  'highest qualification', 'employment', 'years of experience', 'regional study', 'professional year',
+  'country of passport', 'passport issue place', 'email address', 'email', 'phone number', 'phone',
+  'mobile number', 'mobile', 'residential address', 'postal address', 'address', 'country of residence',
+  'visa subclass', 'subclass', 'nominated occupation', 'nomination occupation', 'occupation', 'anzsco code',
+  'does the client have a suitable skills assessment from the relevant assessing authority',
+  'is this employment related to the nominated occupation', 'skills assessment', 'name of assessing authority',
+  'assessing authority', 'assessment authority', 'date of skills assessment', 'assessment date',
+  'english test score', 'english test', 'points score', 'total points', 'state or territory nomination', 'state nomination',
+  'visa type', 'expression of interest id', 'eoi id', 'eoi number', 'date submitted', 'date of submission',
+  'other passports', 'status', 'last submitted on', 'partner skills', 'highest qualification', 'qualification',
+  'employer name', 'position', 'reference number/receipt number', 'reference number', 'receipt number', 'date from', 'date to', 'country',
+  'suitable skills assessment',
+  'years of experience', 'regional study', 'professional year',
 ];
+
+const SORTED_LABELS = [...KNOWN_LABELS].sort((first, second) => second.length - first.length);
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+}
 
 function cleanLine(value) {
   return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function looksLikeKnownLabel(line) {
-  const normalized = line.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
-  return KNOWN_LABELS.includes(normalized) || KNOWN_LABELS.some(label => normalized.startsWith(`${label} `));
+function splitValueBeforeNextLabel(value) {
+  const alternatives = SORTED_LABELS.map(escapeRegex).join('|');
+  const nextLabel = new RegExp(`\\s+(?=(?:${alternatives})(?:\\b|\\s|:|：|\\())`, 'i');
+  const boundary = value.search(nextLabel);
+  return cleanLine(boundary >= 0 ? value.slice(0, boundary) : value);
+}
+
+function parseKnownLabel(line) {
+  for (const label of SORTED_LABELS) {
+    const pattern = new RegExp(`^\\s*${escapeRegex(label)}(?:\\s*\\([^)]*\\))?\\??\\s*(?:[:：]\\s*)?(.*)$`, 'i');
+    const match = line.match(pattern);
+    if (match) {
+      const value = splitValueBeforeNextLabel(match[1]);
+      const valueIsAnotherLabel = KNOWN_LABELS.includes(value.toLowerCase().replace(/[?:]/g, '').trim());
+      return { label, value: valueIsAnotherLabel ? '' : value };
+    }
+  }
+  return null;
 }
 
 function toDisplayLabel(label) {
   const friendlyName = label.replace(/\[[^\]]*\]/g, ' ').split('.').filter(Boolean).pop() || label;
   return cleanLine(friendlyName.replace(/[_*]+/g, ' ').replace(/\s+/g, ' ')).replace(/\b\w/g, letter => letter.toUpperCase());
-}
-
-function isFieldLabel(label) {
-  const cleaned = cleanLine(label);
-  return cleaned.length <= 70
-    && cleaned.split(/\s+/).length <= 9
-    && !/[.!?;]/.test(cleaned)
-    && !/^page\s+\d+$/i.test(cleaned)
-    && !/^(please note|important|warning|note)$/i.test(cleaned);
 }
 
 function extractFields(pages, pdfFormFields = []) {
@@ -44,33 +61,31 @@ function extractFields(pages, pdfFormFields = []) {
     .map((field, index) => ({ id: `pdf-field-${index}`, label: toDisplayLabel(field.label), value: field.value, page: null }));
 
   pages.forEach(({ page, text }) => {
-    const lines = text.split(/\r?\n/).map(cleanLine).filter(Boolean);
+    const lines = text.split(/\r?\n/).map(line => line.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()).filter(Boolean);
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
-      let match = line.match(/^(.{2,90}?)\s*[:：]\s*(\S.*)$/);
-      if (!match) match = line.match(/^(.{2,80}?)\s{2,}(\S.*)$/);
-
-      if (match) {
-        const label = cleanLine(match[1]).replace(/\s*\([^)]*\)\s*$/, '');
-        const value = cleanLine(match[2]);
-        if (label && value && isFieldLabel(label) && value.length <= 500 && !/^https?:\/\//i.test(label)) {
-          fields.push({ id: `${page}-${index}-${fields.length}`, label: toDisplayLabel(label), value, page });
-        }
+      const submissionHeader = line.match(/^Page\s+\d+\s+of\s+\d+\s+EOI last submitted on\s+(.+?)\s+EOI ID\s+(.+)$/i);
+      if (submissionHeader) {
+        fields.push({ id: `${page}-${index}-${fields.length}`, label: 'Last Submitted On', value: cleanLine(submissionHeader[1]), page });
+        fields.push({ id: `${page}-${index}-${fields.length}`, label: 'EOI ID', value: cleanLine(submissionHeader[2]), page });
         continue;
       }
-
-      if (looksLikeKnownLabel(line) && index + 1 < lines.length) {
-        const value = lines[index + 1];
-        if (value && !looksLikeKnownLabel(value) && value.length <= 500) {
-          fields.push({ id: `${page}-${index}-${fields.length}`, label: toDisplayLabel(line.replace(/:$/, '')), value, page });
+      const parsed = parseKnownLabel(line);
+      if (parsed) {
+        let value = parsed.value;
+        if (!value && index + 1 < lines.length && !parseKnownLabel(lines[index + 1])) {
+          value = cleanLine(lines[index + 1]);
           index += 1;
+        }
+        if (value && value.length <= 500) {
+          fields.push({ id: `${page}-${index}-${fields.length}`, label: toDisplayLabel(parsed.label), value, page });
         }
       }
     }
   });
 
   const seen = new Map();
-  return fields.filter((field, index) => fields.findIndex(candidate => candidate.label.toLowerCase() === field.label.toLowerCase() && candidate.value === field.value) === index).map(field => {
+  return fields.filter((field, index) => fields.findIndex(candidate => candidate.label.toLowerCase() === field.label.toLowerCase() && candidate.value === field.value && candidate.page === field.page) === index).map(field => {
     const normalized = field.label.toLowerCase();
     const count = (seen.get(normalized) || 0) + 1;
     seen.set(normalized, count);
@@ -94,9 +109,6 @@ export default function Eoi() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const fullText = useMemo(() => document
-    ? document.pages.map(page => `Page ${page.page}\n${page.text || '(No selectable text found on this page.)'}`).join('\n\n')
-    : selectedRecord?.fullText || '', [document, selectedRecord]);
   const pages = document?.pages || selectedRecord?.pages || [];
 
   const loadRecords = async () => {
@@ -177,7 +189,6 @@ export default function Eoi() {
     const formData = new FormData();
     formData.append('file', sourceFile);
     formData.append('fields', JSON.stringify(fields));
-    formData.append('full_text', fullText);
     formData.append('page_count', String(document.pageCount || 0));
     try {
       const response = await axios.post('/api/eoi/records', formData);
@@ -201,10 +212,23 @@ export default function Eoi() {
     setNotice('');
     try {
       const response = await axios.get(`/api/eoi/records/${recordId}`);
+      let record = response.data;
+      if (record.reparsed) {
+        const correctedFields = extractFields(record.pages || [], record.formFields || []);
+        record = { ...record, fields: correctedFields };
+        try {
+          const updated = await axios.put(`/api/eoi/records/${recordId}`, { fields: correctedFields });
+          record = updated.data;
+          await loadRecords();
+          setNotice('This saved PDF was re-read page by page and its extracted details were corrected.');
+        } catch {
+          setNotice('This saved PDF was re-read page by page. Choose Save changes to keep the corrected fields.');
+        }
+      }
       setDocument(null);
       setSourceFile(null);
-      setSelectedRecord(response.data);
-      setFields(response.data.fields || []);
+      setSelectedRecord(record);
+      setFields(record.fields || []);
       requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (openError) {
       setError(openError.response?.data?.detail || 'Could not open this EOI record.');
