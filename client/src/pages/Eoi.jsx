@@ -14,13 +14,14 @@ const KNOWN_LABELS = [
   'does the client have a suitable skills assessment from the relevant assessing authority',
   'is this employment related to the nominated occupation', 'skills assessment', 'name of assessing authority',
   'assessing authority', 'assessment authority', 'date of skills assessment', 'assessment date',
-  'english test score', 'english test', 'points score', 'total points', 'state or territory nomination', 'state nomination',
+  'english test score', 'english test', 'english language ability', 'english language competency', 'partner english level', 'partner english', 'points score', 'total points', 'state or territory nomination', 'state nomination',
   'visa type', 'expression of interest id', 'eoi initially submitted on', 'eoi last submitted on',
   'eoi id', 'eoi number', 'date submitted', 'date of submission',
   'other passports', 'status', 'last submitted on', 'partner skills', 'highest qualification', 'qualification',
   'employer name', 'position', 'reference number/receipt number', 'reference number', 'receipt number', 'date from', 'date to', 'country',
-  'suitable skills assessment',
-  'years of experience', 'regional study', 'professional year',
+  'suitable skills assessment', 'credentialled community language', 'community language expiry date', 'community language',
+  'australian study requirement', 'meets australian study requirement', 'australian study', 'regional study requirement', 'regional study',
+  'professional year completion date', 'professional year date', 'professional year', 'specialist education', 'research doctoral degree',
 ];
 
 const SORTED_LABELS = [...KNOWN_LABELS].sort((first, second) => second.length - first.length);
@@ -210,11 +211,21 @@ export default function Eoi() {
     formData.append('page_count', String(document.pageCount || 0));
     try {
       const response = await axios.post('/api/eoi/records', formData);
-      setSelectedRecord(response.data);
-      setFields(response.data.fields || []);
+      let savedRecord = response.data;
+      let trackingSynced = false;
+      try {
+        await axios.post(`/api/eoi/tracking/sync-pdf/${savedRecord._id}`);
+        trackingSynced = true;
+      } catch {
+        // EOI Tracking also imports this saved PDF when its pages are opened.
+      }
+      setSelectedRecord(savedRecord);
+      setFields(savedRecord.fields || []);
       setDocument(null);
       setSourceFile(null);
-      setNotice('EOI saved. It is now in the saved list below.');
+      setNotice(trackingSynced
+        ? 'EOI saved and added to EOI Tracking. Its PDF details now feed Points & Evidence and Overview.'
+        : 'EOI saved. It will sync into EOI Tracking the next time that section is opened.');
       await loadRecords(1);
       requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (saveError) {
@@ -243,6 +254,11 @@ export default function Eoi() {
           setNotice('This saved PDF was re-read page by page. Choose Save changes to keep the corrected fields.');
         }
       }
+      try {
+        await axios.post(`/api/eoi/tracking/sync-pdf/${recordId}`);
+      } catch {
+        // Keep the saved PDF open; EOI Tracking will retry its import.
+      }
       setDocument(null);
       setSourceFile(null);
       setSelectedRecord(record);
@@ -263,7 +279,16 @@ export default function Eoi() {
       const response = await axios.put(`/api/eoi/records/${selectedRecord._id}`, { fields });
       setSelectedRecord(response.data);
       setFields(response.data.fields || []);
-      setNotice('EOI details updated.');
+      let trackingSynced = false;
+      try {
+        await axios.post(`/api/eoi/tracking/sync-pdf/${selectedRecord._id}`);
+        trackingSynced = true;
+      } catch {
+        // Keep the PDF changes; EOI Tracking will retry its import on the next visit.
+      }
+      setNotice(trackingSynced
+        ? 'EOI details updated. Overview and Points & Evidence have been refreshed from this PDF.'
+        : 'EOI details updated. EOI Tracking will refresh from this PDF the next time it is opened.');
       await loadRecords();
     } catch (updateError) {
       setError(updateError.response?.data?.detail || 'Could not update this EOI. Please try again.');

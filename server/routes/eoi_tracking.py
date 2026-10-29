@@ -4,6 +4,7 @@ import hmac
 import json
 import math
 import os
+import re
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from html import escape
@@ -26,6 +27,7 @@ ALLOWED_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
 MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
 VERIFICATION_STATUSES = {"Missing", "Uploaded", "Under review", "Verified", "Rejected", "Superseded"}
 SUBCLASSES = {"189", "190", "491"}
+PDF_IMPORT_PARSER_VERSION = 3
 REMINDER_DAYS = [180, 90, 60, 30, 14, 7, 1]
 EOI_STATUSES = {"Draft", "Submitted", "Active", "Invited", "Application lodged", "Expired", "Withdrawn", "EOI submitted"}
 
@@ -115,9 +117,26 @@ def _visible_leads(user):
     return list(db.leads.find(get_lead_scope_query(user), {"_id": 1}))
 
 
+def _pdf_scope(user):
+    _require_access(user)
+    if user.get("role") == "CEO":
+        return {}
+    if user.get("branchId"):
+        return {"branchId": str(user["branchId"])}
+    if user.get("country"):
+        return {"country": user["country"]}
+    return {"createdBy": str(user["_id"])}
+
+
 def _record_query(user):
     lead_ids = [lead["_id"] for lead in _visible_leads(user)]
-    return {"leadId": {"$in": lead_ids}}
+    pdf_ids = [item["_id"] for item in db.eoiRecords.find(_pdf_scope(user), {"_id": 1})]
+    parts = []
+    if lead_ids:
+        parts.append({"leadId": {"$in": lead_ids}})
+    if pdf_ids:
+        parts.append({"sourcePdfId": {"$in": pdf_ids}})
+    return {"$or": parts} if parts else {"_id": {"$exists": False}}
 
 
 def _get_record(record_id, user):
@@ -142,16 +161,366 @@ def _get_lead(lead_id, user):
     return lead
 
 
-def _serialize(record):
+def _record_lead(record, user=None):
+    if record.get("leadId"):
+        try:
+            lead = db.leads.find_one({"_id": record["leadId"], **(get_lead_scope_query(user) if user else {})})
+        except Exception:
+            lead = None
+        if lead:
+            return lead
+    snapshot = record.get("pdfSnapshot") or record.get("clientSnapshot") or {}
+    if not record.get("sourcePdfId") and not record.get("leadId"):
+        raise HTTPException(status_code=404, detail="Client not found")
+    return {
+        "fullName": snapshot.get("applicantName") or record.get("clientName") or "PDF applicant",
+        "dateOfBirth": snapshot.get("dateOfBirth") or "",
+        "citizenship": snapshot.get("citizenship") or "",
+        "email": snapshot.get("email") or "",
+        "phone": snapshot.get("phone") or "",
+        "relationshipStatus": snapshot.get("relationshipStatus") or "",
+        "createdAt": record.get("createdAt"),
+        "updatedAt": record.get("sourcePdfUpdatedAt") or record.get("createdAt"),
+        "branchId": record.get("branchId"),
+        "country": record.get("country"),
+    }
+
+
+def _serialize(record, include_pdf_details=True):
     result = dict(record)
+    if not include_pdf_details:
+        result.pop("pdfFields", None)
+        result.pop("pdfPages", None)
     result["_id"] = str(record["_id"])
-    result["leadId"] = str(record.get("leadId", ""))
+    result["leadId"] = str(record["leadId"]) if record.get("leadId") else ""
+    result["sourcePdfId"] = str(record["sourcePdfId"]) if record.get("sourcePdfId") else ""
     result["assignedTo"] = str(record.get("assignedTo", "")) if record.get("assignedTo") else ""
     result["evidence"] = record.get("evidence") or []
     result["claims"] = record.get("claims") or []
     result["subclasses"] = record.get("subclasses") or []
     result["submittedPoints"] = record.get("submittedPoints") or {}
     return _json_safe(result)
+
+
+def _normal_pdf_label(value):
+    label = re.sub(r"\s+\(\d+\)$", "", str(value or "")).casefold()
+    return re.sub(r"[^a-z0-9]+", " ", label).strip()
+
+
+def _pdf_date(value):
+    if not value:
+        return ""
+    raw = str(value).strip()
+    parsed = _as_date(raw)
+    if not parsed:
+        for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%d %B %Y", "%d %b %Y", "%A, %d %B %Y %I:%M %p", "%d %B %Y %I:%M %p"):
+            try:
+                parsed = datetime.strptime(raw, fmt).date()
+                break
+            except ValueError:
+                continue
+    return parsed.isoformat() if parsed else ""
+
+
+def _pdf_import_data(pdf_record, lead=None):
+    fields = list(pdf_record.get("fields") or [])
+    for field in pdf_record.get("formFields") or []:
+        fields.append(field)
+    if not fields:
+        for page in pdf_record.get("pages") or []:
+            for line in (page.get("text") or "").splitlines():
+                match = re.match(r"\s*([^:：?]{2,100})\s*[:：?]?\s+(.+?)\s*$", line)
+                if match:
+                    fields.append({"label": match.group(1), "value": match.group(2), "page": page.get("page")})
+
+    normalized = [{**field, "normalizedLabel": _normal_pdf_label(field.get("label"))} for field in fields if isinstance(field, dict)]
+
+    def values(*aliases):
+        keys = {_normal_pdf_label(alias) for alias in aliases}
+        return [str(item.get("value") or "").strip() for item in normalized if item["normalizedLabel"] in keys and str(item.get("value") or "").strip()]
+
+    def first(*aliases):
+        found = values(*aliases)
+        return found[0] if found else ""
+
+    applicant_name = first("applicant name", "full name", "name")
+    given_names = first("given names", "given name", "first name")
+    family_name = first("family name", "surname", "last name")
+    applicant_name = applicant_name or " ".join(item for item in (given_names, family_name) if item)
+    dob = _pdf_date(first("date of birth", "birth date"))
+    email = first("email", "email address")
+    phone = first("phone", "phone number", "mobile", "mobile number")
+    citizenship = first("citizenship", "country of citizenship", "nationality", "country of passport")
+    relationship = first("marital status", "relationship status", "relationship")
+    eoi_number = first("eoi id", "eoi number", "expression of interest id")
+    if not eoi_number:
+        text = pdf_record.get("fullText") or "\n".join((page.get("text") or "") for page in pdf_record.get("pages") or [])
+        match = re.search(r"(?:expression\s+of\s+interest\s+id|eoi\s+(?:id|number))\s*[:#]?\s*((?=[A-Z0-9-]{7,}(?:\s|$))(?=[A-Z0-9-]*\d)[A-Z0-9-]+)", text, re.I)
+        eoi_number = match.group(1) if match else ""
+
+    lead_name = (lead or {}).get("fullName") or ""
+    client_name = applicant_name or lead_name or pdf_record.get("fileName") or "PDF applicant"
+    all_text = "\n".join(str(item.get("value") or "") for item in normalized) + "\n" + (pdf_record.get("fullText") or "")
+    subclass_sources = values("visa subclass", "subclass", "visa type", "visa pathway")
+    subclass_sources += [str(value) for key, value in (lead or {}).items() if key in {"preferredVisa", "visaSubclass"} and value]
+    subclasses = sorted(set(re.findall(r"(?<!\d)(189|190|491)(?!\d)", " ".join(subclass_sources))))
+    if not subclasses:
+        subclasses = [match.group(1) for match in re.finditer(r"(?:subclass|visa\s+(?:type|pathway))\s*[:#-]?\s*(189|190|491)", all_text, re.I)]
+    subclasses = list(dict.fromkeys(value for value in subclasses if value in SUBCLASSES))
+    subclass_unspecified = not subclasses
+    # Keep the PDF visible and calculate transparent subclass scenarios when the upload omits this field.
+    # The UI and import warning identify these as scenarios so they cannot be mistaken for selected EOIs.
+    if subclass_unspecified:
+        subclasses = ["189", "190", "491"]
+
+    submission_date = _pdf_date(first("eoi last submitted on", "last submitted on", "date submitted", "date of submission", "eoi initially submitted on", "initial submission date"))
+    status_value = first("status", "eoi status").casefold()
+    status = "Invited" if "invit" in status_value else "Submitted" if "submit" in status_value else "Active"
+    occupation = first("nominated occupation", "nomination occupation", "occupation")
+    anzsco = first("anzsco code", "occupation code")
+
+    source_evidence_id = str(pdf_record.get("gridFsId") or "")
+    evidence = []
+    if source_evidence_id:
+        evidence = [{"id": source_evidence_id, "fileName": pdf_record.get("fileName") or "EOI.pdf", "contentType": "application/pdf", "size": 0, "category": "skillselect-eoi-pdf", "uploadedBy": str(pdf_record.get("createdBy") or ""), "uploadedByName": pdf_record.get("createdByName") or "Staff", "uploadedAt": pdf_record.get("createdAt")}]
+    claims = []
+
+    def add_claim(claim_id, category, title, details, applicant="Applicant"):
+        claims.append({"id": claim_id, "category": category, "title": title, "applicant": applicant, "points": 0, "verificationStatus": "Uploaded", "verifiedBy": "", "verifiedAt": "", "evidenceIds": [source_evidence_id] if source_evidence_id else [], "validFrom": "", "validUntil": "", "reviewNotes": "Imported from the uploaded SkillSelect EOI PDF. Supporting evidence still needs review.", "details": details, "sourcePdfExtracted": True})
+
+    english_value = first("english level", "english language level", "english test level", "english language ability", "english language competency", "english competency", "proficiency in english")
+    english_level = next((level for level in ("Competent", "Proficient", "Superior") if english_value.casefold() == level.casefold()), english_value)
+    if english_level not in {"Competent", "Proficient", "Superior"}:
+        for level in ("Superior", "Proficient", "Competent"):
+            if re.search(rf"\b{level}\s+English\b", all_text, re.I):
+                english_level = level
+                break
+    if english_level in {"Competent", "Proficient", "Superior"}:
+        add_claim("pdf-english", "english", "English language (from EOI PDF)", {"level": english_level, "evidenceType": "languageTest", "testProvider": first("english test", "english test provider", "test provider"), "testDate": _pdf_date(first("english test date", "test date")), "reportNumber": first("english test report number", "report number"), "providerValidUntil": _pdf_date(first("provider validity until")), "migrationValidUntil": _pdf_date(first("migration validity until"))})
+
+    assessment_answer = first("does the client have a suitable skills assessment from the relevant assessing authority", "suitable skills assessment", "skills assessment")
+    assessment_authority = first("name of assessing authority", "assessing authority", "assessment authority")
+    assessment_date = _pdf_date(first("date of skills assessment", "skills assessment date", "assessment date"))
+    assessment_ref = first("reference number receipt number", "reference number", "receipt number")
+    if assessment_authority or assessment_date or assessment_answer.casefold() in {"yes", "suitable", "positive"}:
+        add_claim("pdf-skills-assessment", "skillsAssessment", "Skills assessment (from EOI PDF)", {"authority": assessment_authority, "occupationCode": anzsco, "outcome": "Suitable" if assessment_answer.casefold() in {"yes", "suitable", "positive"} else "Other", "assessmentDate": assessment_date, "referenceNumber": assessment_ref})
+
+    qualification_values = values("highest qualification", "qualification", "qualification achieved", "educational qualification")
+    qualification_text = next((item for item in qualification_values if re.search(r"doctor|master|bachelor|degree|diploma|trade", item, re.I)), "")
+    if not qualification_text:
+        qualification_text = next((line.strip() for line in (pdf_record.get("fullText") or "").splitlines() if re.search(r"\b(?:doctor(?:ate)?|master(?:'s)?|bachelor(?:'s)?|diploma|trade qualification)\b", line, re.I)), "")
+    if qualification_text:
+        lower_qualification = qualification_text.casefold()
+        qualification_level = "recognisedDoctorate" if "doctor" in lower_qualification or "phd" in lower_qualification else "recognisedBachelorOrHigher" if any(word in lower_qualification for word in ("master", "bachelor", "degree")) else "eligibleTradeOrDiploma"
+        add_claim("pdf-education-1", "education", "Qualification (from EOI PDF)", {"qualification": qualification_text, "qualificationLevel": qualification_level, "country": first("country of qualification", "education country"), "recognitionOutcome": "Extracted from SkillSelect EOI PDF"})
+
+    community_language = first("credentialled community language", "community language", "NAATI credential")
+    community_expiry = _pdf_date(first("community language expiry date", "credential expiry date", "NAATI expiry date"))
+    if community_language and community_language.casefold() not in {"no", "none", "not applicable", "not claimed"}:
+        add_claim("pdf-community-language", "communityLanguage", "Credentialled community language (from EOI PDF)", {"language": community_language, "expiryDate": community_expiry})
+
+    professional_year_value = first("professional year", "professional year completion date", "professional year date")
+    professional_year_date = _pdf_date(first("professional year completion date", "professional year date")) or _pdf_date(professional_year_value)
+    if professional_year_value and professional_year_value.casefold() not in {"no", "none", "not applicable", "not claimed"}:
+        add_claim("pdf-professional-year", "professionalYear", "Professional Year (from EOI PDF)", {"completionDate": professional_year_date})
+
+    australian_study = first("meets australian study requirement", "australian study requirement", "australian study")
+    if australian_study:
+        add_claim("pdf-australian-study", "australianStudy", "Australian study (from EOI PDF)", {"requirementsVerified": _flag(australian_study)})
+    regional_study = first("regional study requirement", "regional study")
+    if regional_study:
+        add_claim("pdf-regional-study", "regionalStudy", "Regional study (from EOI PDF)", {"requirementsVerified": _flag(regional_study)})
+    specialist_education = first("specialist education", "research doctoral degree", "specialist education qualification")
+    if specialist_education:
+        add_claim("pdf-specialist-education", "specialistEducation", "Specialist education (from EOI PDF)", {"researchDoctoralVerified": _flag(specialist_education), "qualification": specialist_education})
+
+    def list_for(*aliases):
+        keys = {_normal_pdf_label(alias) for alias in aliases}
+        return [item for item in normalized if item["normalizedLabel"] in keys and str(item.get("value") or "").strip()]
+
+    employment_dates_from = list_for("date from", "employment start date", "start date")
+    positions = list_for("position", "job title", "employment position")
+    employers = list_for("employer name", "employer", "company name")
+    employment_dates_to = list_for("date to", "employment end date", "end date")
+    employment_countries = list_for("country", "employment country")
+    related_answers = list_for("is this employment related to the nominated occupation", "employment related to nominated occupation")
+    paid_answers = list_for("paid employment", "was this employment paid", "is this employment paid")
+    hours_answers = list_for("hours per week", "weekly hours")
+    row_count = min(10, max(len(employment_dates_from), len(positions), len(employers)))
+    for index in range(row_count):
+        start = _pdf_date(employment_dates_from[index].get("value")) if index < len(employment_dates_from) else ""
+        end = _pdf_date(employment_dates_to[index].get("value")) if index < len(employment_dates_to) else ""
+        position = positions[index].get("value", "") if index < len(positions) else ""
+        employer = employers[index].get("value", "") if index < len(employers) else ""
+        country = employment_countries[index].get("value", "") if index < len(employment_countries) else ""
+        related = related_answers[index].get("value", "").casefold() in {"yes", "true"} if index < len(related_answers) else False
+        paid_known = index < len(paid_answers)
+        paid = paid_answers[index].get("value", "").casefold() in {"yes", "true"} if paid_known else None
+        hours_raw = hours_answers[index].get("value", "") if index < len(hours_answers) else ""
+        hours_match = re.search(r"\d+", hours_raw)
+        hours = int(hours_match.group()) if hours_match else 0
+        if start or end or position or employer:
+            add_claim(f"pdf-employment-{index + 1}", "employment", f"Employment {index + 1} (from EOI PDF)", {"employer": employer, "occupation": position, "country": country, "startDate": start, "endDate": end, "hoursPerWeek": hours, "hoursPerWeekKnown": bool(hours_match), "paid": paid, "paidKnown": paid_known, "relatedOccupation": related, "remunerationVerified": False, "periodApproved": bool(related and start and end), "australianWorkCompliant": False, "australianWorkComplianceKnown": False, "remuneration": "", "sourcePdfExtracted": True})
+
+    partner_status = relationship.casefold()
+    partner_status += " " + " ".join(values("partner skills", "partner category", "partner points" )).casefold()
+    partner_category = "noPartnerOrAustralianPartner" if any(term in partner_status for term in ("single", "no partner", "not partnered")) else ""
+    if partner_status:
+        add_claim("pdf-partner", "partner", "Relationship / partner (from EOI PDF)", {"relationshipStatus": relationship, "category": partner_category, "relationshipVerified": False, "accompanying": False, "applicantForSameSubclass": False, "australianCitizenOrPR": False})
+
+    reported_points = {}
+    explicit_points = []
+    for item in normalized:
+        label = item["normalizedLabel"]
+        match = re.fullmatch(r"(189|190|491) points", label)
+        if match:
+            score = re.search(r"\d{1,3}", str(item.get("value") or ""))
+            if score and 0 <= int(score.group()) <= 200:
+                reported_points[match.group(1)] = int(score.group())
+        elif label in {"total points", "points score", "points claimed", "skillselect points", "eoi points"}:
+            score = re.search(r"\d{1,3}", str(item.get("value") or ""))
+            if score and 0 <= int(score.group()) <= 200:
+                explicit_points.append(int(score.group()))
+    if not reported_points and len(subclasses) == 1 and explicit_points:
+        reported_points[subclasses[0]] = explicit_points[0]
+
+    pathways = {}
+    pathway_text = " ".join(values("pathway", "nomination pathway", "state nomination", "family sponsorship")).casefold() + " " + all_text.casefold()
+    if "491" in subclasses:
+        if "family sponsored" in pathway_text or "family sponsorship" in pathway_text or "eligible relative" in pathway_text:
+            pathways["491"] = "family"
+        elif "state nomination" in pathway_text or "state nominated" in pathway_text:
+            pathways["491"] = "state"
+    if "190" in subclasses and ("state nomination" in pathway_text or "state nominated" in pathway_text):
+        pathways["190"] = "state"
+
+    pdf_snapshot = {"applicantName": client_name, "dateOfBirth": dob, "givenNames": given_names, "familyName": family_name, "citizenship": citizenship, "email": email, "phone": phone, "relationshipStatus": relationship, "sex": first("sex", "gender"), "countryOfBirth": first("country of birth", "birth country"), "passportNumber": first("passport number"), "passportCountry": first("passport country", "country of passport"), "passportExpiryDate": _pdf_date(first("passport expiry date", "passport expiry"))}
+    warnings = []
+    if not dob:
+        warnings.append("Date of birth was not found in the PDF. Age points are unknown.")
+    if not eoi_number:
+        warnings.append("EOI ID was not found in the PDF.")
+    if subclass_unspecified:
+        warnings.append("Subclass selection was not found in the PDF. The 189, 190 and 491 results are comparison scenarios; select the actual subclass in EOI Records.")
+    if not reported_points:
+        warnings.append("Submitted points were not explicitly identified in the PDF; the extracted claims are shown for review.")
+    if not any(claim["category"] == "employment" for claim in claims):
+        warnings.append("No employment periods were extracted from the PDF.")
+    else:
+        employment_claims = [claim for claim in claims if claim["category"] == "employment"]
+        if any(not claim["details"].get("paidKnown") or not claim["details"].get("hoursPerWeekKnown") for claim in employment_claims):
+            warnings.append("Employment dates are shown, but the PDF does not state paid status and/or weekly hours for every period. Add those details and verify evidence before counting employment points.")
+        elif any(str(claim["details"].get("country") or "").casefold() in {"australia", "au"} and not claim["details"].get("australianWorkComplianceKnown") for claim in employment_claims):
+            warnings.append("Australian employment periods need visa-condition compliance review before points can be counted.")
+        else:
+            warnings.append("Employment points are provisional until remuneration, qualifying duties and supporting evidence have been verified.")
+
+    return {"clientName": client_name, "eoiNumber": eoi_number, "submissionDate": submission_date, "status": status, "occupation": occupation, "anzscoCode": anzsco, "subclasses": subclasses, "subclassUnspecified": subclass_unspecified, "pathways": pathways, "submittedPoints": reported_points, "pdfSnapshot": pdf_snapshot, "pdfFields": fields, "pdfPages": pdf_record.get("pages") or [], "pdfImportWarnings": warnings, "claims": claims, "evidence": evidence}
+
+
+def _match_pdf_lead(pdf_snapshot, user):
+    candidates = list(db.leads.find(get_lead_scope_query(user)))
+    email = str(pdf_snapshot.get("email") or "").strip().casefold()
+    if email:
+        matches = [lead for lead in candidates if str(lead.get("email") or "").strip().casefold() == email]
+        if len(matches) == 1:
+            return matches[0]
+    name = re.sub(r"\s+", " ", str(pdf_snapshot.get("applicantName") or "").strip()).casefold()
+    if name:
+        matches = [lead for lead in candidates if re.sub(r"\s+", " ", str(lead.get("fullName") or "").strip()).casefold() == name]
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
+def _sync_pdf_records(user, pdf_record_id=None):
+    _require_access(user)
+    query = _pdf_scope(user)
+    if pdf_record_id:
+        try:
+            query["_id"] = ObjectId(pdf_record_id)
+        except (InvalidId, TypeError, ValueError):
+            raise HTTPException(status_code=404, detail="Saved EOI PDF not found")
+    pdf_records = list(db.eoiRecords.find(query).sort("createdAt", -1).limit(1000))
+    if pdf_record_id and not pdf_records:
+        raise HTTPException(status_code=404, detail="Saved EOI PDF not found")
+    synced = 0
+    for pdf_record in pdf_records:
+        data = _pdf_import_data(pdf_record)
+        lead = _match_pdf_lead(data["pdfSnapshot"], user)
+        if lead:
+            data = _pdf_import_data(pdf_record, lead)
+        existing = db.eoiTracking.find_one({"sourcePdfId": pdf_record["_id"]})
+        pdf_updated = _iso(pdf_record.get("updatedAt") or pdf_record.get("createdAt"))
+        if existing and existing.get("sourcePdfUpdatedAt") == pdf_updated and existing.get("sourcePdfParserVersion") == PDF_IMPORT_PARSER_VERSION and (str(existing.get("leadId") or "") == str((lead or {}).get("_id") or "")):
+            continue
+
+        imported_claims = data["claims"]
+        previous_claims = existing.get("claims") or [] if existing else []
+        same_pdf_content = bool(existing and existing.get("sourcePdfUpdatedAt") == pdf_updated)
+        previous_pdf_claims = {claim.get("id"): claim for claim in previous_claims if claim.get("sourcePdfExtracted")}
+        if same_pdf_content:
+            for claim in imported_claims:
+                previous = previous_pdf_claims.get(claim.get("id"))
+                if previous:
+                    for key in ("verificationStatus", "verifiedBy", "verifiedAt", "evidenceIds", "reviewNotes", "validFrom", "validUntil"):
+                        if key in previous:
+                            claim[key] = previous[key]
+        manual_claims = [claim for claim in previous_claims if not claim.get("sourcePdfExtracted")]
+        evidence = list(existing.get("evidence") or []) if existing else []
+        evidence_by_id = {item.get("id"): item for item in evidence}
+        for item in data["evidence"]:
+            evidence_by_id[item["id"]] = item
+
+        now = _now()
+        lead_id = lead.get("_id") if lead else (existing.get("leadId") if existing else None)
+        record = {
+            **(existing or {}),
+            "leadId": lead_id,
+            "sourcePdfId": pdf_record["_id"],
+            "sourcePdfFileName": pdf_record.get("fileName") or "EOI.pdf",
+            "sourcePdfUpdatedAt": pdf_updated,
+            "sourcePdfParserVersion": PDF_IMPORT_PARSER_VERSION,
+            "pdfSnapshot": data["pdfSnapshot"],
+            "pdfFields": data["pdfFields"],
+            "pdfPages": data["pdfPages"],
+            "pdfImportWarnings": data["pdfImportWarnings"],
+            "clientName": data["clientName"],
+            "clientSnapshot": {"dateOfBirth": data["pdfSnapshot"].get("dateOfBirth"), "citizenship": data["pdfSnapshot"].get("citizenship"), "email": data["pdfSnapshot"].get("email"), "phone": data["pdfSnapshot"].get("phone"), "relationshipStatus": data["pdfSnapshot"].get("relationshipStatus")},
+            "eoiNumber": data["eoiNumber"],
+            "submissionDate": data["submissionDate"],
+            "status": data["status"],
+            "occupation": data["occupation"],
+            "anzscoCode": data["anzscoCode"],
+            "subclasses": list(dict.fromkeys(data["subclasses"])),
+            "subclassUnspecified": data.get("subclassUnspecified", False),
+            "pathways": data["pathways"],
+            "submittedPoints": data["submittedPoints"] if data["submittedPoints"] else (existing.get("submittedPoints") or {} if existing and existing.get("submittedPointsSource") != "Uploaded SkillSelect PDF" else {}),
+            "submittedPointsSource": "Uploaded SkillSelect PDF" if data["submittedPoints"] else (existing.get("submittedPointsSource", "") if existing and existing.get("submittedPointsSource") != "Uploaded SkillSelect PDF" else ""),
+            "claims": imported_claims + manual_claims,
+            "evidence": list(evidence_by_id.values()),
+            "createdBy": existing.get("createdBy") if existing else ObjectId(user["_id"]) if ObjectId.is_valid(str(user.get("_id"))) else user.get("_id"),
+            "createdByName": existing.get("createdByName") if existing else user.get("name") or user.get("email") or "Staff",
+            "assignedTo": existing.get("assignedTo") if existing else (lead.get("ownerId") if lead and isinstance(lead.get("ownerId"), ObjectId) else ObjectId(user["_id"]) if ObjectId.is_valid(str(user.get("_id"))) else None),
+            "branchId": pdf_record.get("branchId") or (lead or {}).get("branchId"),
+            "country": pdf_record.get("country") or (lead or {}).get("country"),
+            "updatedAt": now,
+            "createdAt": existing.get("createdAt") if existing else pdf_record.get("createdAt") or now,
+        }
+        if existing:
+            db.eoiTracking.update_one({"_id": existing["_id"]}, {"$set": {key: value for key, value in record.items() if key != "_id"}})
+            record["_id"] = existing["_id"]
+            _append_history(record["_id"], "PDF EOI details synchronized", user, {"sourcePdfId": str(pdf_record["_id"]), "eoiNumber": record["eoiNumber"]})
+        else:
+            record["createdAt"] = now
+            record["history"] = [{"event": "EOI imported from saved PDF", "performedBy": str(user.get("_id")), "performedByName": user.get("name") or "Staff", "at": now, "details": {"sourcePdfId": str(pdf_record["_id"]), "fileName": record["sourcePdfFileName"]}}]
+            inserted = db.eoiTracking.insert_one(record)
+            record["_id"] = inserted.inserted_id
+
+        calculation_lead = _record_lead(record, user)
+        _calculate_and_persist(record, calculation_lead, user=user)
+        synced += 1
+    return synced
 
 
 def _rule_set(as_of=None):
@@ -244,14 +613,54 @@ def _is_verified(claim, on_date):
     return True
 
 
-def _union_service_years(claims, on_date):
+def _pdf_claim_calculable(claim, record, on_date):
+    if not record.get("sourcePdfId") or not claim.get("sourcePdfExtracted") or claim.get("verificationStatus") not in {"Uploaded", "Under review", "Verified"}:
+        return False
+    details = claim.get("details") or {}
+    starts = _as_date(claim.get("validFrom") or details.get("validFrom"))
+    expiry = _claim_expiry_date(claim)
+    if (starts and starts > on_date) or (expiry and expiry < on_date):
+        return False
+    category = claim.get("category")
+    if category == "english":
+        return details.get("level") in {"Competent", "Proficient", "Superior"}
+    if category == "skillsAssessment":
+        return bool(_as_date(details.get("assessmentDate")) and str(details.get("outcome") or "").casefold() in {"suitable", "positive"})
+    if category == "education":
+        return details.get("qualificationLevel") in DEFAULT_RULES["educationPoints"]
+    if category == "employment":
+        if not (details.get("periodApproved") and details.get("relatedOccupation") and _as_date(details.get("startDate")) and (_as_date(details.get("endDate")) or _flag(details.get("ongoing")))):
+            return False
+        if claim.get("sourcePdfExtracted"):
+            return bool(details.get("paidKnown") and details.get("paid") and details.get("hoursPerWeekKnown") and _integer(details.get("hoursPerWeek")) >= 20)
+        return bool(_integer(details.get("hoursPerWeek")) >= 20 and details.get("paid") and details.get("remunerationVerified"))
+    if category == "professionalYear":
+        return bool(_as_date(details.get("completionDate")) and _within_months(details.get("completionDate"), on_date, 48))
+    if category == "communityLanguage":
+        return _credential_valid(claim, on_date)
+    if category in {"australianStudy", "regionalStudy"}:
+        return _flag(details.get("requirementsVerified"))
+    if category == "specialistEducation":
+        return _flag(details.get("researchDoctoralVerified"))
+    if category == "partner":
+        return bool(details.get("category"))
+    if category == "nomination":
+        return str(details.get("approvalStatus") or "").casefold() in {"approved", "accepted", "verified"} or _flag(details.get("eligibilityVerified"))
+    return False
+
+
+def _union_service_years(claims, on_date, record=None):
     window_start = _add_years(on_date, -10)
     intervals = []
     for claim in claims:
         details = claim.get("details") or {}
-        if not _is_verified(claim, on_date) or not details.get("periodApproved"):
+        if not (_is_verified(claim, on_date) or (record and _pdf_claim_calculable(claim, record, on_date))) or not _flag(details.get("periodApproved")):
             continue
-        if _integer(details.get("hoursPerWeek")) < 20 or not _flag(details.get("relatedOccupation")) or not _flag(details.get("paid")) or not _flag(details.get("remunerationVerified")):
+        is_pdf_claim = bool(record and claim.get("sourcePdfExtracted") and _pdf_claim_calculable(claim, record, on_date))
+        if is_pdf_claim:
+            if _integer(details.get("hoursPerWeek")) < 20 or not _flag(details.get("relatedOccupation")) or not _flag(details.get("paid")):
+                continue
+        elif _integer(details.get("hoursPerWeek")) < 20 or not _flag(details.get("relatedOccupation")) or not _flag(details.get("paid")) or not _flag(details.get("remunerationVerified")):
             continue
         if str(details.get("country") or "").strip().casefold() in {"australia", "au"} and not _flag(details.get("australianWorkCompliant")):
             continue
@@ -281,7 +690,7 @@ def _union_service_years(claims, on_date):
     return max(0, _age_on(intervals[0][0], virtual_service_end) or 0)
 
 
-def _employment_score(claims, country, on_date, rules):
+def _employment_score(claims, country, on_date, rules, record=None):
     qualifying = []
     for claim in claims:
         details = claim.get("details") or {}
@@ -290,10 +699,10 @@ def _employment_score(claims, country, on_date, rules):
             continue
         is_australian = work_country in {"australia", "au"}
         if (is_australian == (country == "australian")
-                and claim.get("verificationStatus") == "Verified"
+                and (claim.get("verificationStatus") == "Verified" or (record and _pdf_claim_calculable(claim, record, on_date)))
                 and _flag(details.get("periodApproved"))):
             qualifying.append(claim)
-    years = _union_service_years(qualifying, on_date)
+    years = _union_service_years(qualifying, on_date, record)
     bands = (rules.get("employmentPoints") or {}).get(country, {})
     if years < 1:
         return 0, years
@@ -310,7 +719,7 @@ def _category_points(record, lead, on_date, rules):
     claims = record.get("claims") or []
     categories = {}
     issues = []
-    dob = lead.get("dateOfBirth") or lead.get("dob")
+    dob = (record.get("pdfSnapshot") or {}).get("dateOfBirth") or lead.get("dateOfBirth") or lead.get("dob")
     age = _age_on(dob, on_date)
     if age is None:
         categories["Age"] = 0
@@ -322,7 +731,10 @@ def _category_points(record, lead, on_date, rules):
         elif age < 18:
             issues.append("Applicant is below the minimum age range for the skilled migration points test.")
 
-    valid_claims = [claim for claim in claims if _is_verified(claim, on_date)]
+    valid_claims = [claim for claim in claims if _is_verified(claim, on_date) or _pdf_claim_calculable(claim, record, on_date)]
+    provisional_claim_count = sum(1 for claim in valid_claims if claim.get("sourcePdfExtracted") and claim.get("verificationStatus") != "Verified")
+    if provisional_claim_count:
+        issues.append(f"{provisional_claim_count} claim(s) were extracted from the SkillSelect PDF and are provisional until supporting evidence is verified.")
     english = [claim for claim in valid_claims if claim.get("category") == "english" and claim.get("applicant", "Applicant") == "Applicant"]
     english_claim = max(english, key=lambda item: (rules.get("englishPoints") or {}).get((item.get("details") or {}).get("level"), -1), default=None)
     if not english_claim:
@@ -333,8 +745,8 @@ def _category_points(record, lead, on_date, rules):
         categories["English"] = int((rules.get("englishPoints") or {}).get(level, 0))
 
     employment = [claim for claim in claims if claim.get("category") == "employment"]
-    overseas, overseas_years = _employment_score(employment, "overseas", on_date, rules)
-    australian, australian_years = _employment_score(employment, "australian", on_date, rules)
+    overseas, overseas_years = _employment_score(employment, "overseas", on_date, rules, record)
+    australian, australian_years = _employment_score(employment, "australian", on_date, rules, record)
     categories["Overseas employment"] = overseas
     categories["Australian employment"] = australian
     cap = int((rules.get("employmentPoints") or {}).get("combinedCap", 20))
@@ -370,8 +782,9 @@ def _category_points(record, lead, on_date, rules):
         if not partner_competent_only_criteria or not relationship_verified:
             issues.append("Partner competent-English points require a verified relationship, same-subclass accompanying applicant, non-Australian partner and competent English.")
     elif partner_type:
-        categories["Partner"] = int((rules.get("partnerPoints") or {}).get(partner_type, 0)) if relationship_verified else 0
-        if not relationship_verified:
+        pdf_single_status = partner_type == "noPartnerOrAustralianPartner" and partner_claim and _pdf_claim_calculable(partner_claim, record, on_date)
+        categories["Partner"] = int((rules.get("partnerPoints") or {}).get(partner_type, 0)) if relationship_verified or pdf_single_status else 0
+        if not relationship_verified and not pdf_single_status:
             issues.append("Partner relationship category must be reviewed and verified.")
     else:
         categories["Partner"] = 0
@@ -397,7 +810,7 @@ def _category_points(record, lead, on_date, rules):
         categories[label] = int(additions.get(key, 0)) if verified else 0
 
     skills = [claim for claim in claims if claim.get("category") == "skillsAssessment"]
-    valid_skills = [claim for claim in skills if _is_verified(claim, on_date)]
+    valid_skills = [claim for claim in skills if _is_verified(claim, on_date) or _pdf_claim_calculable(claim, record, on_date)]
     if not valid_skills:
         issues.append("A valid primary skills assessment is not verified for the assessment date.")
     if partner_type == "skilledPartner" and partner_age is None:
@@ -411,6 +824,7 @@ def _category_points(record, lead, on_date, rules):
         "australianEmploymentYears": australian_years,
         "englishLevel": (english_claim or {}).get("details", {}).get("level") or "Unknown",
         "skillsAssessmentValid": bool(valid_skills),
+        "provisionalClaims": provisional_claim_count,
     }
 
 
@@ -466,6 +880,7 @@ def calculate_record(record, lead, assessment_date, projected_date, rules):
             "basePoints": base_total,
             "conditionalNominationPoints": nomination,
             "calculatedPoints": effective_total,
+            "provisional": bool(factors.get("provisionalClaims")),
             "submittedPoints": submitted,
             "difference": effective_total - submitted if submitted is not None else None,
             "mismatch": submitted is not None and effective_total != submitted,
@@ -483,13 +898,13 @@ def calculate_record(record, lead, assessment_date, projected_date, rules):
                 "factors": projected_factors,
             },
         }
-    return {"assessmentDate": assessment_date.isoformat(), "projectedDate": projected_date.isoformat(), "minimumPoints": int(rules.get("minimumPoints", 65)), "rulesVersion": rules.get("version", "1.0.0"), "subclasses": outcomes}
+    return {"assessmentDate": assessment_date.isoformat(), "projectedDate": projected_date.isoformat(), "minimumPoints": int(rules.get("minimumPoints", 65)), "rulesVersion": rules.get("version", "1.0.0"), "source": "Uploaded PDF" if record.get("sourcePdfId") else "CRM claims", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "provisional": bool(record.get("sourcePdfId") and any(outcome.get("provisional") for outcome in outcomes.values())), "subclasses": outcomes}
 
 
 def _nomination_points(record, subclass, on_date, rules):
     total = 0
     for claim in record.get("claims", []):
-        if claim.get("category") != "nomination" or not _is_verified(claim, on_date):
+        if claim.get("category") != "nomination" or not (_is_verified(claim, on_date) or _pdf_claim_calculable(claim, record, on_date)):
             continue
         details = claim.get("details") or {}
         if str(details.get("approvalStatus") or "").casefold() not in {"approved", "accepted", "verified"}:
@@ -530,7 +945,7 @@ def _upsert_alert(record, kind, source_id, event_date, title, message, points=No
         now = _now()
         alert = {
             **duplicate_key,
-            "clientId": record["leadId"],
+            "clientId": record.get("leadId") or record["_id"],
             "clientName": record.get("clientName") or "Unknown client",
             "eoiNumber": record.get("eoiNumber") or "",
             "subclasses": record.get("subclasses") or [],
@@ -609,7 +1024,8 @@ def _refresh_record_alerts(record, lead, result):
                 leaves_window = _add_years(employment_start, 10) + timedelta(days=1)
                 _upsert_alert(record, "employment-window-expiry", claim.get("id"), leaves_window, "Employment period leaving the 10-year points window", f"The employment period starting {employment_start.isoformat()} will no longer count in the rolling 10-year window after {leaves_window.isoformat()}. Review the projected points and evidence.", {"category": "employment", "startDate": employment_start.isoformat()}, "medium")
 
-    birth = _as_date(lead.get("dateOfBirth") or lead.get("dob"))
+    pdf_snapshot = record.get("pdfSnapshot") or {}
+    birth = _as_date(pdf_snapshot.get("dateOfBirth") or lead.get("dateOfBirth") or lead.get("dob"))
     if birth and birth <= _now().date():
         today = _now().date()
         current_age = _age_on(birth, today)
@@ -640,12 +1056,14 @@ def _calculate_and_persist(record, lead, assessment_date=None, projected_date=No
     if projection_on < assessment_on:
         raise HTTPException(status_code=400, detail="Projected date must be on or after the assessment date.")
     result = calculate_record(record, lead, assessment_on, projection_on, _rule_set(assessment_on))
-    client_snapshot = {"dateOfBirth": lead.get("dateOfBirth") or lead.get("dob") or "", "citizenship": lead.get("citizenship") or lead.get("nationality") or "", "email": lead.get("email") or "", "phone": lead.get("phone") or "", "relationshipStatus": lead.get("maritalStatus") or lead.get("relationshipStatus") or ""}
+    pdf_snapshot = record.get("pdfSnapshot") or {}
+    client_snapshot = {"dateOfBirth": pdf_snapshot.get("dateOfBirth") or lead.get("dateOfBirth") or lead.get("dob") or "", "citizenship": pdf_snapshot.get("citizenship") or lead.get("citizenship") or lead.get("nationality") or "", "email": pdf_snapshot.get("email") or lead.get("email") or "", "phone": pdf_snapshot.get("phone") or lead.get("phone") or "", "relationshipStatus": pdf_snapshot.get("relationshipStatus") or lead.get("maritalStatus") or lead.get("relationshipStatus") or ""}
     source_updated_at = _iso(lead.get("updatedAt") or lead.get("createdAt"))
-    db.eoiTracking.update_one({"_id": record["_id"]}, {"$set": {"clientName": lead.get("fullName") or record.get("clientName") or "Unnamed client", "clientSnapshot": client_snapshot, "clientSourceUpdatedAt": source_updated_at, "calculation": result, "lastCalculatedAt": _now(), "updatedAt": _now()}})
+    client_name = pdf_snapshot.get("applicantName") or lead.get("fullName") or record.get("clientName") or "Unnamed client"
+    db.eoiTracking.update_one({"_id": record["_id"]}, {"$set": {"clientName": client_name, "clientSnapshot": client_snapshot, "clientSourceUpdatedAt": source_updated_at, "calculation": result, "lastCalculatedAt": _now(), "updatedAt": _now()}})
     record["clientSnapshot"] = client_snapshot
-    record["clientName"] = lead.get("fullName") or record.get("clientName") or "Unnamed client"
-    db.eoiCalculationHistory.insert_one({"eoiId": record["_id"], "leadId": record["leadId"], "calculation": result, "performedBy": str(user.get("_id")) if user else "system", "createdAt": _now()})
+    record["clientName"] = client_name
+    db.eoiCalculationHistory.insert_one({"eoiId": record["_id"], "leadId": record.get("leadId"), "sourcePdfId": record.get("sourcePdfId"), "calculation": result, "performedBy": str(user.get("_id")) if user else "system", "createdAt": _now()})
     record["calculation"] = result
     record["lastCalculatedAt"] = _now()
     _refresh_record_alerts(record, lead, result)
@@ -691,12 +1109,22 @@ def _validate_payload(payload):
 
 @router.get("/records")
 def list_tracking_records(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=50), current_user=Depends(get_current_user)):
+    _sync_pdf_records(current_user)
     query = _record_query(current_user)
     total = db.eoiTracking.count_documents(query)
     total_pages = max(1, math.ceil(total / page_size))
     page = min(page, total_pages)
     records = list(db.eoiTracking.find(query).sort("updatedAt", -1).skip((page - 1) * page_size).limit(page_size))
-    return {"items": [_serialize(item) for item in records], "total": total, "page": page, "pageSize": page_size, "totalPages": total_pages}
+    return {"items": [_serialize(item, include_pdf_details=False) for item in records], "total": total, "page": page, "pageSize": page_size, "totalPages": total_pages}
+
+
+@router.post("/sync-pdf/{pdf_record_id}")
+def sync_saved_pdf_to_tracking(pdf_record_id: str, current_user=Depends(get_current_user)):
+    _sync_pdf_records(current_user, pdf_record_id)
+    record = db.eoiTracking.find_one({"sourcePdfId": ObjectId(pdf_record_id), **_record_query(current_user)})
+    if not record:
+        raise HTTPException(status_code=404, detail="Could not create a tracking record from this PDF.")
+    return _serialize(record, include_pdf_details=False)
 
 
 @router.post("/records")
@@ -746,7 +1174,7 @@ def create_tracking_record(payload: dict = Body(...), current_user=Depends(get_c
 @router.get("/records/{record_id}")
 def get_tracking_record(record_id: str, current_user=Depends(get_current_user)):
     record = _get_record(record_id, current_user)
-    lead = _get_lead(str(record["leadId"]), current_user)
+    lead = _record_lead(record, current_user)
     _calculate_and_persist(record, lead, user=current_user)
     return _serialize(record)
 
@@ -755,11 +1183,12 @@ def get_tracking_record(record_id: str, current_user=Depends(get_current_user)):
 def update_tracking_record(record_id: str, payload: dict = Body(...), current_user=Depends(get_current_user)):
     record = _get_record(record_id, current_user)
     payload = _validate_payload({**record, **payload})
-    lead = _get_lead(str(record["leadId"]), current_user)
+    lead = _record_lead(record, current_user)
     allowed = {"eoiNumber", "submissionDate", "status", "occupation", "anzscoCode", "anzscoVersion", "subclasses", "statesSelected", "pathways", "latestSkillSelectUpdateDate", "recordedDate", "submittedPoints", "claims", "invitation"}
     changes = {key: payload[key] for key in allowed if key in payload}
     if "subclasses" in changes:
         changes["subclasses"] = list(dict.fromkeys(str(value) for value in changes["subclasses"]))
+        changes["subclassUnspecified"] = False
     if "assignedTo" in payload:
         if payload["assignedTo"] in (None, ""):
             changes["assignedTo"] = None
@@ -772,9 +1201,13 @@ def update_tracking_record(record_id: str, payload: dict = Body(...), current_us
         if changes["submittedPoints"] != record.get("submittedPoints", {}):
             raise HTTPException(status_code=400, detail="Use the SkillSelect update confirmation with uploaded evidence to change submitted points.")
     if "claims" in changes:
+        source_pdf_claim_ids = {claim.get("id") for claim in record.get("claims", []) if claim.get("sourcePdfExtracted")}
         evidence_ids = {item.get("id") for item in record.get("evidence", [])}
         for claim in changes["claims"]:
             claim["evidenceIds"] = [str(value) for value in claim.get("evidenceIds", []) if str(value) in evidence_ids]
+            # This server-owned marker keeps imported claims provisional after a user edits them.
+            if claim.get("id") in source_pdf_claim_ids:
+                claim["sourcePdfExtracted"] = True
         before = json.dumps(record.get("claims") or [], sort_keys=True, default=str)
         after = json.dumps(changes["claims"], sort_keys=True, default=str)
         if before != after:
@@ -806,7 +1239,7 @@ def update_tracking_record(record_id: str, payload: dict = Body(...), current_us
 @router.post("/records/{record_id}/calculate")
 def recalculate_tracking_record(record_id: str, payload: dict = Body(default={}), current_user=Depends(get_current_user)):
     record = _get_record(record_id, current_user)
-    lead = _get_lead(str(record["leadId"]), current_user)
+    lead = _record_lead(record, current_user)
     result = _calculate_and_persist(record, lead, payload.get("assessmentDate"), payload.get("projectedDate"), current_user)
     _append_history(record["_id"], "Points recalculated", current_user, {"assessmentDate": result["assessmentDate"], "projectedDate": result["projectedDate"], "rulesVersion": result["rulesVersion"]})
     return {"calculation": result}
@@ -869,7 +1302,7 @@ async def confirm_skillselect_update(record_id: str, file: UploadFile = File(...
     db.eoiTracking.update_one({"_id": record["_id"]}, {"$set": {"submittedPoints": normalized, "latestSkillSelectUpdateDate": now.date().isoformat(), "updatedAt": now}, "$push": {"skillSelectUpdates": {"confirmedBy": str(current_user["_id"]), "confirmedByName": current_user.get("name") or "Staff", "confirmedAt": now, "summaryEvidenceId": evidence["id"], "submittedPoints": normalized}}})
     _append_history(record["_id"], "SkillSelect updated and confirmed", current_user, {"submittedPoints": normalized, "summaryEvidenceId": evidence["id"]})
     updated = db.eoiTracking.find_one({"_id": record["_id"]})
-    lead = _get_lead(str(record["leadId"]), current_user)
+    lead = _record_lead(record, current_user)
     _calculate_and_persist(updated, lead, user=current_user)
     return _serialize(updated)
 
@@ -888,11 +1321,10 @@ def _refresh_daily(user):
     setting = db.eoiTrackingSettings.find_one({"_id": setting_id})
     run_all = not setting or setting.get("lastRunDate") != today_key
     for record in db.eoiTracking.find(_record_query(user)):
-        lead = db.leads.find_one({"_id": record["leadId"]})
-        if lead:
-            source_updated_at = _iso(lead.get("updatedAt") or lead.get("createdAt"))
-            if run_all or source_updated_at != record.get("clientSourceUpdatedAt"):
-                _calculate_and_persist(record, lead, user=None)
+        lead = _record_lead(record, user)
+        source_updated_at = _iso(lead.get("updatedAt") or lead.get("createdAt"))
+        if run_all or source_updated_at != record.get("clientSourceUpdatedAt"):
+            _calculate_and_persist(record, lead, user=None)
     if run_all:
         db.eoiTrackingSettings.update_one({"_id": setting_id}, {"$set": {"lastRunDate": today_key, "updatedAt": _now()}}, upsert=True)
 
@@ -900,6 +1332,7 @@ def _refresh_daily(user):
 @router.get("/alerts")
 def list_tracking_alerts(status: str = "open", current_user=Depends(get_current_user)):
     _require_access(current_user)
+    _sync_pdf_records(current_user)
     _refresh_daily(current_user)
     record_ids = [record["_id"] for record in db.eoiTracking.find(_record_query(current_user), {"_id": 1})]
     query = {"eoiId": {"$in": record_ids}}
@@ -1015,16 +1448,16 @@ def create_tracking_rules(payload: dict = Body(...), current_user=Depends(get_cu
     result = db.eoiTrackingRules.insert_one(rule_record)
     rule_record["_id"] = result.inserted_id
     for record in db.eoiTracking.find(_record_query(current_user)):
-        lead = db.leads.find_one({"_id": record["leadId"]})
-        if lead:
-            _append_history(record["_id"], "EOI rules version recalculated", current_user, {"version": version, "effectiveFrom": effective_from.isoformat()})
-            _calculate_and_persist(record, lead, user=current_user)
+        lead = _record_lead(record, current_user)
+        _append_history(record["_id"], "EOI rules version recalculated", current_user, {"version": version, "effectiveFrom": effective_from.isoformat()})
+        _calculate_and_persist(record, lead, user=current_user)
     return _json_safe(rule_record)
 
 
 @router.get("/summary")
 def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=Depends(get_current_user)):
     _require_access(current_user)
+    _sync_pdf_records(current_user)
     _refresh_daily(current_user)
     records = list(db.eoiTracking.find(_record_query(current_user)))
     record_ids = [record["_id"] for record in records]
@@ -1033,8 +1466,8 @@ def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=D
     today = _now().date()
     rules = _rule_set(today)
     for record in records:
-        lead = db.leads.find_one({"_id": record["leadId"]})
-        calc = calculate_record(record, lead, today, today + timedelta(days=horizon_days), rules) if lead else (record.get("calculation") or {})
+        lead = _record_lead(record, current_user)
+        calc = calculate_record(record, lead, today, today + timedelta(days=horizon_days), rules)
         outcomes = calc.get("subclasses") or {}
         below = any(item.get("calculatedPoints", 0) < int(calc.get("minimumPoints", 65)) for item in outcomes.values())
         mismatch = any(item.get("mismatch") for item in outcomes.values())
@@ -1042,7 +1475,7 @@ def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=D
         summary["belowThreshold"] += int(below)
         summary["mismatched"] += int(mismatch)
         summary["needsReview"] += int(needs)
-        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]), "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
+        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]) if record.get("leadId") else "", "sourcePdfId": str(record["sourcePdfId"]) if record.get("sourcePdfId") else "", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "subclassUnspecified": bool(record.get("subclassUnspecified")), "pdfSnapshot": record.get("pdfSnapshot") or {}, "pdfImportWarnings": record.get("pdfImportWarnings") or [], "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "sourcePdfExtracted": bool(claim.get("sourcePdfExtracted")), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
     summary["horizonDays"] = horizon_days
     return summary
 
@@ -1052,10 +1485,9 @@ def recalculate_all(current_user=Depends(get_current_user)):
     _require_access(current_user)
     refreshed = 0
     for record in db.eoiTracking.find(_record_query(current_user)):
-        lead = db.leads.find_one({"_id": record["leadId"]})
-        if lead:
-            _calculate_and_persist(record, lead, user=current_user)
-            refreshed += 1
+        lead = _record_lead(record, current_user)
+        _calculate_and_persist(record, lead, user=current_user)
+        refreshed += 1
     _append_refresh = {"by": str(current_user["_id"]), "byName": current_user.get("name") or "Staff", "at": _now(), "records": refreshed}
     db.eoiTrackingSettings.update_one({"_id": "manualRefresh"}, {"$set": {"lastManualRefresh": _append_refresh}}, upsert=True)
     return {"refreshed": refreshed}
@@ -1068,9 +1500,8 @@ def scheduled_daily_recalculation(authorization: str | None = Header(default=Non
         raise HTTPException(status_code=403, detail="Scheduled EOI job is not authorized.")
     refreshed = 0
     for record in db.eoiTracking.find({}):
-        lead = db.leads.find_one({"_id": record["leadId"]})
-        if lead:
-            _calculate_and_persist(record, lead, user=None)
-            refreshed += 1
+        lead = _record_lead(record)
+        _calculate_and_persist(record, lead, user=None)
+        refreshed += 1
     db.eoiTrackingSettings.update_one({"_id": "dailyRefresh:cron"}, {"$set": {"lastRunDate": _now().date().isoformat(), "updatedAt": _now(), "records": refreshed}}, upsert=True)
     return {"refreshed": refreshed, "date": _now().date().isoformat()}
