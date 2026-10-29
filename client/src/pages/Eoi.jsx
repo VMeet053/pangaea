@@ -258,8 +258,7 @@ export default function Eoi() {
           <div className="flex min-w-0 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600"><FileText size={21} /></div><div className="min-w-0"><h2 className="truncate text-lg font-bold text-slate-900" title={document.fileName}>Review EOI PDF: {document.fileName}</h2><p className="text-sm text-slate-500">{document.pageCount} {document.pageCount === 1 ? 'page' : 'pages'} · Review the extracted values before saving.</p></div></div>
           <button type="button" onClick={saveNewRecord} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-70">{saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}{saving ? 'Saving…' : 'Save EOI'}</button>
         </div>
-        <EoiFields fields={fields} onChange={updateField} />
-        <PdfText pages={pages} />
+        <EoiFields fields={fields} pages={pages} onChange={updateField} />
         <PdfPreview file={sourceFile} />
       </section>}
 
@@ -286,49 +285,37 @@ export default function Eoi() {
           <div><p className="text-xs font-semibold uppercase tracking-wide text-sky-700">Saved EOI details</p><h2 className="mt-1 text-lg font-bold text-slate-900">{selectedRecord.applicantName || selectedRecord.fileName}</h2><p className="mt-1 text-sm text-slate-500">{selectedRecord.fileName} · {selectedRecord.pageCount} {selectedRecord.pageCount === 1 ? 'page' : 'pages'}</p></div>
           <div className="flex items-center gap-2"><a href={selectedRecord.pdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={16} /> Open PDF</a><button type="button" onClick={saveChanges} disabled={updating} className="inline-flex items-center gap-2 rounded-lg bg-sky-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-900 disabled:cursor-wait disabled:opacity-70">{updating ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}{updating ? 'Saving…' : 'Save changes'}</button></div>
         </div>
-        <EoiFields fields={fields} onChange={updateField} />
-        <PdfText pages={pages} />
+        <EoiFields fields={fields} pages={pages} onChange={updateField} />
         <PdfPreview url={selectedRecord.pdfUrl} />
       </section>}
     </div>
   );
 }
 
-function EoiFields({ fields, onChange }) {
-  if (!fields.length) return <div className="px-5 py-6 text-sm text-amber-800">No labeled form values were detected. The complete text from every page is shown below.</div>;
-
+function EoiFields({ fields, pages, onChange }) {
   const groups = new Map();
   fields.forEach(field => {
     const key = field.page || 'PDF form fields';
     groups.set(key, [...(groups.get(key) || []), field]);
   });
-  const orderedGroups = [...groups.entries()].sort(([first], [second]) => {
-    if (first === 'PDF form fields') return 1;
-    if (second === 'PDF form fields') return -1;
-    return Number(first) - Number(second);
-  });
-
-  return <div className="space-y-5 p-5 sm:p-6">
-    {orderedGroups.map(([page, pageFields]) => <section key={page}>
-      <h3 className="mb-3 border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">{page === 'PDF form fields' ? page : `Page ${page} form details`}</h3>
-      <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-        {pageFields.map(field => <label key={field.id} className="block min-w-0"><span className="mb-1.5 block truncate text-xs font-semibold uppercase tracking-wide text-slate-600">{field.label}</span>{field.value.length > 100 ? <textarea rows={3} value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /> : <input type="text" value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" />}</label>)}
-      </div>
-    </section>)}
+  const generalFields = groups.get('PDF form fields') || [];
+  return <div className="space-y-6 p-5 sm:p-6">
+    {generalFields.length > 0 && <section><h3 className="mb-3 border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">PDF form fields</h3><div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">{generalFields.map(field => <EoiField key={field.id} field={field} onChange={onChange} />)}</div></section>}
+    {!fields.length && <p className="rounded-lg bg-sky-50 px-4 py-3 text-sm text-sky-900">The PDF did not expose separate labeled values. Every page’s complete extracted content is included below in the form.</p>}
+    {pages.length ? pages.map((page, index) => {
+      const pageFields = groups.get(page.page) || [];
+      const pageText = page.text || '(No selectable text on this page. Use the original PDF preview below to review it.)';
+      return <section key={page.page || index} className="space-y-4">
+        <h3 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">Page {page.page || index + 1} of {pages.length}</h3>
+        {pageFields.length > 0 && <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">{pageFields.map(field => <EoiField key={field.id} field={field} onChange={onChange} />)}</div>}
+        <label className="block"><span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600">All details from page {page.page || index + 1}</span><textarea readOnly value={pageText} rows={Math.min(80, Math.max(12, pageText.split('\n').length))} className="w-full resize-y rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 font-mono text-sm leading-6 text-slate-800 outline-none" /></label>
+      </section>;
+    }) : <p className="text-sm text-amber-800">Page text is unavailable. Use the original PDF preview below.</p>}
   </div>;
 }
 
-function PdfText({ pages }) {
-  return <section className="border-t border-slate-100 p-5 sm:p-6">
-    <div className="mb-4"><h3 className="text-sm font-bold text-slate-800">PDF text by page</h3><p className="mt-1 text-xs text-slate-500">All page content is kept in page order for checking against the original PDF.</p></div>
-    <div className="space-y-4">
-      {pages.map((page, index) => <article key={page.page || index} className="overflow-hidden rounded-xl border border-slate-200">
-        <h4 className="bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800">Page {page.page || index + 1} of {pages.length}</h4>
-        <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words px-4 py-4 font-sans text-sm leading-6 text-slate-700">{page.text || '(No selectable text on this page. Use Open PDF to review the original page.)'}</pre>
-      </article>)}
-      {!pages.length && <p className="text-sm text-amber-800">Page text is unavailable. Use Open PDF to review the original document.</p>}
-    </div>
-  </section>;
+function EoiField({ field, onChange }) {
+  return <label className="block min-w-0"><span className="mb-1.5 block truncate text-xs font-semibold uppercase tracking-wide text-slate-600">{field.label}</span>{field.value.length > 100 ? <textarea rows={3} value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /> : <input type="text" value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" />}</label>;
 }
 
 function PdfPreview({ file, url }) {
