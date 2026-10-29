@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timezone
 from io import BytesIO
 
@@ -81,7 +82,22 @@ def _serialize_record(record, include_details=False):
     if include_details:
         result["fields"] = fields
         result["fullText"] = record.get("fullText") or ""
+        result["pages"] = record.get("pages") or _restore_pages_from_text(record.get("fullText") or "")
     return result
+
+
+def _restore_pages_from_text(full_text):
+    if not full_text:
+        return []
+    sections = re.split(r"\n\n(?=Page \d+\n)", full_text)
+    pages = []
+    for index, section in enumerate(sections, start=1):
+        match = re.match(r"^Page (\d+)\n([\s\S]*)$", section)
+        if match:
+            pages.append({"page": int(match.group(1)), "text": match.group(2)})
+        elif section.strip():
+            pages.append({"page": index, "text": section.strip()})
+    return pages
 
 
 def _find_record(record_id, current_user):
@@ -164,7 +180,7 @@ async def save_eoi_record(
 ):
     scope = _record_scope(current_user)
     contents = await file.read(MAX_PDF_SIZE + 1)
-    _read_pdf(contents, file.filename or "EOI.pdf")
+    pages, _ = _read_pdf(contents, file.filename or "EOI.pdf")
     if len(full_text.encode("utf-8")) > MAX_STORED_TEXT_BYTES:
         raise HTTPException(status_code=413, detail="Extracted PDF text is too large to save.")
     if len(fields.encode("utf-8")) > MAX_FIELDS_JSON_SIZE:
@@ -187,6 +203,7 @@ async def save_eoi_record(
         "fileName": file_name,
         "gridFsId": grid_file_id,
         "pageCount": page_count,
+        "pages": pages,
         "fields": safe_fields,
         "fullText": full_text,
         "createdAt": now,

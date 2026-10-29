@@ -177,7 +177,7 @@ export default function Layout() {
           {navItems.map((item) => {
             const Icon = item.icon;
             const isEoiRoute = location.pathname === '/eoi';
-            const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA' || isEoiRoute;
+            const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
             const isActive = item.name === 'TRA'
               ? isTraRoute
               : item.name === 'EOI'

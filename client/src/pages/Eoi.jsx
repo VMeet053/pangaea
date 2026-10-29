@@ -6,10 +6,13 @@ const KNOWN_LABELS = [
   'applicant name', 'family name', 'given name', 'first name', 'middle name', 'surname', 'date of birth', 'birth date',
   'gender', 'sex', 'country of birth', 'country of citizenship', 'citizenship', 'nationality', 'marital status',
   'passport number', 'passport country', 'passport issue date', 'passport expiry date', 'passport expiry',
-  'email', 'email address', 'phone', 'phone number', 'mobile', 'mobile number', 'residential address', 'address',
+  'country of passport', 'passport issue place', 'passport expiry', 'email', 'email address', 'phone', 'phone number',
+  'mobile', 'mobile number', 'residential address', 'postal address', 'address', 'country of residence',
   'visa subclass', 'subclass', 'occupation', 'nominated occupation', 'anzsco code', 'skills assessment',
   'assessment authority', 'assessment date', 'english test', 'english test score', 'points score', 'total points',
-  'state nomination', 'state or territory nomination', 'visa type', 'eoi id', 'expression of interest id',
+  'state nomination', 'state or territory nomination', 'visa type', 'eoi id', 'eoi number',
+  'expression of interest id', 'date submitted', 'date of submission', 'partner skills', 'qualification',
+  'highest qualification', 'employment', 'years of experience', 'regional study', 'professional year',
 ];
 
 function cleanLine(value) {
@@ -24,6 +27,15 @@ function looksLikeKnownLabel(line) {
 function toDisplayLabel(label) {
   const friendlyName = label.replace(/\[[^\]]*\]/g, ' ').split('.').filter(Boolean).pop() || label;
   return cleanLine(friendlyName.replace(/[_*]+/g, ' ').replace(/\s+/g, ' ')).replace(/\b\w/g, letter => letter.toUpperCase());
+}
+
+function isFieldLabel(label) {
+  const cleaned = cleanLine(label);
+  return cleaned.length <= 70
+    && cleaned.split(/\s+/).length <= 9
+    && !/[.!?;]/.test(cleaned)
+    && !/^page\s+\d+$/i.test(cleaned)
+    && !/^(please note|important|warning|note)$/i.test(cleaned);
 }
 
 function extractFields(pages, pdfFormFields = []) {
@@ -41,7 +53,7 @@ function extractFields(pages, pdfFormFields = []) {
       if (match) {
         const label = cleanLine(match[1]).replace(/\s*\([^)]*\)\s*$/, '');
         const value = cleanLine(match[2]);
-        if (label && value && label.length <= 90 && value.length <= 500 && !/^https?:\/\//i.test(label)) {
+        if (label && value && isFieldLabel(label) && value.length <= 500 && !/^https?:\/\//i.test(label)) {
           fields.push({ id: `${page}-${index}-${fields.length}`, label: toDisplayLabel(label), value, page });
         }
         continue;
@@ -85,6 +97,7 @@ export default function Eoi() {
   const fullText = useMemo(() => document
     ? document.pages.map(page => `Page ${page.page}\n${page.text || '(No selectable text found on this page.)'}`).join('\n\n')
     : selectedRecord?.fullText || '', [document, selectedRecord]);
+  const pages = document?.pages || selectedRecord?.pages || [];
 
   const loadRecords = async () => {
     setLoadingRecords(true);
@@ -246,7 +259,8 @@ export default function Eoi() {
           <button type="button" onClick={saveNewRecord} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-70">{saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}{saving ? 'Saving…' : 'Save EOI'}</button>
         </div>
         <EoiFields fields={fields} onChange={updateField} />
-        <PdfText fullText={fullText} fields={fields} />
+        <PdfText pages={pages} />
+        <PdfPreview file={sourceFile} />
       </section>}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -273,21 +287,81 @@ export default function Eoi() {
           <div className="flex items-center gap-2"><a href={selectedRecord.pdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"><FileText size={16} /> Open PDF</a><button type="button" onClick={saveChanges} disabled={updating} className="inline-flex items-center gap-2 rounded-lg bg-sky-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-900 disabled:cursor-wait disabled:opacity-70">{updating ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}{updating ? 'Saving…' : 'Save changes'}</button></div>
         </div>
         <EoiFields fields={fields} onChange={updateField} />
-        <PdfText fullText={fullText} fields={fields} />
+        <PdfText pages={pages} />
+        <PdfPreview url={selectedRecord.pdfUrl} />
       </section>}
     </div>
   );
 }
 
 function EoiFields({ fields, onChange }) {
-  return fields.length ? <div className="grid grid-cols-1 gap-x-5 gap-y-4 p-5 sm:grid-cols-2 sm:p-6">
-    {fields.map(field => <label key={field.id} className="block min-w-0"><span className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600"><span className="truncate">{field.label}</span>{field.page && <span className="shrink-0 font-normal normal-case tracking-normal text-slate-400">Page {field.page}</span>}</span>{field.value.length > 100 ? <textarea rows={3} value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /> : <input type="text" value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" />}</label>)}
-  </div> : <div className="px-5 py-6 text-sm text-amber-800">Labeled fields were not detected. Review the complete text extracted from the PDF below.</div>;
+  if (!fields.length) return <div className="px-5 py-6 text-sm text-amber-800">No labeled form values were detected. The complete text from every page is shown below.</div>;
+
+  const groups = new Map();
+  fields.forEach(field => {
+    const key = field.page || 'PDF form fields';
+    groups.set(key, [...(groups.get(key) || []), field]);
+  });
+  const orderedGroups = [...groups.entries()].sort(([first], [second]) => {
+    if (first === 'PDF form fields') return 1;
+    if (second === 'PDF form fields') return -1;
+    return Number(first) - Number(second);
+  });
+
+  return <div className="space-y-5 p-5 sm:p-6">
+    {orderedGroups.map(([page, pageFields]) => <section key={page}>
+      <h3 className="mb-3 border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">{page === 'PDF form fields' ? page : `Page ${page} form details`}</h3>
+      <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+        {pageFields.map(field => <label key={field.id} className="block min-w-0"><span className="mb-1.5 block truncate text-xs font-semibold uppercase tracking-wide text-slate-600">{field.label}</span>{field.value.length > 100 ? <textarea rows={3} value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /> : <input type="text" value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" />}</label>)}
+      </div>
+    </section>)}
+  </div>;
 }
 
-function PdfText({ fullText, fields }) {
-  return <details open={fields.length === 0} className="group border-t border-slate-100">
-    <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold text-slate-800 marker:hidden [&::-webkit-details-marker]:hidden">Complete text extracted from PDF <span className="ml-1 text-xs font-normal text-slate-500">(all pages)</span></summary>
-    <div className="border-t border-slate-100 p-4 sm:p-5"><textarea readOnly value={fullText} rows={Math.min(20, Math.max(8, fullText.split('\n').length))} className="w-full resize-y rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-5 text-slate-700 outline-none" /></div>
-  </details>;
+function PdfText({ pages }) {
+  return <section className="border-t border-slate-100 p-5 sm:p-6">
+    <div className="mb-4"><h3 className="text-sm font-bold text-slate-800">PDF text by page</h3><p className="mt-1 text-xs text-slate-500">All page content is kept in page order for checking against the original PDF.</p></div>
+    <div className="space-y-4">
+      {pages.map((page, index) => <article key={page.page || index} className="overflow-hidden rounded-xl border border-slate-200">
+        <h4 className="bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-800">Page {page.page || index + 1} of {pages.length}</h4>
+        <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words px-4 py-4 font-sans text-sm leading-6 text-slate-700">{page.text || '(No selectable text on this page. Use Open PDF to review the original page.)'}</pre>
+      </article>)}
+      {!pages.length && <p className="text-sm text-amber-800">Page text is unavailable. Use Open PDF to review the original document.</p>}
+    </div>
+  </section>;
+}
+
+function PdfPreview({ file, url }) {
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let objectUrl = '';
+    let cancelled = false;
+    setPreviewUrl('');
+    setError('');
+
+    const showPdf = blob => {
+      objectUrl = window.URL.createObjectURL(blob);
+      if (cancelled) window.URL.revokeObjectURL(objectUrl);
+      else setPreviewUrl(objectUrl);
+    };
+
+    if (file) showPdf(file);
+    else if (url) axios.get(url, { responseType: 'blob' })
+      .then(response => showPdf(response.data))
+      .catch(() => { if (!cancelled) setError('Could not load the original PDF preview.'); });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) window.URL.revokeObjectURL(objectUrl);
+    };
+  }, [file, url]);
+
+  return <section className="border-t border-slate-100 p-5 sm:p-6">
+    <div className="mb-4"><h3 className="text-sm font-bold text-slate-800">Original PDF preview</h3><p className="mt-1 text-xs text-slate-500">Use this to compare the extracted form details with every original page.</p></div>
+    {error ? <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">{error}</p>
+      : previewUrl ? <iframe title="EOI PDF pages" src={previewUrl} className="h-[78vh] min-h-[520px] w-full rounded-xl border border-slate-200 bg-slate-100" />
+        : <div className="flex h-40 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-500"><Loader2 size={16} className="mr-2 animate-spin" />Loading PDF preview…</div>}
+  </section>;
 }
