@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Activity, AlertTriangle, ArrowRight, BadgeCheck, Bell, CalendarClock, Check, CheckCircle2, ChevronDown, CircleAlert, ClipboardList, FileCheck2, FileText, History, Loader2, Plus, RefreshCw, Save, Search, Settings2, ShieldCheck, Trash2, Upload, UserRound, Users, X } from 'lucide-react';
@@ -289,18 +289,57 @@ function RecordTable({ records, onOpen, onEdit }) {
 function PointsView({ records, detail, users, saving, onSelect, onRecalculate, onEdit }) {
   const [pointsPdfSearch, setPointsPdfSearch] = useState('');
   const active = detail;
+  const activeCardRef = useRef(null);
+  const shouldScrollToPointsRef = useRef(false);
   useEffect(() => setPointsPdfSearch(''), [active?._id]);
+  useEffect(() => {
+    if (active?._id && shouldScrollToPointsRef.current) {
+      shouldScrollToPointsRef.current = false;
+      requestAnimationFrame(() => activeCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  }, [active?._id]);
   const results = active?.calculation?.subclasses || {};
   const pointsPdfDetails = active?.pointsPdf?.details || {};
   const pointsPdfBreakdown = pointsPdfDetails.breakdown || [];
   const pointsPdfSearchTerm = pointsPdfSearch.trim().toLocaleLowerCase();
-  return <div className="space-y-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">Points and supporting evidence</h2><p className="text-sm text-slate-500">Points come from the uploaded EOI Points PDF; the CRM calculation is shown separately.</p></div><div className="flex items-end gap-2"><label><span className={labelClass}>EOI record</span><select value={active?._id || ''} onChange={event => onSelect(event.target.value)} className="mt-1.5 min-w-64 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="">Select an EOI</option>{records.map(item => <option key={item._id} value={item._id}>{item.clientName} · {item.eoiNumber || 'EOI'} · {(item.subclasses || []).join('/')}</option>)}</select></label>{active && <button type="button" onClick={onEdit} className="rounded-lg border border-slate-300 p-2.5 text-slate-600" title="Edit EOI"><Settings2 size={17} /></button>}</div></div>
-    {!active && <EmptyState title="Choose an EOI record">Select a record above or create one from the EOI Records section.</EmptyState>}
-    {active && <>{active.subclassUnspecified && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">The PDF did not specify an EOI subclass, so these are 189, 190 and 491 comparison scenarios. Edit the EOI record to choose its actual subclass.</div>}<PointsPdfDetails record={active} search={pointsPdfSearch} onSearch={setPointsPdfSearch} /><div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-900">{active.clientName}</h3><p className="mt-1 text-sm text-slate-500">{active.eoiNumber || 'EOI ID missing'} · {active.occupation || 'Occupation not recorded'} · ANZSCO {active.anzscoCode || '—'}</p><p className="mt-1 text-xs text-slate-500">DOB {active.clientSnapshot?.dateOfBirth || 'Unknown—review required'} · Citizenship {active.clientSnapshot?.citizenship || 'Unknown—review required'} · Assigned to {users.find(item => item._id === active.assignedTo)?.name || active.createdByName || 'Unassigned'}</p></div><button type="button" onClick={onRecalculate} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-sky-800 px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-60"><RefreshCw size={15} className={saving ? 'animate-spin' : ''} />Recalculate now</button></div>
+  const selectRecord = recordId => {
+    if (recordId === active?._id) activeCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else { shouldScrollToPointsRef.current = true; onSelect(recordId); }
+  };
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div><h2 className="text-lg font-bold text-slate-900">Points and supporting evidence</h2><p className="text-sm text-slate-500">Choose an applicant to see points from their uploaded PDF.</p></div>
+      {active && <button type="button" onClick={onEdit} className="rounded-lg border border-slate-300 p-2.5 text-slate-600" title="Edit EOI"><Settings2 size={17} /></button>}
+    </div>
+    <EoiPointsRecordTable records={records} selectedId={active?._id} onSelect={selectRecord} />
+    {active && <div ref={activeCardRef} className="scroll-mt-4 space-y-5">{active.subclassUnspecified && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">The PDF did not specify an EOI subclass, so these are 189, 190 and 491 comparison scenarios. Edit the EOI record to choose its actual subclass.</div>}<PointsPdfDetails record={active} search={pointsPdfSearch} onSearch={setPointsPdfSearch} /><div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-900">{active.clientName}</h3><p className="mt-1 text-sm text-slate-500">{active.eoiNumber || 'EOI ID missing'} · {active.occupation || 'Occupation not recorded'} · ANZSCO {active.anzscoCode || '—'}</p><p className="mt-1 text-xs text-slate-500">DOB {active.clientSnapshot?.dateOfBirth || 'Unknown—review required'} · Citizenship {active.clientSnapshot?.citizenship || 'Unknown—review required'} · Assigned to {users.find(item => item._id === active.assignedTo)?.name || active.createdByName || 'Unassigned'}</p></div><button type="button" onClick={onRecalculate} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-sky-800 px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-60"><RefreshCw size={15} className={saving ? 'animate-spin' : ''} />Recalculate now</button></div>
       </div>
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="grid gap-3 lg:grid-cols-3">{active.subclasses.map(subclass => { const result = results[subclass] || {}; const pdfApplies = pointsPdfDetails.totalPoints != null && (!pointsPdfDetails.subclass || pointsPdfDetails.subclass === subclass); const categoryRows = (pdfApplies ? pointsPdfBreakdown.map(item => [item.factor, item.value]) : Object.entries(result.categories || {})).filter(([label, value]) => `${label} ${value}`.toLocaleLowerCase().includes(pointsPdfSearchTerm)); return <div key={subclass} className="rounded-xl border border-slate-200 p-4"><div className="flex items-start justify-between"><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Subclass {subclass}</p><p className="mt-1 text-2xl font-bold text-slate-900">{pdfApplies ? pointsPdfDetails.totalPoints : (result.calculatedPoints ?? '—')} <span className="text-sm font-medium text-slate-400">{pdfApplies ? 'from Points PDF' : 'calculated'}</span></p></div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${result.mismatch ? 'bg-amber-100 text-amber-800' : result.eligibility === 'Requirements evidenced' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{result.eligibility || 'Review required'}</span></div><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">{pdfApplies ? <span>CRM calculated: {result.calculatedPoints ?? '—'}</span> : <span>SkillSelect: {result.submittedPoints ?? 'Unknown'}</span>}<span>Base: {result.basePoints ?? '—'}</span><span>Conditional nomination: +{result.conditionalNominationPoints ?? 0}</span></div><div className="mt-3 divide-y divide-slate-100">{categoryRows.length ? categoryRows.map(([label, points]) => <div key={label} className="flex justify-between py-1.5 text-xs"><span className="text-slate-600">{label}</span><span className="font-semibold text-slate-800">{typeof points === 'number' ? `${points} pts` : points}</span></div>) : <p className="py-3 text-xs text-slate-500">No point categories match your search.</p>}</div></div>; })}</div></div>
-    </>}
+    </div>}
   </div>;
+}
+
+
+function EoiPointsRecordTable({ records, selectedId, onSelect }) {
+  return <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h3 className="font-bold text-slate-900">EOI applicants</h3><p className="mt-1 text-xs text-slate-500">Click an applicant row to open their Points & Evidence.</p></div><span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{records.length} records</span></div>
+    <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-100 text-left text-sm">
+      <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 font-semibold">Applicant</th><th className="px-5 py-3 font-semibold">EOI number</th><th className="px-5 py-3 font-semibold">Subclass</th><th className="px-5 py-3 font-semibold">CRM points</th><th className="px-5 py-3 font-semibold">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead>
+      <tbody className="divide-y divide-slate-100">{records.length ? records.map(record => {
+        const outcomes = record.calculation?.subclasses || {};
+        const crmPoints = (record.subclasses || []).map(subclass => `${subclass}: ${outcomes[subclass]?.calculatedPoints ?? '—'}`).join(' · ');
+        const selected = record._id === selectedId;
+        return <tr key={record._id} onClick={() => onSelect(record._id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(record._id); } }} tabIndex={0} aria-selected={selected} className={`cursor-pointer outline-none transition hover:bg-sky-50 focus:bg-sky-50 ${selected ? 'bg-sky-50' : ''}`}>
+          <td className="px-5 py-3.5"><p className="font-semibold text-slate-900">{record.clientName || 'Unknown applicant'}</p><p className="mt-0.5 text-xs text-slate-500">{record.sourcePdfFileName || 'EOI record'}</p></td>
+          <td className="px-5 py-3.5 text-slate-700">{record.eoiNumber || '—'}</td>
+          <td className="px-5 py-3.5"><div className="flex flex-wrap gap-1">{(record.subclasses || []).length ? record.subclasses.map(subclass => <span key={subclass} className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-800">{subclass}</span>) : <span className="text-slate-400">—</span>}</div></td>
+          <td className="px-5 py-3.5 text-slate-700">{crmPoints || '—'}</td>
+          <td className="px-5 py-3.5"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{record.status || 'Draft'}</span></td>
+          <td className="whitespace-nowrap px-5 py-3.5 text-right"><button type="button" onClick={event => { event.stopPropagation(); onSelect(record._id); }} className="font-semibold text-sky-800 hover:text-sky-950">Open points</button></td>
+        </tr>;
+      }) : <tr><td colSpan="6" className="px-5 py-10 text-center text-sm text-slate-500">No EOI records found.</td></tr>}</tbody>
+    </table></div>
+  </section>;
 }
 
 function PointsPdfDetails({ record, search, onSearch }) {
