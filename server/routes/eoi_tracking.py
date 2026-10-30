@@ -18,6 +18,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException,
 from fastapi.responses import Response
 
 from middleware.auth import get_current_user, get_lead_scope_query
+from routes.eoi import _points_pdf_details, _read_pdf as _read_eoi_pdf
 from utils.db import db
 from utils.email_utils import send_reminder_email
 
@@ -199,6 +200,27 @@ def _serialize(record, include_pdf_details=True):
     result["claims"] = record.get("claims") or []
     result["subclasses"] = record.get("subclasses") or []
     result["submittedPoints"] = record.get("submittedPoints") or {}
+    if include_pdf_details and record.get("sourcePdfId"):
+        source_pdf = db.eoiRecords.find_one({"_id": record["sourcePdfId"]}, {"pointsPdf": 1})
+        points_pdf = (source_pdf or {}).get("pointsPdf") or {}
+        if points_pdf.get("gridFsId"):
+            details = points_pdf.get("details") or {}
+            if not details:
+                try:
+                    pdf_contents = gridfs.GridFS(db).get(points_pdf["gridFsId"]).read()
+                    pages, form_fields = _read_eoi_pdf(pdf_contents, points_pdf.get("fileName") or "EOI-Points.pdf")
+                    details = _points_pdf_details(pages, form_fields)
+                    db.eoiRecords.update_one({"_id": record["sourcePdfId"]}, {"$set": {"pointsPdf.details": details}})
+                except (gridfs.errors.NoFile, HTTPException, KeyError):
+                    details = {}
+            result["pointsPdf"] = {
+                "fileName": points_pdf.get("fileName") or "EOI-Points.pdf",
+                "pageCount": points_pdf.get("pageCount") or 0,
+                "uploadedAt": points_pdf.get("uploadedAt"),
+                "uploadedByName": points_pdf.get("uploadedByName") or "Unknown",
+                "details": details,
+                "pdfUrl": f"/api/eoi/records/{record['sourcePdfId']}/points-pdf",
+            }
     return _json_safe(result)
 
 

@@ -80,6 +80,57 @@ def _eoi_number(record, fields):
     return _field_value(record.get("formFields") or [], {"eoi id", "eoi number", "expression of interest id"})
 
 
+def _points_pdf_details(pages, form_fields):
+    text = "\n".join(page.get("text") or "" for page in pages)
+    lines = [re.sub(r"\s+", " ", line).strip(" \t:|-") for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    aliases = [
+        ("Age", ("age",)), ("English", ("english", "language ability")),
+        ("Overseas employment", ("overseas employment", "employment outside australia", "skilled employment overseas")),
+        ("Australian employment", ("australian employment", "employment in australia", "skilled employment australia")),
+        ("Education", ("educational qualification", "education qualification", "highest qualification")),
+        ("Specialist education", ("specialist education",)), ("Australian study", ("australian study",)),
+        ("Regional study", ("regional study",)), ("Community language", ("community language",)),
+        ("Professional Year", ("professional year",)), ("Partner", ("partner skills", "partner points", "spouse skills")),
+        ("Nomination / sponsorship", ("state nomination", "nomination points", "sponsorship")),
+    ]
+    breakdown = []
+    for label, terms in aliases:
+        for index, line in enumerate(lines):
+            if not any(re.search(rf"\b{re.escape(term)}\b", line, re.IGNORECASE) for term in terms):
+                continue
+            candidates = lines[index:min(len(lines), index + 3)]
+            excerpt = " · ".join(candidates)
+            match = re.search(r"(\d{1,3})\s*(?:points?|pts?)\b", excerpt, re.IGNORECASE)
+            if not match:
+                match = re.search(r"\b(?:points?|pts?)\s*[:=]?\s*(\d{1,3})\b", excerpt, re.IGNORECASE)
+            if not match:
+                match = re.search(r"\b(\d{1,3})\b", excerpt)
+            value = f"{match.group(1)} points" if match else excerpt[:240]
+            breakdown.append({"factor": label, "value": value})
+            break
+    total = re.search(r"(?:total\s+(?:EOI\s+)?points|points\s+total|total\s+score|points\s+score)[^\d]{0,30}(\d{1,3})", text, re.IGNORECASE)
+    subclass = re.search(r"\b(?:subclass|visa subclass)\s*[:#-]?\s*(189|190|491)\b", text, re.IGNORECASE)
+    if not breakdown:
+        for field in form_fields:
+            label = re.sub(r"[_*]+", " ", str(field.get("label") or "")).strip()
+            value = str(field.get("value") or "").strip()
+            if label and value and len(breakdown) < 100:
+                breakdown.append({"factor": label, "value": value[:500]})
+    if not breakdown:
+        for page in pages:
+            for line in (page.get("text") or "").splitlines():
+                line = re.sub(r"\s+", " ", line).strip()
+                if line and len(breakdown) < 100:
+                    breakdown.append({"factor": f"PDF detail · page {page.get('page', '')}".strip(), "value": line[:500]})
+    return {
+        "totalPoints": int(total.group(1)) if total else None,
+        "subclass": subclass.group(1) if subclass else "",
+        "breakdown": breakdown,
+        "hasExtractedDetails": bool(breakdown or total or subclass),
+    }
+
+
 def _serialize_record(record, include_details=False):
     fields = record.get("fields") or []
     given_name = _field_value(fields, {"given name", "given names", "first name"})
@@ -105,6 +156,7 @@ def _serialize_record(record, include_details=False):
             "pageCount": points_pdf.get("pageCount") or 0,
             "uploadedAt": points_pdf.get("uploadedAt").isoformat() if points_pdf.get("uploadedAt") else None,
             "uploadedByName": points_pdf.get("uploadedByName") or "Unknown",
+            "details": points_pdf.get("details") or {},
             "pdfUrl": f"/api/eoi/records/{record['_id']}/points-pdf",
         }
     if include_details:
@@ -337,7 +389,7 @@ async def upload_eoi_points_pdf(record_id: str, file: UploadFile = File(...), cu
     record = _find_record(record_id, current_user)
     filename = file.filename or "EOI-Points.pdf"
     contents = await file.read(MAX_PDF_SIZE + 1)
-    pages, _ = _read_pdf(contents, filename)
+    pages, form_fields = _read_pdf(contents, filename)
     store = gridfs.GridFS(db)
     grid_file_id = store.put(contents, filename=filename, content_type="application/pdf")
     now = datetime.now(timezone.utc)
@@ -345,6 +397,7 @@ async def upload_eoi_points_pdf(record_id: str, file: UploadFile = File(...), cu
         "gridFsId": grid_file_id,
         "fileName": filename,
         "pageCount": len(pages),
+        "details": _points_pdf_details(pages, form_fields),
         "uploadedAt": now,
         "uploadedBy": str(current_user["_id"]),
         "uploadedByName": current_user.get("name") or current_user.get("email") or "Unknown",
