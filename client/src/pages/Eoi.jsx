@@ -121,6 +121,7 @@ export default function Eoi() {
   const [saving, setSaving] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [openingId, setOpeningId] = useState('');
+  const [uploadingPointsId, setUploadingPointsId] = useState('');
   const [deletingId, setDeletingId] = useState('');
   const [loadingRecords, setLoadingRecords] = useState(true);
   const [error, setError] = useState('');
@@ -320,6 +321,32 @@ export default function Eoi() {
     }
   };
 
+  const uploadPointsPdf = async (event, record) => {
+    event.stopPropagation();
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      setError('Please choose a PDF file for the EOI Points document.');
+      return;
+    }
+    setUploadingPointsId(record._id);
+    setError('');
+    setNotice('');
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const response = await axios.post(`/api/eoi/records/${record._id}/points-pdf`, formData);
+      setRecords(current => current.map(item => item._id === record._id ? response.data : item));
+      if (selectedRecord?._id === record._id) setSelectedRecord(current => ({ ...current, ...response.data }));
+      setNotice(`EOI Points PDF saved for ${record.applicantName || record.fileName}.`);
+    } catch (uploadError) {
+      setError(uploadError.response?.data?.detail || 'Could not upload the EOI Points PDF.');
+    } finally {
+      setUploadingPointsId('');
+    }
+  };
+
   const formatDate = value => value ? new Date(value).toLocaleDateString() : '—';
 
   return (
@@ -356,13 +383,14 @@ export default function Eoi() {
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6"><div><h2 className="text-lg font-bold text-slate-900">Saved EOI PDFs</h2><p className="mt-1 text-sm text-slate-500">Select an EOI to open its saved details in the form.</p></div><span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{pagination.total} saved</span></div>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-100 text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 font-semibold">PDF / Applicant</th><th className="px-5 py-3 font-semibold">EOI number</th><th className="px-5 py-3 font-semibold">Pages</th><th className="px-5 py-3 font-semibold">Uploaded by</th><th className="px-5 py-3 font-semibold">Saved on</th><th className="px-5 py-3" /></tr></thead>
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 font-semibold">PDF / Applicant</th><th className="px-5 py-3 font-semibold">EOI number</th><th className="px-5 py-3 font-semibold">Pages</th><th className="px-5 py-3 font-semibold">Uploaded by</th><th className="px-5 py-3 font-semibold">Saved on</th><th className="px-5 py-3 font-semibold">EOI Points PDF</th><th className="px-5 py-3" /></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {loadingRecords ? <tr><td colSpan="6" className="px-5 py-10 text-center text-slate-500">Loading saved EOIs…</td></tr>
-                : records.length === 0 ? <tr><td colSpan="6" className="px-5 py-10 text-center text-slate-500">No saved EOI PDFs yet. Upload a PDF, review it, then choose “Save EOI”.</td></tr>
+              {loadingRecords ? <tr><td colSpan="7" className="px-5 py-10 text-center text-slate-500">Loading saved EOIs…</td></tr>
+                : records.length === 0 ? <tr><td colSpan="7" className="px-5 py-10 text-center text-slate-500">No saved EOI PDFs yet. Upload a PDF, review it, then choose “Save EOI”.</td></tr>
                   : records.map(record => <tr key={record._id} onClick={() => openRecord(record._id)} className={`cursor-pointer transition hover:bg-sky-50 ${selectedRecord?._id === record._id ? 'bg-sky-50' : ''}`}>
                     <td className="px-5 py-3.5"><div className="flex min-w-56 items-center gap-3"><FileText size={18} className="shrink-0 text-sky-700" /><div className="min-w-0"><p className="truncate font-semibold text-slate-800" title={record.fileName}>{record.applicantName || record.fileName}</p><p className="truncate text-xs text-slate-500" title={record.fileName}>{record.fileName}</p></div></div></td>
                     <td className="px-5 py-3.5 text-slate-600">{record.eoiNumber || '—'}</td><td className="px-5 py-3.5 text-slate-600">{record.pageCount || '—'}</td><td className="px-5 py-3.5 text-slate-600">{record.createdByName || '—'}</td><td className="px-5 py-3.5 text-slate-600">{formatDate(record.createdAt)}</td>
+                    <td className="px-5 py-3.5" onClick={event => event.stopPropagation()}>{record.pointsPdf ? <div className="flex min-w-44 flex-col gap-1"><a href={record.pointsPdf.pdfUrl} target="_blank" rel="noreferrer" className="max-w-48 truncate font-semibold text-sky-800 hover:text-sky-950" title={record.pointsPdf.fileName}>Open: {record.pointsPdf.fileName}</a><span className="text-xs text-slate-500">{record.pointsPdf.pageCount || '—'} page(s)</span><label className="w-fit cursor-pointer text-xs font-semibold text-slate-600 hover:text-slate-900">Replace PDF<input type="file" accept="application/pdf,.pdf" className="hidden" disabled={uploadingPointsId === record._id} onChange={event => uploadPointsPdf(event, record)} /></label></div> : <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ${uploadingPointsId === record._id ? 'pointer-events-none opacity-60' : ''}`}>{uploadingPointsId === record._id ? <><Loader2 size={14} className="animate-spin" />Uploading…</> : <><Upload size={14} />Upload Points PDF</>}<input type="file" accept="application/pdf,.pdf" className="hidden" disabled={uploadingPointsId === record._id} onChange={event => uploadPointsPdf(event, record)} /></label>}</td>
                     <td className="whitespace-nowrap px-5 py-3.5 text-right">
                       <button type="button" onClick={event => { event.stopPropagation(); openRecord(record._id); }} disabled={openingId === record._id || deletingId === record._id} className="mr-3 inline-flex items-center gap-1.5 font-semibold text-sky-800 hover:text-sky-950 disabled:opacity-60">
                         {openingId === record._id ? <><Loader2 size={15} className="animate-spin" />Opening…</> : 'Open'}

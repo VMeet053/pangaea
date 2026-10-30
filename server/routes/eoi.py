@@ -2,6 +2,7 @@ import json
 import re
 from datetime import datetime, timezone
 from io import BytesIO
+from urllib.parse import quote
 
 import gridfs
 from bson import ObjectId
@@ -97,6 +98,15 @@ def _serialize_record(record, include_details=False):
         "createdByName": record.get("createdByName") or "Unknown",
         "pdfUrl": f"/api/eoi/records/{record['_id']}/pdf",
     }
+    points_pdf = record.get("pointsPdf") or {}
+    if points_pdf:
+        result["pointsPdf"] = {
+            "fileName": points_pdf.get("fileName") or "EOI-Points.pdf",
+            "pageCount": points_pdf.get("pageCount") or 0,
+            "uploadedAt": points_pdf.get("uploadedAt").isoformat() if points_pdf.get("uploadedAt") else None,
+            "uploadedByName": points_pdf.get("uploadedByName") or "Unknown",
+            "pdfUrl": f"/api/eoi/records/{record['_id']}/points-pdf",
+        }
     if include_details:
         result["fields"] = fields
         result["fullText"] = record.get("fullText") or ""
@@ -289,6 +299,12 @@ def delete_eoi_record(record_id: str, current_user=Depends(get_current_user)):
         gridfs.GridFS(db).delete(record["gridFsId"])
     except (gridfs.errors.NoFile, KeyError):
         pass
+    points_pdf = record.get("pointsPdf") or {}
+    if points_pdf.get("gridFsId"):
+        try:
+            gridfs.GridFS(db).delete(points_pdf["gridFsId"])
+        except (gridfs.errors.NoFile, KeyError):
+            pass
     return {"message": "EOI record deleted"}
 
 
@@ -314,3 +330,49 @@ def get_eoi_pdf(record_id: str, current_user=Depends(get_current_user)):
     except (gridfs.errors.NoFile, KeyError):
         raise HTTPException(status_code=404, detail="Original EOI PDF is no longer available.")
     return Response(content=contents, media_type="application/pdf", headers={"Content-Disposition": "inline; filename=\"EOI.pdf\""})
+
+
+@router.post("/records/{record_id}/points-pdf")
+async def upload_eoi_points_pdf(record_id: str, file: UploadFile = File(...), current_user=Depends(get_current_user)):
+    record = _find_record(record_id, current_user)
+    filename = file.filename or "EOI-Points.pdf"
+    contents = await file.read(MAX_PDF_SIZE + 1)
+    pages, _ = _read_pdf(contents, filename)
+    store = gridfs.GridFS(db)
+    grid_file_id = store.put(contents, filename=filename, content_type="application/pdf")
+    now = datetime.now(timezone.utc)
+    points_pdf = {
+        "gridFsId": grid_file_id,
+        "fileName": filename,
+        "pageCount": len(pages),
+        "uploadedAt": now,
+        "uploadedBy": str(current_user["_id"]),
+        "uploadedByName": current_user.get("name") or current_user.get("email") or "Unknown",
+    }
+    try:
+        db.eoiRecords.update_one({"_id": record["_id"]}, {"$set": {"pointsPdf": points_pdf, "updatedAt": now}})
+    except Exception:
+        store.delete(grid_file_id)
+        raise
+    old_id = (record.get("pointsPdf") or {}).get("gridFsId")
+    if old_id:
+        try:
+            store.delete(old_id)
+        except gridfs.errors.NoFile:
+            pass
+    record["pointsPdf"] = points_pdf
+    return _serialize_record(record)
+
+
+@router.get("/records/{record_id}/points-pdf")
+def get_eoi_points_pdf(record_id: str, current_user=Depends(get_current_user)):
+    record = _find_record(record_id, current_user)
+    points_pdf = record.get("pointsPdf") or {}
+    if not points_pdf.get("gridFsId"):
+        raise HTTPException(status_code=404, detail="No EOI Points PDF is uploaded for this applicant.")
+    try:
+        contents = gridfs.GridFS(db).get(points_pdf["gridFsId"]).read()
+    except gridfs.errors.NoFile:
+        raise HTTPException(status_code=404, detail="The EOI Points PDF is no longer available.")
+    filename = points_pdf.get("fileName") or "EOI-Points.pdf"
+    return Response(contents, media_type="application/pdf", headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}"})
