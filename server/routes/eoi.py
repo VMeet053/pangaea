@@ -22,7 +22,7 @@ MAX_PDF_PAGES = 100
 MAX_STORED_TEXT_BYTES = 2_000_000
 MAX_FIELDS_JSON_SIZE = 2_000_000
 CURRENT_EXTRACT_VERSION = 4
-CURRENT_POINTS_PDF_EXTRACT_VERSION = 2
+CURRENT_POINTS_PDF_EXTRACT_VERSION = 4
 
 
 class EoiField(BaseModel):
@@ -83,52 +83,75 @@ def _eoi_number(record, fields):
 
 def _points_pdf_details(pages, form_fields):
     text = "\n".join(page.get("text") or "" for page in pages)
-    lines = [re.sub(r"\s+", " ", line).strip(" \t:|-") for line in text.splitlines()]
+    lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines()]
     lines = [line for line in lines if line]
-    aliases = [
-        ("Age", ("age",)), ("English", ("english", "language ability")),
-        ("Overseas employment", ("overseas employment", "employment outside australia", "skilled employment overseas", "nominated occupation overseas", "occupation overseas within the last 10 years", "overseas within the last 10 years")),
-        ("Australian employment", ("australian employment", "employment in australia", "skilled employment australia", "nominated occupation in australia", "occupation in australia within the last 10 years", "in australia within the last 10 years")),
-        ("Education", ("educational qualification", "education qualification", "highest qualification", "level of educational qualification attained", "qualification attained")),
-        ("Specialist education", ("specialist education",)), ("Australian study", ("australian study",)),
-        ("Regional study", ("regional study",)), ("Community language", ("community language",)),
-        ("Professional Year", ("professional year",)), ("Partner", ("partner skills", "partner points", "partner qualifications", "spouse skills")),
-        ("Nomination / sponsorship", ("state nomination", "nomination points", "sponsorship")),
-    ]
-    breakdown = []
+
     def normalized(value):
         return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
 
-    def matches_factor(line, factor_index):
-        normalized_line = normalized(line)
-        return any(re.search(rf"\b{re.escape(normalized(term))}\b", normalized_line) for term in aliases[factor_index][1])
+    flat_text = normalized(text)
+    aliases = [
+        ("Age", ("age",)),
+        ("English", ("english language ability", "english")),
+        ("Overseas employment", ("years of experience in a nominated occupation overseas within the last 10 years", "nominated occupation overseas", "occupation overseas within the last 10 years", "overseas within the last 10 years", "overseas employment")),
+        ("Australian employment", ("years of experience in a nominated occupation in australia within the last 10 years", "nominated occupation in australia", "occupation in australia within the last 10 years", "in australia within the last 10 years", "australian employment")),
+        ("Education", ("level of educational qualification attained", "educational qualification", "education qualification", "highest qualification", "qualification attained")),
+        ("Specialist education", ("specialist education",)),
+        ("Australian study", ("australian study",)),
+        ("Regional study", ("regional study",)),
+        ("Community language", ("community language",)),
+        ("Professional Year", ("professional year",)),
+        ("Partner", ("partner qualifications", "partner skills", "partner points", "spouse skills")),
+        ("Nomination / sponsorship", ("state nomination", "nomination points", "sponsorship")),
+    ]
 
-    for factor_index, (label, _) in enumerate(aliases):
-        for index, line in enumerate(lines):
-            if not matches_factor(line, factor_index):
-                continue
-            end = len(lines)
-            for candidate_index in range(index + 1, len(lines)):
-                if re.match(r"^total\b", lines[candidate_index], re.IGNORECASE) or any(
-                    matches_factor(lines[candidate_index], other_index)
-                    for other_index in range(len(aliases)) if other_index != factor_index
-                ):
-                    end = candidate_index
+    hits = []
+    for factor_index, (label, terms) in enumerate(aliases):
+        matches = []
+        for term in terms:
+            term_normalized = normalized(term)
+            match = re.search(rf"\b{re.escape(term_normalized)}\b", flat_text)
+            if match:
+                matches.append((match.start(), -len(term_normalized)))
+        if matches:
+            start, _ = min(matches)
+            hits.append((start, factor_index, label))
+    hits.sort()
+
+    total_points = None
+    total_line_index = None
+    for index, line in enumerate(lines):
+        match = re.match(r"^total\b(.*)$", line, re.IGNORECASE)
+        if not match:
+            continue
+        total_line_index = index
+        numbers = re.findall(r"\b(\d{1,3})\b", match.group(1))
+        if numbers:
+            total_points = int(numbers[-1])
+        else:
+            for following_line in lines[index + 1:index + 3]:
+                numeric_line = re.fullmatch(r"\s*(\d{1,3})\s*", following_line)
+                if numeric_line:
+                    total_points = int(numeric_line.group(1))
                     break
-            excerpt = " · ".join(lines[index:end])
-            point_match = re.search(r"(\d{1,3})\s*(?:points?|pts?)\b", excerpt, re.IGNORECASE)
-            if not point_match:
-                point_match = re.search(r"\b(?:points?|pts?)\s*[:=]?\s*(\d{1,3})\b", excerpt, re.IGNORECASE)
-            if point_match:
-                value = f"{point_match.group(1)} points"
-            else:
-                numbers = re.findall(r"\b(\d{1,3})\b", excerpt)
-                value = f"{numbers[-1]} points" if numbers else excerpt[:240]
-            breakdown.append({"factor": label, "value": value})
-            break
-    total = re.search(r"(?:total\s+(?:EOI\s+)?points|points\s+total|total\s+score|points\s+score)[^\d]{0,30}(\d{1,3})", text, re.IGNORECASE)
-    if not total:
-        total = re.search(r"\btotal\b[^\d]{0,30}(\d{1,3})", text, re.IGNORECASE)
+                if following_line.strip():
+                    break
+        break
+
+    breakdown = []
+    total_positions = list(re.finditer(r"\btotal\b", flat_text))
+    normalized_total_start = total_positions[-1].start() if total_positions else None
+    for hit_index, (start, _, label) in enumerate(hits):
+        end = hits[hit_index + 1][0] if hit_index + 1 < len(hits) else len(flat_text)
+        if normalized_total_start is not None and normalized_total_start >= start:
+            end = min(end, normalized_total_start)
+        segment = flat_text[start:end].strip()
+        numbers = re.findall(r"\b(\d{1,3})\b", segment)
+        if numbers:
+            breakdown.append({"factor": label, "value": f"{numbers[-1]} points"})
+        elif segment:
+            breakdown.append({"factor": label, "value": segment[:240]})
+
     subclass = re.search(r"\b(?:subclass|visa subclass)\s*[:#-]?\s*(189|190|491)\b", text, re.IGNORECASE)
     if not breakdown:
         for field in form_fields:
@@ -142,11 +165,12 @@ def _points_pdf_details(pages, form_fields):
                 line = re.sub(r"\s+", " ", line).strip()
                 if line and len(breakdown) < 100:
                     breakdown.append({"factor": f"PDF detail · page {page.get('page', '')}".strip(), "value": line[:500]})
+
     return {
-        "totalPoints": int(total.group(1)) if total else None,
+        "totalPoints": total_points,
         "subclass": subclass.group(1) if subclass else "",
         "breakdown": breakdown,
-        "hasExtractedDetails": bool(breakdown or total or subclass),
+        "hasExtractedDetails": bool(breakdown or total_points is not None or subclass),
     }
 
 
