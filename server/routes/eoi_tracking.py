@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from middleware.auth import get_current_user, get_lead_scope_query
 from utils.db import db
 from utils.email_utils import send_reminder_email
+from routes.eoi import _read_pdf as _read_eoi_pdf
 
 
 router = APIRouter(prefix="/api/eoi/tracking", tags=["eoi-tracking"])
@@ -28,6 +29,7 @@ MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
 VERIFICATION_STATUSES = {"Missing", "Uploaded", "Under review", "Verified", "Rejected", "Superseded"}
 SUBCLASSES = {"189", "190", "491"}
 PDF_IMPORT_PARSER_VERSION = 3
+MAX_POINTS_PDF_BYTES = 20 * 1024 * 1024
 REMINDER_DAYS = [180, 90, 60, 30, 14, 7, 1]
 EOI_STATUSES = {"Draft", "Submitted", "Active", "Invited", "Application lodged", "Expired", "Withdrawn", "EOI submitted"}
 
@@ -188,6 +190,8 @@ def _record_lead(record, user=None):
 
 def _serialize(record, include_pdf_details=True):
     result = dict(record)
+    if result.get("pointsPdf"):
+        result["pointsPdf"] = {key: value for key, value in result["pointsPdf"].items() if key != "gridFsId"}
     if not include_pdf_details:
         result.pop("pdfFields", None)
         result.pop("pdfPages", None)
@@ -200,6 +204,56 @@ def _serialize(record, include_pdf_details=True):
     result["subclasses"] = record.get("subclasses") or []
     result["submittedPoints"] = record.get("submittedPoints") or {}
     return _json_safe(result)
+
+
+def _points_pdf_details(pages, form_fields):
+    text = "\n".join(page.get("text") or "" for page in pages)
+    lines = [re.sub(r"\s+", " ", line).strip(" \t:|-") for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    aliases = [
+        ("Age", ("age",)), ("English", ("english", "language ability")),
+        ("Skilled employment — overseas", ("overseas employment", "employment outside australia", "skilled employment overseas")),
+        ("Skilled employment — Australia", ("australian employment", "employment in australia", "skilled employment australia")),
+        ("Education", ("educational qualification", "education qualification", "highest qualification")),
+        ("Specialist education", ("specialist education",)), ("Australian study", ("australian study",)),
+        ("Regional study", ("regional study",)), ("Community language", ("community language",)),
+        ("Professional Year", ("professional year",)), ("Partner skills", ("partner skills", "partner points", "spouse skills")),
+        ("Nomination / sponsorship", ("state nomination", "nomination points", "sponsorship")),
+    ]
+    breakdown = []
+    for label, terms in aliases:
+        for index, line in enumerate(lines):
+            if not any(re.search(rf"\b{re.escape(term)}\b", line, re.IGNORECASE) for term in terms):
+                continue
+            candidates = [line]
+            if index + 1 < len(lines):
+                candidates.append(lines[index + 1])
+            excerpt = " · ".join(candidates)
+            match = re.search(r"(\d{1,3})\s*(?:points?|pts?)\b", excerpt, re.IGNORECASE)
+            value = f"{match.group(1)} points" if match else excerpt[:180]
+            breakdown.append({"factor": label, "value": value})
+            break
+    total = re.search(r"(?:total\s+(?:EOI\s+)?points|points\s+total|total\s+score|points\s+score)[^\d]{0,30}(\d{1,3})", text, re.IGNORECASE)
+    subclass = re.search(r"\b(?:subclass|visa subclass)\s*[:#-]?\s*(189|190|491)\b", text, re.IGNORECASE)
+    if not breakdown:
+        for field in form_fields:
+            label = re.sub(r"[_*]+", " ", str(field.get("label") or "")).strip()
+            value = str(field.get("value") or "").strip()
+            if label and value and len(breakdown) < 100:
+                breakdown.append({"factor": label, "value": value[:500]})
+    if not breakdown:
+        for page in pages:
+            page_lines = [line.strip() for line in (page.get("text") or "").splitlines() if line.strip()]
+            for line in page_lines:
+                if len(breakdown) >= 100:
+                    break
+                breakdown.append({"factor": f"PDF detail · page {page.get('page', '')}".strip(), "value": line[:500]})
+    return {
+        "totalPoints": int(total.group(1)) if total else None,
+        "subclass": subclass.group(1) if subclass else "",
+        "breakdown": breakdown,
+        "hasExtractedDetails": bool(breakdown or total or subclass),
+    }
 
 
 def _normal_pdf_label(value):
@@ -1243,6 +1297,51 @@ def recalculate_tracking_record(record_id: str, payload: dict = Body(default={})
     result = _calculate_and_persist(record, lead, payload.get("assessmentDate"), payload.get("projectedDate"), current_user)
     _append_history(record["_id"], "Points recalculated", current_user, {"assessmentDate": result["assessmentDate"], "projectedDate": result["projectedDate"], "rulesVersion": result["rulesVersion"]})
     return {"calculation": result}
+
+
+@router.post("/records/{record_id}/points-pdf")
+async def upload_points_pdf(record_id: str, file: UploadFile = File(...), current_user=Depends(get_current_user)):
+    record = _get_record(record_id, current_user)
+    filename = file.filename or "EOI-Points.pdf"
+    contents = await file.read(MAX_POINTS_PDF_BYTES + 1)
+    if len(contents) > MAX_POINTS_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="EOI Points PDF is too large. Maximum size is 20 MB.")
+    pages, form_fields = _read_eoi_pdf(contents, filename)
+    now = _now()
+    gridfs_store = gridfs.GridFS(db)
+    grid_file_id = gridfs_store.put(contents, filename=filename, content_type="application/pdf")
+    old_points_pdf = record.get("pointsPdf") or {}
+    points_pdf = {
+        "gridFsId": grid_file_id,
+        "fileName": filename,
+        "pageCount": len(pages),
+        "details": _points_pdf_details(pages, form_fields),
+        "uploadedAt": now,
+        "uploadedBy": str(current_user["_id"]),
+        "uploadedByName": current_user.get("name") or "Staff",
+    }
+    db.eoiTracking.update_one({"_id": record["_id"]}, {"$set": {"pointsPdf": points_pdf, "updatedAt": now}})
+    _append_history(record["_id"], "EOI Points PDF uploaded", current_user, {"fileName": filename, "pageCount": len(pages)})
+    if old_points_pdf.get("gridFsId"):
+        try:
+            gridfs_store.delete(old_points_pdf["gridFsId"])
+        except Exception:
+            pass
+    return _json_safe({key: value for key, value in points_pdf.items() if key != "gridFsId"})
+
+
+@router.get("/records/{record_id}/points-pdf")
+def open_points_pdf(record_id: str, current_user=Depends(get_current_user)):
+    record = _get_record(record_id, current_user)
+    points_pdf = record.get("pointsPdf") or {}
+    if not points_pdf.get("gridFsId"):
+        raise HTTPException(status_code=404, detail="No EOI Points PDF is uploaded for this record.")
+    try:
+        contents = gridfs.GridFS(db).get(points_pdf["gridFsId"]).read()
+    except gridfs.errors.NoFile:
+        raise HTTPException(status_code=404, detail="EOI Points PDF is no longer available.")
+    filename = points_pdf.get("fileName") or "EOI-Points.pdf"
+    return Response(contents, media_type="application/pdf", headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}"})
 
 
 @router.post("/records/{record_id}/evidence")
