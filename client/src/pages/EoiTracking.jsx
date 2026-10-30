@@ -345,20 +345,24 @@ function EoiPointsRecordTable({ records, selectedId, onSelect }) {
   return <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
     <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h3 className="font-bold text-slate-900">EOI applicants</h3><p className="mt-1 text-xs text-slate-500">Click an applicant row to open their Points & Evidence.</p></div><span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{records.length} records</span></div>
     <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-100 text-left text-sm">
-      <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 font-semibold">Applicant</th><th className="px-5 py-3 font-semibold">EOI number</th><th className="px-5 py-3 font-semibold">Subclass</th><th className="px-5 py-3 font-semibold">CRM points</th><th className="px-5 py-3 font-semibold">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead>
+      <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 font-semibold">Applicant</th><th className="px-5 py-3 font-semibold">EOI number</th><th className="px-5 py-3 font-semibold">Subclass</th><th className="px-5 py-3 font-semibold">PDF points</th><th className="px-5 py-3 font-semibold">CRM points</th><th className="px-5 py-3 font-semibold">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead>
       <tbody className="divide-y divide-slate-100">{records.length ? records.map(record => {
         const outcomes = record.calculation?.subclasses || {};
         const crmPoints = (record.subclasses || []).map(subclass => `${subclass}: ${outcomes[subclass]?.calculatedPoints ?? '—'}`).join(' · ');
+        const pdfTotal = record.pointsPdf?.details?.totalPoints;
+        const pdfSubclass = record.pointsPdf?.details?.subclass;
+        const pdfPoints = pdfTotal == null ? '—' : `${pdfSubclass || (record.subclasses || []).join('/') || 'EOI'}: ${pdfTotal}`;
         const selected = record._id === selectedId;
         return <tr key={record._id} onClick={() => onSelect(record._id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(record._id); } }} tabIndex={0} aria-selected={selected} className={`cursor-pointer outline-none transition hover:bg-sky-50 focus:bg-sky-50 ${selected ? 'bg-sky-50' : ''}`}>
           <td className="px-5 py-3.5"><p className="font-semibold text-slate-900">{record.clientName || 'Unknown applicant'}</p><p className="mt-0.5 text-xs text-slate-500">{record.sourcePdfFileName || 'EOI record'}</p></td>
           <td className="px-5 py-3.5 text-slate-700">{record.eoiNumber || '—'}</td>
           <td className="px-5 py-3.5"><div className="flex flex-wrap gap-1">{(record.subclasses || []).length ? record.subclasses.map(subclass => <span key={subclass} className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-800">{subclass}</span>) : <span className="text-slate-400">—</span>}</div></td>
+          <td className="px-5 py-3.5 text-slate-700">{pdfPoints}</td>
           <td className="px-5 py-3.5 text-slate-700">{crmPoints || '—'}</td>
           <td className="px-5 py-3.5"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{record.status || 'Draft'}</span></td>
           <td className="whitespace-nowrap px-5 py-3.5 text-right"><button type="button" onClick={event => { event.stopPropagation(); onSelect(record._id); }} className="font-semibold text-sky-800 hover:text-sky-950">Open points</button></td>
         </tr>;
-      }) : <tr><td colSpan="6" className="px-5 py-10 text-center text-sm text-slate-500">No EOI records found.</td></tr>}</tbody>
+      }) : <tr><td colSpan="7" className="px-5 py-10 text-center text-sm text-slate-500">No EOI records found.</td></tr>}</tbody>
     </table></div>
   </section>;
 }

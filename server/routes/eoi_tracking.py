@@ -1483,6 +1483,20 @@ def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=D
     _refresh_daily(current_user)
     records = list(db.eoiTracking.find(_record_query(current_user)))
     record_ids = [record["_id"] for record in records]
+    source_pdf_ids = [record.get("sourcePdfId") for record in records if record.get("sourcePdfId")]
+    points_pdfs_by_id = {}
+    if source_pdf_ids:
+        for source_pdf in db.eoiRecords.find({"_id": {"$in": source_pdf_ids}}, {"pointsPdf": 1}):
+            points_pdf = source_pdf.get("pointsPdf") or {}
+            if points_pdf.get("gridFsId"):
+                points_pdfs_by_id[str(source_pdf["_id"])] = {
+                    "fileName": points_pdf.get("fileName") or "EOI-Points.pdf",
+                    "pageCount": points_pdf.get("pageCount") or 0,
+                    "uploadedAt": points_pdf.get("uploadedAt"),
+                    "uploadedByName": points_pdf.get("uploadedByName") or "Unknown",
+                    "details": points_pdf.get("details") or {},
+                    "pdfUrl": f"/api/eoi/records/{source_pdf['_id']}/points-pdf",
+                }
     open_alerts = db.eoiTrackingAlerts.count_documents({"eoiId": {"$in": record_ids}, "resolvedAt": {"$exists": False}})
     summary = {"total": len(records), "belowThreshold": 0, "mismatched": 0, "needsReview": 0, "openAlerts": open_alerts, "expiringSoon": 0, "records": []}
     today = _now().date()
@@ -1497,7 +1511,8 @@ def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=D
         summary["belowThreshold"] += int(below)
         summary["mismatched"] += int(mismatch)
         summary["needsReview"] += int(needs)
-        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]) if record.get("leadId") else "", "sourcePdfId": str(record["sourcePdfId"]) if record.get("sourcePdfId") else "", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "subclassUnspecified": bool(record.get("subclassUnspecified")), "pdfSnapshot": record.get("pdfSnapshot") or {}, "pdfImportWarnings": record.get("pdfImportWarnings") or [], "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "sourcePdfExtracted": bool(claim.get("sourcePdfExtracted")), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
+        source_pdf_id = record.get("sourcePdfId")
+        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]) if record.get("leadId") else "", "sourcePdfId": str(source_pdf_id) if source_pdf_id else "", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "pointsPdf": points_pdfs_by_id.get(str(source_pdf_id)) if source_pdf_id else None, "subclassUnspecified": bool(record.get("subclassUnspecified")), "pdfSnapshot": record.get("pdfSnapshot") or {}, "pdfImportWarnings": record.get("pdfImportWarnings") or [], "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "sourcePdfExtracted": bool(claim.get("sourcePdfExtracted")), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
     summary["horizonDays"] = horizon_days
     return summary
 
