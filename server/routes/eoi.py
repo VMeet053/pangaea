@@ -22,7 +22,7 @@ MAX_PDF_PAGES = 100
 MAX_STORED_TEXT_BYTES = 2_000_000
 MAX_FIELDS_JSON_SIZE = 2_000_000
 CURRENT_EXTRACT_VERSION = 4
-CURRENT_POINTS_PDF_EXTRACT_VERSION = 4
+CURRENT_POINTS_PDF_EXTRACT_VERSION = 5
 
 
 class EoiField(BaseModel):
@@ -82,89 +82,89 @@ def _eoi_number(record, fields):
 
 
 def _points_pdf_details(pages, form_fields):
-    text = "\n".join(page.get("text") or "" for page in pages)
-    lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines()]
-    lines = [line for line in lines if line]
-
-    def normalized(value):
-        return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
-
-    flat_text = normalized(text)
     aliases = [
         ("Age", ("age",)),
         ("English", ("english language ability", "english")),
-        ("Overseas employment", ("years of experience in a nominated occupation overseas within the last 10 years", "nominated occupation overseas", "occupation overseas within the last 10 years", "overseas within the last 10 years", "overseas employment")),
-        ("Australian employment", ("years of experience in a nominated occupation in australia within the last 10 years", "nominated occupation in australia", "occupation in australia within the last 10 years", "in australia within the last 10 years", "australian employment")),
+        ("Overseas employment", ("nominated occupation overseas", "occupation overseas within the last 10 years", "overseas within the last 10 years", "overseas employment")),
+        ("Australian employment", ("nominated occupation in australia", "occupation in australia within the last 10 years", "in australia within the last 10 years", "australian employment")),
         ("Education", ("level of educational qualification attained", "educational qualification", "education qualification", "highest qualification", "qualification attained")),
         ("Specialist education", ("specialist education",)),
         ("Australian study", ("australian study",)),
         ("Regional study", ("regional study",)),
         ("Community language", ("community language",)),
         ("Professional Year", ("professional year",)),
-        ("Partner", ("partner qualifications", "partner skills", "partner points", "spouse skills")),
+        ("Partner", ("partner qualifications", "partner qualification", "partner skills", "partner points", "spouse skills")),
         ("Nomination / sponsorship", ("state nomination", "nomination points", "sponsorship")),
     ]
 
-    hits = []
-    for factor_index, (label, terms) in enumerate(aliases):
-        matches = []
-        for term in terms:
-            term_normalized = normalized(term)
-            match = re.search(rf"\b{re.escape(term_normalized)}\b", flat_text)
-            if match:
-                matches.append((match.start(), -len(term_normalized)))
-        if matches:
-            start, _ = min(matches)
-            hits.append((start, factor_index, label))
-    hits.sort()
-
-    total_points = None
-    total_line_index = None
-    for index, line in enumerate(lines):
-        match = re.match(r"^total\b(.*)$", line, re.IGNORECASE)
-        if not match:
-            continue
-        total_line_index = index
-        numbers = re.findall(r"\b(\d{1,3})\b", match.group(1))
-        if numbers:
-            total_points = int(numbers[-1])
-        else:
-            for following_line in lines[index + 1:index + 3]:
-                numeric_line = re.fullmatch(r"\s*(\d{1,3})\s*", following_line)
-                if numeric_line:
-                    total_points = int(numeric_line.group(1))
-                    break
-                if following_line.strip():
-                    break
-        break
+    def normalized(value):
+        return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
 
     breakdown = []
-    total_positions = list(re.finditer(r"\btotal\b", flat_text))
-    normalized_total_start = total_positions[-1].start() if total_positions else None
-    for hit_index, (start, _, label) in enumerate(hits):
-        end = hits[hit_index + 1][0] if hit_index + 1 < len(hits) else len(flat_text)
-        if normalized_total_start is not None and normalized_total_start >= start:
-            end = min(end, normalized_total_start)
-        segment = flat_text[start:end].strip()
-        numbers = re.findall(r"\b(\d{1,3})\b", segment)
-        if numbers:
-            breakdown.append({"factor": label, "value": f"{numbers[-1]} points"})
-        elif segment:
-            breakdown.append({"factor": label, "value": segment[:240]})
+    total_points = None
+    all_text = "\n".join(page.get("text") or "" for page in pages)
 
-    subclass = re.search(r"\b(?:subclass|visa subclass)\s*[:#-]?\s*(189|190|491)\b", text, re.IGNORECASE)
+    for page in pages:
+        page_text = page.get("text") or ""
+        flat_page = normalized(page_text)
+        header = re.search(r"\bcriteria\b.{0,100}\bpoints\s+bracket\b", flat_page)
+        if not header:
+            continue
+        table_text = flat_page[header.start():]
+        footer_positions = [position for term in ("pdf generated", "eoi id", "age or years of experience which would then cause") if (position := table_text.find(term)) >= 0]
+        if footer_positions:
+            table_text = table_text[:min(footer_positions)]
+
+        page_lines = [re.sub(r"\s+", " ", line).strip() for line in page_text.splitlines() if line.strip()]
+        for index, line in enumerate(page_lines):
+            total_row = re.match(r"^total\b(.*)$", line, re.IGNORECASE)
+            if not total_row:
+                continue
+            values = re.findall(r"\b(\d{1,3})\b", total_row.group(1))
+            if values:
+                total_points = int(values[-1])
+            else:
+                for next_line in page_lines[index + 1:index + 3]:
+                    number_row = re.fullmatch(r"\s*(\d{1,3})\s*", next_line)
+                    if number_row:
+                        total_points = int(number_row.group(1))
+                        break
+                    if next_line.strip():
+                        break
+            break
+        if total_points is None:
+            total_row = re.search(r"\btotal\b\D{0,20}(\d{1,3})\b", table_text, re.IGNORECASE)
+            if total_row:
+                total_points = int(total_row.group(1))
+
+        hits = []
+        for factor_index, (label, terms) in enumerate(aliases):
+            starts = []
+            for term in terms:
+                match = re.search(rf"\b{re.escape(normalized(term))}\b", table_text)
+                if match:
+                    starts.append(match.start())
+            if starts:
+                hits.append((min(starts), factor_index, label))
+        hits.sort()
+        table_total = re.search(r"\btotal\b", table_text)
+
+        for hit_index, (start, _, label) in enumerate(hits):
+            end = hits[hit_index + 1][0] if hit_index + 1 < len(hits) else len(table_text)
+            if table_total and table_total.start() >= start:
+                end = min(end, table_total.start())
+            segment = table_text[start:end]
+            numbers = re.findall(r"\b(\d{1,3})\b", segment)
+            if numbers:
+                breakdown.append({"factor": label, "value": f"{numbers[-1]} points"})
+
+    subclass = re.search(r"\b(?:subclass|visa subclass)\s*[:#-]?\s*(189|190|491)\b", all_text, re.IGNORECASE)
     if not breakdown:
         for field in form_fields:
             label = re.sub(r"[_*]+", " ", str(field.get("label") or "")).strip()
             value = str(field.get("value") or "").strip()
-            if label and value and len(breakdown) < 100:
-                breakdown.append({"factor": label, "value": value[:500]})
-    if not breakdown:
-        for page in pages:
-            for line in (page.get("text") or "").splitlines():
-                line = re.sub(r"\s+", " ", line).strip()
-                if line and len(breakdown) < 100:
-                    breakdown.append({"factor": f"PDF detail · page {page.get('page', '')}".strip(), "value": line[:500]})
+            if label and len(label) <= 100 and value and len(breakdown) < 100:
+                breakdown.append({"factor": label, "value": value[:300]})
 
     return {
         "totalPoints": total_points,
