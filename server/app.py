@@ -32,6 +32,7 @@ from routes.digio import router as digio_router
 from routes.dashboard import router as dashboard_router
 from routes.immigration import router as immigration_router
 from routes.appointments import router as appointments_router
+from routes.eoi import router as eoi_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
 
@@ -124,6 +125,7 @@ app.include_router(digio_router)
 app.include_router(dashboard_router)
 app.include_router(immigration_router)
 app.include_router(appointments_router)
+app.include_router(eoi_router)
 
 
 @app.on_event("startup")
