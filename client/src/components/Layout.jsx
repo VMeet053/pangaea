@@ -53,6 +53,12 @@ export default function Layout() {
       icon: Users,
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
+      {
+        name: 'EOI',
+        path: '/eoi/pdf-uploads',
+        icon: FileText,
+        roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+      },
     {
       name: 'Finance',
       path: '/finance',
@@ -149,9 +155,12 @@ export default function Layout() {
           {navItems.map((item) => {
             const Icon = item.icon;
             const isLeadsItem = item.path === '/leads';
+            const isEoiItem = item.path === '/eoi/pdf-uploads';
             const isActive = isLeadsItem
               ? location.pathname.startsWith('/leads') && !isTraPage
-              : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
+              : isEoiItem
+                ? location.pathname.startsWith('/eoi')
+                : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
             return (
               <React.Fragment key={item.name}>
                 <Link
@@ -181,6 +190,18 @@ export default function Layout() {
                     <BadgeCheck size={18} className="layout-tra-icon" aria-hidden="true" />
                     TRA
                   </Link>
+                )}
+                {isEoiItem && (
+                  <>
+                    <Link to="/eoi/points" className={`layout-nav-sublink ${location.pathname === '/eoi/points' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
+                      <BadgeCheck size={18} className="layout-tra-icon" aria-hidden="true" />
+                      Points &amp; Evidence
+                    </Link>
+                    <Link to="/eoi/pdf-uploads" className={`layout-nav-sublink ${location.pathname === '/eoi/pdf-uploads' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
+                      <FileText size={18} aria-hidden="true" />
+                      PDF Uploads
+                    </Link>
+                  </>
                 )}
               </React.Fragment>
             );

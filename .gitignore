@@ -1,7 +1,5 @@
 # Secrets and local runtime data
 server/.env
-.env
-.env.*
 
 # Python bytecode and caches
 __pycache__/
@@ -31,7 +29,6 @@ start_all.bat
 *.stderr.log
 
 # OS / IDE
-.vscode/
 .idea/
 .DS_Store
 Thumbs.db
@@ -42,3 +39,5 @@ Thumbs.db
 scratch/
 .uv-python/
 
+config.bat
+node_modules
