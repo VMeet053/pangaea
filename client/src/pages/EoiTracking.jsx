@@ -108,6 +108,7 @@ export default function EoiTracking() {
   const [alerts, setAlerts] = useState([]);
   const [rulesData, setRulesData] = useState(null);
   const [detail, setDetail] = useState(null);
+  const explicitPointsRecordRef = useRef('');
   const [forecastDays, setForecastDays] = useState(90);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -155,13 +156,33 @@ export default function EoiTracking() {
   }, [forecastDays, loadAlerts, loadRecords, loadSummary, pageInfo.page, section]);
 
   useEffect(() => { refresh(1); }, [section, forecastDays]);
-  useEffect(() => { const id = searchParams.get('record') || ''; if (id) loadDetail(id); else setDetail(null); }, [searchParams, loadDetail]);
+  useEffect(() => {
+    const id = searchParams.get('record') || '';
+    if (section === 'points') {
+      if (id && explicitPointsRecordRef.current === id) return;
+      explicitPointsRecordRef.current = '';
+      setDetail(null);
+      return;
+    }
+    explicitPointsRecordRef.current = '';
+    if (id) loadDetail(id); else setDetail(null);
+  }, [searchParams, loadDetail, section]);
   useEffect(() => { if (section === 'alerts') loadAlerts().catch(() => {}); }, [section, loadAlerts]);
   useEffect(() => { if (section === 'rules') axios.get(`${API}/rules`).then(response => setRulesData(response.data)).catch(() => {}); }, [section]);
 
   const visibleLeads = useMemo(() => (Array.isArray(leads) ? leads : []).filter(lead => !lead.isDeleted), [leads]);
   const activeUsers = useMemo(() => (Array.isArray(users) ? users : []).filter(person => person.isActive !== false), [users]);
-  const changeRecord = id => { if (id) { navigate(`/eoi/points?record=${encodeURIComponent(id)}`); } else { navigate('/eoi/points'); setDetail(null); } };
+  const changeRecord = id => {
+    if (id) {
+      explicitPointsRecordRef.current = id;
+      navigate(`/eoi/points?record=${encodeURIComponent(id)}`);
+      loadDetail(id);
+    } else {
+      explicitPointsRecordRef.current = '';
+      navigate('/eoi/points');
+      setDetail(null);
+    }
+  };
 
   const saveRecord = async payload => {
     setSaving(true); setError('');
