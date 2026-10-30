@@ -22,6 +22,7 @@ MAX_PDF_PAGES = 100
 MAX_STORED_TEXT_BYTES = 2_000_000
 MAX_FIELDS_JSON_SIZE = 2_000_000
 CURRENT_EXTRACT_VERSION = 4
+CURRENT_POINTS_PDF_EXTRACT_VERSION = 2
 
 
 class EoiField(BaseModel):
@@ -86,9 +87,9 @@ def _points_pdf_details(pages, form_fields):
     lines = [line for line in lines if line]
     aliases = [
         ("Age", ("age",)), ("English", ("english", "language ability")),
-        ("Overseas employment", ("overseas employment", "employment outside australia", "skilled employment overseas", "nominated occupation overseas", "occupation overseas within the last 10 years")),
-        ("Australian employment", ("australian employment", "employment in australia", "skilled employment australia", "nominated occupation in australia", "occupation in australia within the last 10 years")),
-        ("Education", ("educational qualification", "education qualification", "highest qualification", "level of educational qualification attained")),
+        ("Overseas employment", ("overseas employment", "employment outside australia", "skilled employment overseas", "nominated occupation overseas", "occupation overseas within the last 10 years", "overseas within the last 10 years")),
+        ("Australian employment", ("australian employment", "employment in australia", "skilled employment australia", "nominated occupation in australia", "occupation in australia within the last 10 years", "in australia within the last 10 years")),
+        ("Education", ("educational qualification", "education qualification", "highest qualification", "level of educational qualification attained", "qualification attained")),
         ("Specialist education", ("specialist education",)), ("Australian study", ("australian study",)),
         ("Regional study", ("regional study",)), ("Community language", ("community language",)),
         ("Professional Year", ("professional year",)), ("Partner", ("partner skills", "partner points", "partner qualifications", "spouse skills")),
@@ -416,6 +417,7 @@ async def upload_eoi_points_pdf(record_id: str, file: UploadFile = File(...), cu
         "fileName": filename,
         "pageCount": len(pages),
         "details": _points_pdf_details(pages, form_fields),
+        "detailsVersion": CURRENT_POINTS_PDF_EXTRACT_VERSION,
         "uploadedAt": now,
         "uploadedBy": str(current_user["_id"]),
         "uploadedByName": current_user.get("name") or current_user.get("email") or "Unknown",

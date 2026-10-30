@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException,
 from fastapi.responses import Response
 
 from middleware.auth import get_current_user, get_lead_scope_query
-from routes.eoi import _points_pdf_details, _read_pdf as _read_eoi_pdf
+from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _points_pdf_details, _read_pdf as _read_eoi_pdf
 from utils.db import db
 from utils.email_utils import send_reminder_email
 
@@ -205,12 +205,12 @@ def _serialize(record, include_pdf_details=True):
         points_pdf = (source_pdf or {}).get("pointsPdf") or {}
         if points_pdf.get("gridFsId"):
             details = points_pdf.get("details") or {}
-            if not details:
+            if not details or points_pdf.get("detailsVersion", 0) < CURRENT_POINTS_PDF_EXTRACT_VERSION:
                 try:
                     pdf_contents = gridfs.GridFS(db).get(points_pdf["gridFsId"]).read()
                     pages, form_fields = _read_eoi_pdf(pdf_contents, points_pdf.get("fileName") or "EOI-Points.pdf")
                     details = _points_pdf_details(pages, form_fields)
-                    db.eoiRecords.update_one({"_id": record["sourcePdfId"]}, {"$set": {"pointsPdf.details": details}})
+                    db.eoiRecords.update_one({"_id": record["sourcePdfId"]}, {"$set": {"pointsPdf.details": details, "pointsPdf.detailsVersion": CURRENT_POINTS_PDF_EXTRACT_VERSION}})
                 except (gridfs.errors.NoFile, HTTPException, KeyError):
                     details = {}
             result["pointsPdf"] = {
