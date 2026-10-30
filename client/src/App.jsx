@@ -22,6 +22,7 @@ import ClientPortal from './pages/ClientPortal';
 import Tasks from './pages/Tasks';
 import HR from './pages/HR';
 import Appointments from './pages/Appointments';
+import EoiPdfUploads from './pages/EoiPdfUploads';
 
 function App() {
   return (
@@ -46,6 +47,8 @@ function App() {
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/appointments" element={<Appointments />} />
+              <Route path="/eoi/pdf-uploads" element={<EoiPdfUploads />} />
+              <Route path="/eoi/points" element={<EoiPdfUploads pointsOnly />} />
 
               {/* CEO + Director only */}
               <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR']} />}>
