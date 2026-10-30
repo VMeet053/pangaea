@@ -86,30 +86,48 @@ def _points_pdf_details(pages, form_fields):
     lines = [line for line in lines if line]
     aliases = [
         ("Age", ("age",)), ("English", ("english", "language ability")),
-        ("Overseas employment", ("overseas employment", "employment outside australia", "skilled employment overseas")),
-        ("Australian employment", ("australian employment", "employment in australia", "skilled employment australia")),
-        ("Education", ("educational qualification", "education qualification", "highest qualification")),
+        ("Overseas employment", ("overseas employment", "employment outside australia", "skilled employment overseas", "nominated occupation overseas", "occupation overseas within the last 10 years")),
+        ("Australian employment", ("australian employment", "employment in australia", "skilled employment australia", "nominated occupation in australia", "occupation in australia within the last 10 years")),
+        ("Education", ("educational qualification", "education qualification", "highest qualification", "level of educational qualification attained")),
         ("Specialist education", ("specialist education",)), ("Australian study", ("australian study",)),
         ("Regional study", ("regional study",)), ("Community language", ("community language",)),
-        ("Professional Year", ("professional year",)), ("Partner", ("partner skills", "partner points", "spouse skills")),
+        ("Professional Year", ("professional year",)), ("Partner", ("partner skills", "partner points", "partner qualifications", "spouse skills")),
         ("Nomination / sponsorship", ("state nomination", "nomination points", "sponsorship")),
     ]
     breakdown = []
-    for label, terms in aliases:
+    def normalized(value):
+        return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+
+    def matches_factor(line, factor_index):
+        normalized_line = normalized(line)
+        return any(re.search(rf"\b{re.escape(normalized(term))}\b", normalized_line) for term in aliases[factor_index][1])
+
+    for factor_index, (label, _) in enumerate(aliases):
         for index, line in enumerate(lines):
-            if not any(re.search(rf"\b{re.escape(term)}\b", line, re.IGNORECASE) for term in terms):
+            if not matches_factor(line, factor_index):
                 continue
-            candidates = lines[index:min(len(lines), index + 3)]
-            excerpt = " · ".join(candidates)
-            match = re.search(r"(\d{1,3})\s*(?:points?|pts?)\b", excerpt, re.IGNORECASE)
-            if not match:
-                match = re.search(r"\b(?:points?|pts?)\s*[:=]?\s*(\d{1,3})\b", excerpt, re.IGNORECASE)
-            if not match:
-                match = re.search(r"\b(\d{1,3})\b", excerpt)
-            value = f"{match.group(1)} points" if match else excerpt[:240]
+            end = len(lines)
+            for candidate_index in range(index + 1, len(lines)):
+                if re.match(r"^total\b", lines[candidate_index], re.IGNORECASE) or any(
+                    matches_factor(lines[candidate_index], other_index)
+                    for other_index in range(len(aliases)) if other_index != factor_index
+                ):
+                    end = candidate_index
+                    break
+            excerpt = " · ".join(lines[index:end])
+            point_match = re.search(r"(\d{1,3})\s*(?:points?|pts?)\b", excerpt, re.IGNORECASE)
+            if not point_match:
+                point_match = re.search(r"\b(?:points?|pts?)\s*[:=]?\s*(\d{1,3})\b", excerpt, re.IGNORECASE)
+            if point_match:
+                value = f"{point_match.group(1)} points"
+            else:
+                numbers = re.findall(r"\b(\d{1,3})\b", excerpt)
+                value = f"{numbers[-1]} points" if numbers else excerpt[:240]
             breakdown.append({"factor": label, "value": value})
             break
     total = re.search(r"(?:total\s+(?:EOI\s+)?points|points\s+total|total\s+score|points\s+score)[^\d]{0,30}(\d{1,3})", text, re.IGNORECASE)
+    if not total:
+        total = re.search(r"\btotal\b[^\d]{0,30}(\d{1,3})", text, re.IGNORECASE)
     subclass = re.search(r"\b(?:subclass|visa subclass)\s*[:#-]?\s*(189|190|491)\b", text, re.IGNORECASE)
     if not breakdown:
         for field in form_fields:
