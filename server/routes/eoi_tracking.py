@@ -28,7 +28,7 @@ ALLOWED_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
 MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
 VERIFICATION_STATUSES = {"Missing", "Uploaded", "Under review", "Verified", "Rejected", "Superseded"}
 SUBCLASSES = {"189", "190", "491"}
-PDF_IMPORT_PARSER_VERSION = 5
+PDF_IMPORT_PARSER_VERSION = 6
 REMINDER_DAYS = [180, 90, 60, 30, 14, 7, 1]
 EOI_STATUSES = {"Draft", "Submitted", "Active", "Invited", "Application lodged", "Expired", "Withdrawn", "EOI submitted"}
 
@@ -245,6 +245,7 @@ def _pdf_date(value):
 
 
 def _pdf_import_data(pdf_record, lead=None):
+    manual_validity_dates = pdf_record.get("manualValidityDates") or {}
     fields = list(pdf_record.get("fields") or [])
     for field in pdf_record.get("formFields") or []:
         fields.append(field)
@@ -323,7 +324,7 @@ def _pdf_import_data(pdf_record, lead=None):
 
     assessment_answer = first("does the client have a suitable skills assessment from the relevant assessing authority", "suitable skills assessment", "skills assessment")
     assessment_authority = first("name of assessing authority", "assessing authority", "assessment authority")
-    assessment_date = _pdf_date(first("date of skills assessment", "skills assessment date", "assessment date"))
+    assessment_date = _pdf_date(manual_validity_dates.get("skillsAssessmentDate")) or _pdf_date(first("date of skills assessment", "skills assessment date", "assessment date"))
     assessment_ref = first("reference number receipt number", "reference number", "receipt number")
     if assessment_authority or assessment_date or assessment_answer.casefold() in {"yes", "suitable", "positive"}:
         add_claim("pdf-skills-assessment", "skillsAssessment", "Skills assessment (from EOI PDF)", {"authority": assessment_authority, "occupationCode": anzsco, "outcome": "Suitable" if assessment_answer.casefold() in {"yes", "suitable", "positive"} else "Other", "assessmentDate": assessment_date, "referenceNumber": assessment_ref})
@@ -338,9 +339,11 @@ def _pdf_import_data(pdf_record, lead=None):
         add_claim("pdf-education-1", "education", "Qualification (from EOI PDF)", {"qualification": qualification_text, "qualificationLevel": qualification_level, "country": first("country of qualification", "education country"), "recognitionOutcome": "Extracted from SkillSelect EOI PDF"})
 
     community_language = first("credentialled community language", "community language", "NAATI credential")
+    naati_issue_date = _pdf_date(manual_validity_dates.get("naatiDate"))
     community_expiry = _pdf_date(first("community language expiry date", "credential expiry date", "NAATI expiry date"))
-    if community_language and community_language.casefold() not in {"no", "none", "not applicable", "not claimed"}:
-        add_claim("pdf-community-language", "communityLanguage", "Credentialled community language (from EOI PDF)", {"language": community_language, "expiryDate": community_expiry})
+    if (community_language and community_language.casefold() not in {"no", "none", "not applicable", "not claimed"}) or naati_issue_date:
+        manual_date_only = not community_language or community_language.casefold() in {"no", "none", "not applicable", "not claimed"}
+        add_claim("pdf-community-language", "communityLanguage", "Credentialled community language (from EOI PDF)", {"language": "NAATI credential" if manual_date_only else community_language, "issueDate": naati_issue_date, "expiryDate": community_expiry, "manualValidityDateOnly": manual_date_only})
 
     professional_year_value = first("professional year", "professional year completion date", "professional year date")
     professional_year_date = _pdf_date(first("professional year completion date", "professional year date")) or _pdf_date(professional_year_value)
@@ -475,7 +478,8 @@ def _sync_pdf_records(user, pdf_record_id=None):
             data = _pdf_import_data(pdf_record, lead)
         existing = db.eoiTracking.find_one({"sourcePdfId": pdf_record["_id"]})
         pdf_updated = _iso(pdf_record.get("updatedAt") or pdf_record.get("createdAt"))
-        if existing and existing.get("sourcePdfUpdatedAt") == pdf_updated and existing.get("sourcePdfParserVersion") == PDF_IMPORT_PARSER_VERSION and (str(existing.get("leadId") or "") == str((lead or {}).get("_id") or "")):
+        manual_validity_dates = pdf_record.get("manualValidityDates") or {"skillsAssessmentDate": "", "naatiDate": ""}
+        if existing and existing.get("sourcePdfUpdatedAt") == pdf_updated and existing.get("sourcePdfParserVersion") == PDF_IMPORT_PARSER_VERSION and existing.get("sourcePdfManualValidityDates", {"skillsAssessmentDate": "", "naatiDate": ""}) == manual_validity_dates and (str(existing.get("leadId") or "") == str((lead or {}).get("_id") or "")):
             continue
 
         imported_claims = data["claims"]
@@ -504,6 +508,7 @@ def _sync_pdf_records(user, pdf_record_id=None):
             "sourcePdfFileName": pdf_record.get("fileName") or "EOI.pdf",
             "sourcePdfUpdatedAt": pdf_updated,
             "sourcePdfParserVersion": PDF_IMPORT_PARSER_VERSION,
+            "sourcePdfManualValidityDates": manual_validity_dates,
             "pdfSnapshot": data["pdfSnapshot"],
             "pdfFields": data["pdfFields"],
             "pdfPages": data["pdfPages"],
@@ -600,11 +605,15 @@ def _claim_expiry_date(claim):
     if claim.get("category") == "skillsAssessment":
         assessed_on = _as_date(details.get("assessmentDate"))
         if assessed_on:
-            expiry_dates.append(_add_years(assessed_on, 3))
+            expiry_dates.append(_add_years(assessed_on, 2))
     if claim.get("category") == "english":
         test_date = _as_date(details.get("testDate"))
         if test_date:
             expiry_dates.append(_add_years(test_date, 3))
+    if claim.get("category") == "communityLanguage":
+        issue_date = _as_date(details.get("issueDate"))
+        if issue_date:
+            expiry_dates.append(_add_years(issue_date, 5))
     expiry_dates = [value for value in expiry_dates if value]
     return min(expiry_dates) if expiry_dates else None
 
@@ -864,7 +873,9 @@ def _within_months(value, on_date, months):
 
 def _credential_valid(claim, on_date):
     details = claim.get("details") or {}
-    expiry = _as_date(details.get("expiryDate") or claim.get("validUntil"))
+    if details.get("manualValidityDateOnly"):
+        return False
+    expiry = _claim_expiry_date(claim)
     return bool(expiry and expiry >= on_date)
 
 
@@ -1034,18 +1045,21 @@ def _refresh_record_alerts(record, lead, result):
         for issue in outcome.get("eligibilityIssues", []):
             kind = "age-eligibility" if "under 45" in issue else "eligibility-review"
             _upsert_alert(record, kind, f"subclass-{subclass}-{issue}", _now().date(), "Eligibility review required", f"Subclass {subclass}: {issue}", {"calculated": outcome.get("calculatedPoints")}, "critical" if kind == "age-eligibility" else "high")
+    expected_expiry_dates = {}
     for claim in record.get("claims", []):
         details = claim.get("details") or {}
-        pdf_english_test = (
+        pdf_validity_date = (
             claim.get("sourcePdfExtracted")
-            and claim.get("category") == "english"
             and claim.get("verificationStatus") in {"Uploaded", "Under review", "Verified"}
-            and _as_date(details.get("testDate"))
+            and ((claim.get("category") == "english" and _as_date(details.get("testDate")))
+                 or (claim.get("category") == "skillsAssessment" and _as_date(details.get("assessmentDate")))
+                 or (claim.get("category") == "communityLanguage" and _as_date(details.get("issueDate"))))
         )
-        if claim.get("verificationStatus") != "Verified" and not pdf_english_test:
+        if claim.get("verificationStatus") != "Verified" and not pdf_validity_date:
             continue
         expiry = _claim_expiry_date(claim)
         if expiry:
+            expected_expiry_dates[str(claim.get("id") or "")] = expiry.isoformat()
             title = f"{claim.get('title') or claim.get('category') or 'Evidence'} expiry approaching"
             _upsert_alert(record, "evidence-expiry", claim.get("id"), expiry, title, f"Review {claim.get('title') or claim.get('category') or 'this evidence'} before {expiry.isoformat()}.", {"claim": claim.get("title"), "category": claim.get("category"), "points": claim.get("points", 0)}, "high")
         if claim.get("category") == "professionalYear" and _as_date(details.get("completionDate")):
@@ -1056,6 +1070,11 @@ def _refresh_record_alerts(record, lead, result):
             if employment_start and _integer(details.get("hoursPerWeek")) >= 20 and _flag(details.get("relatedOccupation")) and _flag(details.get("paid")) and _flag(details.get("remunerationVerified")):
                 leaves_window = _add_years(employment_start, 10) + timedelta(days=1)
                 _upsert_alert(record, "employment-window-expiry", claim.get("id"), leaves_window, "Employment period leaving the 10-year points window", f"The employment period starting {employment_start.isoformat()} will no longer count in the rolling 10-year window after {leaves_window.isoformat()}. Review the projected points and evidence.", {"category": "employment", "startDate": employment_start.isoformat()}, "medium")
+
+    for alert in db.eoiTrackingAlerts.find({"eoiId": record["_id"], "eventType": "evidence-expiry", "resolvedAt": {"$exists": False}}):
+        expected_expiry = expected_expiry_dates.get(str(alert.get("sourceRecordId") or ""))
+        if expected_expiry != alert.get("eventDate"):
+            db.eoiTrackingAlerts.delete_one({"_id": alert["_id"]})
 
     pdf_snapshot = record.get("pdfSnapshot") or {}
     birth = _as_date(pdf_snapshot.get("dateOfBirth") or lead.get("dateOfBirth") or lead.get("dob"))

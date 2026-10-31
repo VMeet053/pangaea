@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from io import BytesIO
 from urllib.parse import quote
 
@@ -34,6 +34,11 @@ class EoiField(BaseModel):
 
 class EoiRecordUpdate(BaseModel):
     fields: list[EoiField] = Field(max_length=1000)
+
+
+class EoiValidityDates(BaseModel):
+    skillsAssessmentDate: str = ""
+    naatiDate: str = ""
 
 
 def _check_access(current_user):
@@ -190,6 +195,7 @@ def _serialize_record(record, include_details=False):
         "eoiNumber": _eoi_number(record, fields),
         "createdAt": record.get("createdAt").isoformat() if record.get("createdAt") else None,
         "createdByName": record.get("createdByName") or "Unknown",
+        "manualValidityDates": record.get("manualValidityDates") or {"skillsAssessmentDate": "", "naatiDate": ""},
         "pdfUrl": f"/api/eoi/records/{record['_id']}/pdf",
     }
     points_pdf = record.get("pointsPdf") or {}
@@ -415,6 +421,25 @@ def update_eoi_record(record_id: str, update: EoiRecordUpdate, current_user=Depe
     )
     record["fields"] = fields
     return _serialize_record(record, include_details=True)
+
+
+@router.patch("/records/{record_id}/validity-dates")
+def update_eoi_validity_dates(record_id: str, payload: EoiValidityDates, current_user=Depends(get_current_user)):
+    record = _find_record(record_id, current_user)
+    validity_dates = {}
+    for key, label in (("skillsAssessmentDate", "Skills assessment date"), ("naatiDate", "NAATI date")):
+        value = str(getattr(payload, key) or "").strip()
+        if not value:
+            validity_dates[key] = ""
+            continue
+        try:
+            validity_dates[key] = date.fromisoformat(value).isoformat()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Enter a valid {label}.") from exc
+    # Keep the PDF content timestamp unchanged; EOI Tracking compares manual dates separately.
+    db.eoiRecords.update_one({"_id": record["_id"]}, {"$set": {"manualValidityDates": validity_dates, "manualValidityDatesUpdatedAt": datetime.now(timezone.utc)}})
+    record["manualValidityDates"] = validity_dates
+    return _serialize_record(record)
 
 
 @router.get("/records/{record_id}/pdf")
