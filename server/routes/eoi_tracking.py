@@ -28,7 +28,7 @@ ALLOWED_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
 MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
 VERIFICATION_STATUSES = {"Missing", "Uploaded", "Under review", "Verified", "Rejected", "Superseded"}
 SUBCLASSES = {"189", "190", "491"}
-PDF_IMPORT_PARSER_VERSION = 4
+PDF_IMPORT_PARSER_VERSION = 5
 REMINDER_DAYS = [180, 90, 60, 30, 14, 7, 1]
 EOI_STATUSES = {"Draft", "Submitted", "Active", "Invited", "Application lodged", "Expired", "Withdrawn", "EOI submitted"}
 
@@ -317,8 +317,9 @@ def _pdf_import_data(pdf_record, lead=None):
             if re.search(rf"\b{level}\s+English\b", all_text, re.I):
                 english_level = level
                 break
-    if english_level in {"Competent", "Proficient", "Superior"}:
-        add_claim("pdf-english", "english", "English language (from EOI PDF)", {"level": english_level, "evidenceType": "languageTest", "testProvider": first("english test", "english test provider", "test provider"), "testDate": _pdf_date(first("english test date", "test date")), "reportNumber": first("english test report number", "report number"), "providerValidUntil": _pdf_date(first("provider validity until")), "migrationValidUntil": _pdf_date(first("migration validity until"))})
+    english_test_date = _pdf_date(first("english test date", "date of test", "date of test (dd/mm/yyyy)", "test date", "test date (dd/mm/yyyy)"))
+    if english_level in {"Competent", "Proficient", "Superior"} or english_test_date:
+        add_claim("pdf-english", "english", "English language (from EOI PDF)", {"level": english_level if english_level in {"Competent", "Proficient", "Superior"} else "Unknown", "evidenceType": "languageTest", "testProvider": first("english test", "english test provider", "test provider", "name of test"), "testDate": english_test_date, "reportNumber": first("english test report number", "test reference number", "report number"), "providerValidUntil": _pdf_date(first("provider validity until")), "migrationValidUntil": _pdf_date(first("migration validity until"))})
 
     assessment_answer = first("does the client have a suitable skills assessment from the relevant assessing authority", "suitable skills assessment", "skills assessment")
     assessment_authority = first("name of assessing authority", "assessing authority", "assessment authority")
@@ -600,6 +601,10 @@ def _claim_expiry_date(claim):
         assessed_on = _as_date(details.get("assessmentDate"))
         if assessed_on:
             expiry_dates.append(_add_years(assessed_on, 3))
+    if claim.get("category") == "english":
+        test_date = _as_date(details.get("testDate"))
+        if test_date:
+            expiry_dates.append(_add_years(test_date, 3))
     expiry_dates = [value for value in expiry_dates if value]
     return min(expiry_dates) if expiry_dates else None
 
@@ -1030,9 +1035,15 @@ def _refresh_record_alerts(record, lead, result):
             kind = "age-eligibility" if "under 45" in issue else "eligibility-review"
             _upsert_alert(record, kind, f"subclass-{subclass}-{issue}", _now().date(), "Eligibility review required", f"Subclass {subclass}: {issue}", {"calculated": outcome.get("calculatedPoints")}, "critical" if kind == "age-eligibility" else "high")
     for claim in record.get("claims", []):
-        if claim.get("verificationStatus") != "Verified":
-            continue
         details = claim.get("details") or {}
+        pdf_english_test = (
+            claim.get("sourcePdfExtracted")
+            and claim.get("category") == "english"
+            and claim.get("verificationStatus") in {"Uploaded", "Under review", "Verified"}
+            and _as_date(details.get("testDate"))
+        )
+        if claim.get("verificationStatus") != "Verified" and not pdf_english_test:
+            continue
         expiry = _claim_expiry_date(claim)
         if expiry:
             title = f"{claim.get('title') or claim.get('category') or 'Evidence'} expiry approaching"
