@@ -431,57 +431,60 @@ export default function Eoi() {
             <p className="mt-1 text-sm text-slate-500">Upload an EOI PDF, review the extracted details, then choose “Save EOI”.</p>
           </div>
             : <div className="divide-y divide-slate-100">
-              {records.map(record => <article key={record._id} className={`grid gap-4 p-4 transition sm:p-5 xl:grid-cols-[minmax(0,1fr)_minmax(350px,1.15fr)_minmax(220px,0.8fr)] ${selectedRecord?._id === record._id ? 'bg-sky-50/70' : 'hover:bg-slate-50/70'}`}>
-                <div className="min-w-0">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><FileText size={19} /></div>
-                    <div className="min-w-0 pt-0.5">
-                      <h3 className="truncate font-semibold text-slate-900" title={record.applicantName || record.fileName}>{record.applicantName || record.fileName}</h3>
-                      <p className="mt-0.5 truncate text-xs text-slate-500" title={record.fileName}>{record.fileName}</p>
+              {records.map(record => <article key={record._id} className={`px-5 py-4 transition sm:px-6 ${selectedRecord?._id === record._id ? 'bg-sky-50/60' : 'hover:bg-slate-50/70'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><FileText size={19} /></div>
+                      <div className="min-w-0">
+                        <h3 className="truncate font-semibold text-slate-900" title={record.applicantName || record.fileName}>{record.applicantName || record.fileName}</h3>
+                        <p className="mt-0.5 truncate text-xs text-slate-500" title={record.fileName}>{record.fileName}</p>
+                      </div>
+                    </div>
+                    <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+                      <div className="flex items-baseline gap-1.5"><dt className="text-slate-400">EOI</dt><dd className="font-medium text-slate-700">{record.eoiNumber || '—'}</dd></div>
+                      <div className="flex items-baseline gap-1.5"><dt className="text-slate-400">Pages</dt><dd className="font-medium text-slate-700">{record.pageCount || '—'}</dd></div>
+                      <div className="flex items-baseline gap-1.5"><dt className="text-slate-400">Uploaded by</dt><dd className="max-w-32 truncate font-medium text-slate-700" title={record.createdByName || '—'}>{record.createdByName || '—'}</dd></div>
+                      <div className="flex items-baseline gap-1.5"><dt className="text-slate-400">Saved</dt><dd className="font-medium text-slate-700">{formatDate(record.createdAt)}</dd></div>
+                    </dl>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button type="button" onClick={() => openRecord(record._id)} disabled={openingId === record._id || deletingId === record._id} className="inline-flex items-center justify-center rounded-lg bg-sky-800 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-sky-900 disabled:cursor-wait disabled:opacity-60">
+                      {openingId === record._id ? <><Loader2 size={15} className="mr-1.5 animate-spin" />Opening…</> : 'Open details'}
+                    </button>
+                    <button type="button" onClick={event => deleteRecord(event, record)} disabled={deletingId === record._id || openingId === record._id} aria-label={`Delete ${record.fileName}`} title="Delete EOI" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-wait disabled:opacity-60">
+                      {deletingId === record._id ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-5 border-t border-slate-100 pt-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(230px,0.85fr)]">
+                  <div className="min-w-0">
+                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <h4 className="text-sm font-semibold text-slate-800">Validity dates</h4>
+                      <p className="text-xs text-slate-500">Reminders appear 30 days before expiry.</p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                      <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">Skills assessment <span className="text-slate-400">· 2 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.skillsAssessmentDate || ''} onChange={event => updateValidityDate(record._id, 'skillsAssessmentDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
+                      <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">NAATI issue date <span className="text-slate-400">· 5 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.naatiDate || ''} onChange={event => updateValidityDate(record._id, 'naatiDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
+                      <button type="button" onClick={event => saveValidityDates(event, record)} disabled={savingValidityDatesId === record._id} className="inline-flex items-center justify-center gap-2 rounded-lg border border-sky-800 bg-sky-800 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-sky-900 disabled:cursor-wait disabled:opacity-60 sm:col-span-2 xl:col-span-1 xl:self-end">
+                        {savingValidityDatesId === record._id ? <><Loader2 size={15} className="animate-spin" />Saving…</> : <><Save size={15} />Save dates</>}
+                      </button>
                     </div>
                   </div>
-                  <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl bg-slate-50 p-3">
-                    <div className="min-w-0"><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-400">EOI number</dt><dd className="mt-0.5 truncate text-sm font-medium text-slate-700">{record.eoiNumber || '—'}</dd></div>
-                    <div><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Pages</dt><dd className="mt-0.5 text-sm font-medium text-slate-700">{record.pageCount || '—'}</dd></div>
-                    <div className="min-w-0"><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Uploaded by</dt><dd className="mt-0.5 truncate text-sm font-medium text-slate-700" title={record.createdByName || '—'}>{record.createdByName || '—'}</dd></div>
-                    <div><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Saved on</dt><dd className="mt-0.5 text-sm font-medium text-slate-700">{formatDate(record.createdAt)}</dd></div>
-                  </dl>
-                </div>
 
-                <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-                  <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-                    <div><h4 className="text-sm font-semibold text-slate-800">Validity dates</h4><p className="mt-0.5 text-xs text-slate-500">Reminders are raised 30 days before expiry.</p></div>
-                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">Manual entry</span>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">Skills assessment <span className="text-slate-400">· 2 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.skillsAssessmentDate || ''} onChange={event => updateValidityDate(record._id, 'skillsAssessmentDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
-                    <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">NAATI issue date <span className="text-slate-400">· 5 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.naatiDate || ''} onChange={event => updateValidityDate(record._id, 'naatiDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
-                  </div>
-                  <button type="button" onClick={event => saveValidityDates(event, record)} disabled={savingValidityDatesId === record._id} className="mt-3 inline-flex items-center justify-center gap-2 rounded-lg bg-sky-800 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-900 disabled:cursor-wait disabled:opacity-60">
-                    {savingValidityDatesId === record._id ? <><Loader2 size={15} className="animate-spin" />Saving dates…</> : <><Save size={15} />Save dates</>}
-                  </button>
-                </div>
-
-                <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4">
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-semibold text-slate-800">EOI Points PDF</h4>
-                    {record.pointsPdf ? <div className="mt-2 min-w-0">
-                      <a href={record.pointsPdf.pdfUrl} target="_blank" rel="noreferrer" className="block truncate text-sm font-semibold text-sky-800 hover:text-sky-950" title={record.pointsPdf.fileName}>{record.pointsPdf.fileName}</a>
-                      <p className="mt-0.5 text-xs text-slate-500">{record.pointsPdf.pageCount || '—'} page(s)</p>
-                    </div> : <p className="mt-1 text-xs text-slate-500">No points document uploaded</p>}
-                    <label className={`mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900 ${uploadingPointsId === record._id ? 'pointer-events-none opacity-60' : ''}`}>
-                      {uploadingPointsId === record._id ? <><Loader2 size={14} className="animate-spin" />Uploading…</> : <><Upload size={14} />{record.pointsPdf ? 'Replace PDF' : 'Upload points PDF'}</>}
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 xl:border-l xl:border-slate-100 xl:pl-5">
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">EOI Points PDF</h4>
+                      {record.pointsPdf ? <div className="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <a href={record.pointsPdf.pdfUrl} target="_blank" rel="noreferrer" className="max-w-full truncate text-sm font-semibold text-sky-800 hover:text-sky-950" title={record.pointsPdf.fileName}>{record.pointsPdf.fileName}</a>
+                        <span className="text-xs text-slate-500">{record.pointsPdf.pageCount || '—'} page(s)</span>
+                      </div> : <p className="mt-1 text-sm text-slate-500">No points document uploaded</p>}
+                    </div>
+                    <label className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600 transition hover:text-sky-800 ${uploadingPointsId === record._id ? 'pointer-events-none opacity-60' : ''}`}>
+                      {uploadingPointsId === record._id ? <><Loader2 size={14} className="animate-spin" />Uploading…</> : <><Upload size={14} />{record.pointsPdf ? 'Replace PDF' : 'Upload PDF'}</>}
                       <input type="file" accept="application/pdf,.pdf" className="hidden" disabled={uploadingPointsId === record._id} onChange={event => uploadPointsPdf(event, record)} />
                     </label>
-                  </div>
-                  <div className="mt-auto flex gap-2 border-t border-slate-100 pt-4 sm:justify-end xl:mt-5">
-                    <button type="button" onClick={() => openRecord(record._id)} disabled={openingId === record._id || deletingId === record._id} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sky-800 px-3 py-2 text-sm font-semibold text-white transition hover:bg-sky-900 disabled:cursor-wait disabled:opacity-60 sm:flex-none">
-                      {openingId === record._id ? <><Loader2 size={15} className="animate-spin" />Opening…</> : 'Open details'}
-                    </button>
-                    <button type="button" onClick={event => deleteRecord(event, record)} disabled={deletingId === record._id || openingId === record._id} aria-label={`Delete ${record.fileName}`} title="Delete EOI" className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-wait disabled:opacity-60">
-                      {deletingId === record._id ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
-                      Delete
-                    </button>
                   </div>
                 </div>
               </article>)}
