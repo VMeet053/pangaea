@@ -28,7 +28,7 @@ ALLOWED_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
 MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
 VERIFICATION_STATUSES = {"Missing", "Uploaded", "Under review", "Verified", "Rejected", "Superseded"}
 SUBCLASSES = {"189", "190", "491"}
-PDF_IMPORT_PARSER_VERSION = 3
+PDF_IMPORT_PARSER_VERSION = 4
 REMINDER_DAYS = [180, 90, 60, 30, 14, 7, 1]
 EOI_STATUSES = {"Draft", "Submitted", "Active", "Invited", "Application lodged", "Expired", "Withdrawn", "EOI submitted"}
 
@@ -269,7 +269,7 @@ def _pdf_import_data(pdf_record, lead=None):
     given_names = first("given names", "given name", "first name")
     family_name = first("family name", "surname", "last name")
     applicant_name = applicant_name or " ".join(item for item in (given_names, family_name) if item)
-    dob = _pdf_date(first("date of birth", "birth date"))
+    dob = _pdf_date(first("date of birth", "date of birth (dd/mm/yyyy)", "birth date"))
     email = first("email", "email address")
     phone = first("phone", "phone number", "mobile", "mobile number")
     citizenship = first("citizenship", "country of citizenship", "nationality", "country of passport")
@@ -1512,7 +1512,7 @@ def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=D
         summary["mismatched"] += int(mismatch)
         summary["needsReview"] += int(needs)
         source_pdf_id = record.get("sourcePdfId")
-        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]) if record.get("leadId") else "", "sourcePdfId": str(source_pdf_id) if source_pdf_id else "", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "pointsPdf": points_pdfs_by_id.get(str(source_pdf_id)) if source_pdf_id else None, "subclassUnspecified": bool(record.get("subclassUnspecified")), "pdfSnapshot": record.get("pdfSnapshot") or {}, "pdfImportWarnings": record.get("pdfImportWarnings") or [], "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "sourcePdfExtracted": bool(claim.get("sourcePdfExtracted")), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
+        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]) if record.get("leadId") else "", "sourcePdfId": str(source_pdf_id) if source_pdf_id else "", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "pointsPdf": points_pdfs_by_id.get(str(source_pdf_id)) if source_pdf_id else None, "subclassUnspecified": bool(record.get("subclassUnspecified")), "pdfSnapshot": record.get("pdfSnapshot") or {}, "dateOfBirth": (record.get("clientSnapshot") or {}).get("dateOfBirth") or (record.get("pdfSnapshot") or {}).get("dateOfBirth") or "", "pdfImportWarnings": record.get("pdfImportWarnings") or [], "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "sourcePdfExtracted": bool(claim.get("sourcePdfExtracted")), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
     summary["horizonDays"] = horizon_days
     return summary
 

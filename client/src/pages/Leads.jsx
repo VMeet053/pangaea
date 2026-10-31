@@ -407,11 +407,11 @@ export default function Leads() {
             <label className="block text-xs font-semibold text-slate-500 mb-1">All Services</label>
             <select value={serviceFilter} onChange={e => { setServiceFilter(e.target.value); setCurrentPage(1); }} className="w-full text-sm border border-slate-200 rounded-lg py-2 px-3 focus:ring-sky-500 focus:border-sky-500">
               <option value="">All Services</option>
+              <option value="AUSTRALIA">Australia Visa</option>
               <option value="CANADA">Canada Visa</option>
               <option value="USA">USA Visa</option>
               <option value="UK">UK Visa</option>
               <option value="EUROPE">Europe Visa</option>
-              <option value="AUSTRALIA">Australia Visa</option>
               <option value="OTHER">Other</option>
             </select>
           </div>
