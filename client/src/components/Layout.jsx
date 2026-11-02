@@ -53,12 +53,6 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
-      name: 'My Profile',
-      path: '/profile',
-      icon: User,
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
-    },
-    {
       name: 'Leads',
       path: '/leads',
       icon: Users,
@@ -144,6 +138,12 @@ export default function Layout() {
       path: '/activity-logs',
       icon: History,
       roles: ['CEO'],
+    },
+    {
+      name: 'My Profile',
+      path: '/profile',
+      icon: User,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
   ];
 
