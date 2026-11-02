@@ -1156,7 +1156,7 @@ def _lead_identity_values(lead: dict) -> dict:
     passport = re.sub(r"[^A-Z0-9]", "", str(lead.get("passportNumber") or "").upper())
     if len(passport) >= 5:
         passports.add(passport)
-    return {"emails": emails, "phones": phones, "passports": passports, "name": name, "dateOfBirth": date_of_birth}
+    return {"emails": emails, "phones": phones, "passports": passports, "name": name, "rawName": str(raw_name).strip(), "dateOfBirth": date_of_birth}
 
 
 def _lead_identity_query(identity: dict) -> dict:
@@ -1175,6 +1175,10 @@ def _lead_identity_query(identity: dict) -> dict:
         clauses.extend((
             {"passportNumber": {"$regex": f"^\\s*{passport_pattern}\\s*$", "$options": "i"}},
         ))
+    if identity["name"]:
+        raw_name = re.sub(r"\s+", " ", identity["rawName"])
+        name_pattern = r"^\s*" + r"\s+".join(re.escape(part) for part in raw_name.split()) + r"\s*$"
+        clauses.append({"fullName": {"$regex": name_pattern, "$options": "i"}})
     return {"$or": clauses} if clauses else {}
 
 
@@ -1182,16 +1186,18 @@ def _same_lead_identity(candidate: dict, identity: dict) -> bool:
     candidate_values = _lead_identity_values(candidate)
     if identity["passports"] & candidate_values["passports"]:
         return True
-    has_contact_match = bool(identity["emails"] & candidate_values["emails"]) or any(
+    if identity["emails"] & candidate_values["emails"]:
+        return True
+    if any(
         left == right or (min(len(left), len(right)) >= 8 and (left.endswith(right) or right.endswith(left)))
         for left in identity["phones"]
         for right in candidate_values["phones"]
-    )
-    if not has_contact_match:
-        return False
-    if not identity["name"] or not candidate_values["name"] or identity["name"] == candidate_values["name"]:
+    ):
         return True
-    return bool(identity["dateOfBirth"] and identity["dateOfBirth"] == candidate_values["dateOfBirth"])
+    if identity["name"] and identity["name"] == candidate_values["name"] and identity["dateOfBirth"] and identity["dateOfBirth"] == candidate_values["dateOfBirth"]:
+        return True
+    has_contact_identity = any(identity[key] or candidate_values[key] for key in ("emails", "phones", "passports"))
+    return not has_contact_identity and bool(identity["name"] and identity["name"] == candidate_values["name"])
 
 
 def _lead_has_service(lead: dict, service_type: str, product_line: str) -> bool:
@@ -1223,11 +1229,31 @@ def _find_duplicate_service_lead(lead: dict, service_type: str, product_line: st
     return None
 
 
+def _find_duplicate_client_lead(lead: dict, exclude_id=None):
+    identity = _lead_identity_values(lead)
+    query = _lead_identity_query(identity)
+    if not query:
+        return None
+    for candidate in db.leads.find(query):
+        if exclude_id and str(candidate.get("_id")) == str(exclude_id):
+            continue
+        if _same_lead_identity(candidate, identity):
+            return candidate
+    return None
+
+
 def _duplicate_service_error(service_type: str, product_line: str):
     label = "TRA" if service_type.strip().casefold() == "tra" else (product_line or service_type or "requested").strip()
     return HTTPException(
         status_code=409,
         detail=f"This client already has a {label} lead/service. Open the existing lead instead of creating a duplicate.",
+    )
+
+
+def _duplicate_client_error():
+    return HTTPException(
+        status_code=409,
+        detail="This client already has a lead. Open the existing lead and add the service there instead of creating a duplicate.",
     )
 
 
@@ -1256,9 +1282,8 @@ async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(g
             if not branch or branch.get("country") != current_user.get("country"):
                 raise HTTPException(status_code=403, detail="Directors can only create leads for branches in their country")
 
-    service_type = "TRA" if is_tra_lead(lead_dict) else str(lead_dict.get("serviceType") or "")
-    if _find_duplicate_service_lead(lead_dict, service_type, str(lead_dict.get("productLine") or "")):
-        raise _duplicate_service_error(service_type, str(lead_dict.get("productLine") or ""))
+    if _find_duplicate_client_lead(lead_dict):
+        raise _duplicate_client_error()
 
     lead_dict["branchId"] = ObjectId(lead.branchId)
     if lead.ownerId:
@@ -2348,27 +2373,22 @@ def duplicate_lead(
     if _find_duplicate_service_lead(lead, requested_type, req.productLine):
         raise _duplicate_service_error(requested_type, req.productLine)
 
-    new_lead = dict(lead)
-    new_lead.pop("_id", None)
-    max_lead = db.leads.find_one(sort=[("leadNo", -1)])
-    new_lead["leadNo"] = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
-    _assign_branch_lead_code(new_lead)
-
-    new_lead["productLine"] = req.productLine
-    if req.serviceType:
-        new_lead["serviceType"] = req.serviceType
-        new_lead["preferredVisa"] = {
-            "Student Visa": "Student", "Visitor Visa": "Visitor", "PR Visa": "PR",
-            "Work Permit": "Work Permit", "TRA": "TRA", "Other": "Other",
-        }[req.serviceType]
-    new_lead["ownerId"] = ObjectId(req.ownerId)
-    new_lead["leadStatus"] = "NEW"
-    new_lead["createdAt"] = datetime.now(timezone.utc)
-    new_lead["updatedAt"] = datetime.now(timezone.utc)
-    new_lead["createdBy"] = current_user["_id"]
-
-    if req.comments:
-        new_lead["notes"] = req.comments
+    now = datetime.now(timezone.utc)
+    services = [dict(service) for service in (lead.get("services") or []) if isinstance(service, dict)]
+    if not services:
+        original_service = {
+            "productLine": lead.get("productLine") or "",
+            "assignTo": str(lead.get("ownerId") or ""),
+            "leadStatus": lead.get("leadStatus") or "NEW",
+            "leadQuality": lead.get("leadQuality") or "",
+            "source": lead.get("source") or "",
+            "comments": lead.get("notes") or lead.get("comments") or "",
+        }
+        if lead.get("serviceType"):
+            original_service["serviceType"] = lead["serviceType"]
+        if lead.get("skillsAssessmentBody"):
+            original_service["skillsAssessmentBody"] = lead["skillsAssessmentBody"]
+        services.append(original_service)
 
     new_service = {
         "productLine": req.productLine,
@@ -2378,11 +2398,9 @@ def duplicate_lead(
         "source": lead.get("source", "WEBSITE"),
         "comments": req.comments or ""
     }
-    new_lead["services"] = [new_service]
     if req.serviceType:
         new_service["serviceType"] = req.serviceType
     if req.skillsAssessmentBody:
-        new_lead["skillsAssessmentBody"] = req.skillsAssessmentBody
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
     if req.serviceType == "TRA":
         security_qa = req.traSecurityQA or []
@@ -2394,56 +2412,52 @@ def duplicate_lead(
             "traSecurityQuestion": first_security_qa.get("question", ""),
             "traSecurityAnswer": first_security_qa.get("answer", ""),
         }
-        new_lead.update(credentials)
         new_service.update(credentials)
 
-    result = db.leads.insert_one(new_lead)
+    services.append(new_service)
+    updates = {"services": services, "updatedAt": now}
+    if req.serviceType == "TRA":
+        updates.update(credentials)
+        updates["skillsAssessmentBody"] = req.skillsAssessmentBody
+    db.leads.update_one({"_id": lead["_id"]}, {"$set": updates})
     from utils.student_pipeline import ensure_student_case
-    ensure_student_case(db, {**new_lead, "_id": result.inserted_id}, current_user["_id"])
-    new_id = str(result.inserted_id)
+    ensure_student_case(db, {**lead, **updates}, current_user["_id"])
+    new_id = str(lead["_id"])
 
     # Audit log
     db.activities.insert_one({
         "leadId": ObjectId(lead_id),
         "userId": ObjectId(current_user["_id"]),
         "type": "SYSTEM",
-        "body": f"Duplicated lead for service {req.productLine}. New Lead ID: {new_id}",
-        "createdAt": datetime.now(timezone.utc)
-    })
-
-    db.activities.insert_one({
-        "leadId": ObjectId(new_id),
-        "userId": ObjectId(current_user["_id"]),
-        "type": "SYSTEM",
-        "body": f"Lead created by duplication from original Lead ID: {lead_id} with service {req.productLine}",
-        "createdAt": datetime.now(timezone.utc)
+        "body": f"Added {req.serviceType or 'service'} service for {req.productLine} to this lead.",
+        "createdAt": now
     })
 
     if req.comments:
         db.notes.insert_one({
-            "leadId": ObjectId(new_id),
+            "leadId": lead["_id"],
             "body": req.comments,
             "sendToClient": req.sendEmail,
             "sendToAssigned": True,
             "sendToStaff": False,
             "sendToOthers": False,
-            "createdAt": datetime.now(timezone.utc),
+            "createdAt": now,
             "createdBy": ObjectId(current_user["_id"]),
             "creatorName": current_user.get("name", "Unknown User")
         })
 
     if req.followupType:
         db.activities.insert_one({
-            "leadId": ObjectId(new_id),
+            "leadId": lead["_id"],
             "userId": ObjectId(current_user["_id"]),
             "type": req.followupType,
             "subject": f"Scheduled {req.followupType}",
             "outcome": "Follow Up Later",
             "body": req.comments or f"Scheduled followup for service {req.productLine}",
-            "createdAt": datetime.now(timezone.utc)
+            "createdAt": now
         })
 
-    return {"message": "Lead duplicated successfully", "id": new_id}
+    return {"message": "Service added to the existing lead successfully", "id": new_id}
 
 
 @router.post("/{lead_id}/send-email")

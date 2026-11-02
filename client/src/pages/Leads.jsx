@@ -26,9 +26,23 @@ const formatSource = (src) => {
 };
 
 const getLeadServiceLabel = lead => {
-  if (isTraLead(lead)) return `TRA${lead.productLine ? ` - ${getServiceDisplayName(lead.productLine).replace(/^Application \+ Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
-  if (lead.productLine === 'OTHER') return lead.services?.find(service => service?.customServiceName)?.customServiceName || getServiceDisplayName(lead.productLine);
-  return getServiceDisplayName(lead.productLine);
+  const services = Array.isArray(lead?.services) ? lead.services.filter(service => service && typeof service === 'object') : [];
+  const labels = services.map((service, index) => {
+    const serviceType = String(service.serviceType || (index === 0 ? lead.serviceType || lead.preferredVisa : '') || '').trim().toUpperCase();
+    const productLine = service.productLine || (index === 0 ? lead.productLine : '');
+    if (serviceType === 'TRA') {
+      const detail = service.skillsAssessmentBody || productLine;
+      return `TRA${detail ? ` - ${getServiceDisplayName(detail).replace(/^Application \+ Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
+    }
+    if (productLine === 'OTHER') return service.customServiceName || getServiceDisplayName(productLine);
+    return getServiceDisplayName(productLine);
+  }).filter(Boolean);
+  if (!labels.length) {
+    if (isTraLead(lead)) return `TRA${lead.productLine ? ` - ${getServiceDisplayName(lead.productLine).replace(/^Application \+ Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
+    if (lead.productLine === 'OTHER') return lead.services?.find(service => service?.customServiceName)?.customServiceName || getServiceDisplayName(lead.productLine);
+    return getServiceDisplayName(lead.productLine);
+  }
+  return [...new Set(labels)].join(' + ');
 };
 
 const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
