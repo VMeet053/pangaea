@@ -1174,21 +1174,21 @@ export default function LeadDetail() {
           </div>
         </div>
 
-        {relatedLeadOptions.length > 0 && <div className="max-w-full self-end md:self-center">
+        <div className="max-w-full self-end md:self-center">
           <select
             value={id}
             onChange={(event) => navigate(`/leads/${event.target.value}`)}
-            aria-label="Other related client records"
+            aria-label="Related client records"
             className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
-            <option value={id}>{`${lead.preferredVisa || lead.serviceType || 'Lead'} · ${lead.fullName}${lead.leadCode ? ` · ${lead.leadCode}` : ''}`}</option>
+            <option value={id}>{`${lead.fullName}${lead.leadCode ? ` · ${lead.leadCode}` : ''}`}</option>
             {relatedLeadOptions.map(record => (
               <option key={record.id} value={record.id}>
-                {`${String(record.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (record.serviceType || 'Service')} · ${String(record.serviceType || '').toUpperCase() === 'TRA' ? (record.assessmentBody || record.productLine || 'Skills Assessment') : (record.preferredVisa || record.visaType || serviceLabels[record.productLine] || record.productLine || 'Service')} · ${record.fullName}${record.leadCode ? ` · ${record.leadCode}` : ''}`}
+                {`${record.fullName}${record.leadCode ? ` · ${record.leadCode}` : ''}`}
               </option>
             ))}
           </select>
-        </div>}
+        </div>
       </div>
 
       {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
