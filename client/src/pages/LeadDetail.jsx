@@ -193,6 +193,7 @@ export default function LeadDetail() {
   const [showAddServiceDrawer, setShowAddServiceDrawer] = useState(false);
   const [serviceType, setServiceType] = useState('');
   const [selectedEnglishExam, setSelectedEnglishExam] = useState('');
+  const [englishExamCountry, setEnglishExamCountry] = useState('');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
   const [serviceTraId, setServiceTraId] = useState('');
   const [serviceTraPassword, setServiceTraPassword] = useState('');
@@ -461,7 +462,7 @@ export default function LeadDetail() {
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
     const productLine = serviceType === 'English Exams' ? selectedEnglishExam : selectedService.trim();
-    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody)) {
+    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || (serviceType === 'English Exams' && !englishExamCountry)) {
       alert('Please fill all required fields');
       return;
     }
@@ -493,6 +494,7 @@ export default function LeadDetail() {
         productLine: serviceType === 'English Exams' ? selectedEnglishExam : selectedService.trim(),
         serviceType,
         englishExam: serviceType === 'English Exams' ? selectedEnglishExam : undefined,
+        englishExamCountry: serviceType === 'English Exams' ? englishExamCountry : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         traId: serviceType === 'TRA' ? serviceTraId : undefined,
         traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
@@ -513,6 +515,7 @@ export default function LeadDetail() {
       setShowDuplicateModal(false);
       setServiceType('');
       setSelectedEnglishExam('');
+      setEnglishExamCountry('');
       setSkillsAssessmentBody('');
       setServiceTraId('');
       setServiceTraPassword('');
@@ -3397,6 +3400,7 @@ export default function LeadDetail() {
                       const nextServiceType = e.target.value;
                       setServiceType(nextServiceType);
                       setSelectedEnglishExam('');
+                      setEnglishExamCountry('');
                       setSkillsAssessmentBody('');
                       if (nextServiceType !== 'TRA') {
                         setServiceTraId('');
@@ -3467,16 +3471,33 @@ export default function LeadDetail() {
                       required
                     />
                   ) : serviceType === 'English Exams' ? (
-                    <select
-                      value={selectedEnglishExam}
-                      onChange={event => setSelectedEnglishExam(event.target.value)}
-                      aria-label="Select English exam"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
-                      required
-                    >
-                      <option value="">Select English Exam</option>
-                      {ENGLISH_EXAMS.map(exam => <option key={exam} value={exam}>{exam}</option>)}
-                    </select>
+                    <div className="space-y-3">
+                      <select
+                        value={selectedEnglishExam}
+                        onChange={event => setSelectedEnglishExam(event.target.value)}
+                        aria-label="Select English exam"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                        required
+                      >
+                        <option value="">Select English Exam</option>
+                        {ENGLISH_EXAMS.map(exam => <option key={exam} value={exam}>{exam}</option>)}
+                      </select>
+                      <label className="block text-xs font-semibold text-slate-500">
+                        <span className="mr-0.5 text-red-500">*</span>Country
+                        <select
+                          value={englishExamCountry}
+                          onChange={event => setEnglishExamCountry(event.target.value)}
+                          aria-label="Select country"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                          required
+                        >
+                          <option value="">Select Country</option>
+                          {[...new Map([...defaultCountries, ...countriesList].map(country => [country.code, country])).values()]
+                            .sort((a, b) => a.name.localeCompare(b.name))
+                            .map(country => <option key={country.code} value={country.name}>{country.name}</option>)}
+                        </select>
+                      </label>
+                    </div>
                   ) : (
                     <>
                       <input
