@@ -390,7 +390,7 @@ export default function Eoi() {
     <div className="mx-auto max-w-7xl space-y-6 pb-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="mb-2 text-sm font-medium text-slate-500">TRA <span className="mx-1 text-slate-300">/</span> EOI</p>
+          <p className="mb-2 text-sm font-medium text-slate-500">EOI <span className="mx-1 text-slate-300">/</span> PDF Uploads</p>
           <h1 className="text-2xl font-bold text-slate-900">Expression of Interest (EOI)</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-600">Upload an EOI PDF to extract its details into a review form.</p>
         </div>

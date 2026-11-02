@@ -68,7 +68,6 @@ export default function Layout() {
       name: 'EOI',
       path: '/eoi',
       icon: FileText,
-      parent: 'TRA',
       children: [
         { name: 'Overview', path: '/eoi', icon: Activity },
         { name: 'EOI Records', path: '/eoi/records', icon: ClipboardList },
@@ -200,8 +199,8 @@ export default function Layout() {
                 ? location.pathname.startsWith('/leads') && !isTraRoute
                 : location.pathname.startsWith(item.path);
             if (item.name === 'EOI') {
-              return <div key={item.name} style={{ marginLeft: '1rem' }}>
-                <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%', paddingLeft: '0.75rem' }}>
+              return <div key={item.name}>
+                <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
                   <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
                   <button type="button" aria-label={eoiExpanded ? 'Collapse EOI menu' : 'Expand EOI menu'} aria-expanded={eoiExpanded} onClick={() => setEoiExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{eoiExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
                 </div>
@@ -213,7 +212,6 @@ export default function Layout() {
                 key={item.name}
                 to={item.path}
                 className={`layout-nav-link ${isActive ? 'active' : ''}`}
-                style={item.parent ? { marginLeft: '1rem', width: 'calc(100% - 1rem)', paddingLeft: '0.75rem' } : undefined}
                 onClick={() => setSidebarOpen(false)}
               >
                 <Icon size={18} style={{ flexShrink: 0 }} />
