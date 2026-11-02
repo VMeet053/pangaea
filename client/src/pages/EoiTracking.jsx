@@ -11,7 +11,6 @@ const VERIFY = ['Missing', 'Uploaded', 'Under review', 'Verified', 'Rejected', '
 const TABS = [
   { id: 'overview', label: 'Overview', path: '/eoi', icon: Activity },
   { id: 'records', label: 'EOI Records', path: '/eoi/records', icon: ClipboardList },
-  { id: 'admissions', label: 'Admissions', path: '/eoi/admissions', icon: GraduationCap },
   { id: 'points', label: 'Points & Evidence', path: '/eoi/points', icon: ShieldCheck },
   { id: 'alerts', label: 'Alerts & Tasks', path: '/eoi/alerts', icon: Bell },
   { id: 'rules', label: 'Rules & Settings', path: '/eoi/rules', icon: Settings2 },
@@ -160,9 +159,14 @@ export default function EoiTracking() {
   useEffect(() => {
     const id = searchParams.get('record') || '';
     if (section === 'points') {
-      if (id && explicitPointsRecordRef.current === id) return;
-      explicitPointsRecordRef.current = '';
-      setDetail(null);
+      if (!id) {
+        explicitPointsRecordRef.current = '';
+        setDetail(null);
+        return;
+      }
+      if (explicitPointsRecordRef.current === id) return;
+      explicitPointsRecordRef.current = id;
+      loadDetail(id);
       return;
     }
     explicitPointsRecordRef.current = '';
@@ -267,11 +271,10 @@ export default function EoiTracking() {
     {loading && !summary.total && <div className="flex items-center gap-2 py-12 text-sm text-slate-500"><Loader2 size={18} className="animate-spin" />Loading EOI tracking…</div>}
     {section === 'overview' && <Overview summary={summary} alerts={alerts} loading={loading} forecastDays={forecastDays} onForecastDays={setForecastDays} onOpen={changeRecord} onAdd={() => setModal({})} />}
     {section === 'records' && <RecordList records={records} pageInfo={pageInfo} leads={visibleLeads} loading={loading} onOpen={changeRecord} onEdit={record => setModal(record)} onAdd={() => setModal({})} onPage={page => refresh(page)} />}
-    {section === 'admissions' && <AdmissionsView records={summary.records || []} loading={loading} onEdit={record => setModal(record)} />}
     {section === 'points' && <PointsView records={summary.records || []} detail={detail} users={activeUsers} saving={saving} onSelect={changeRecord} onLoad={loadDetail} onSaveClaims={saveClaims} onRecalculate={recalculate} onUploadEvidence={uploadEvidence} onSkillSelectUpdate={saveSkillSelectSummary} onEdit={() => detail && setModal(detail)} />}
     {section === 'alerts' && <AlertsView alerts={alerts} users={activeUsers} records={summary.records || []} onAcknowledge={acknowledge} onResolve={resolveAlert} onUpdate={async (alert, changes) => { try { await axios.patch(`${API}/alerts/${alert._id}`, changes); await loadAlerts(); } catch (updateError) { setError(updateError.response?.data?.detail || 'Could not update the alert task.'); } }} onOpen={changeRecord} onUploadEvidence={async (alert, file) => { const form = new FormData(); form.append('file', file); form.append('category', 'alert-resolution'); try { await axios.post(`${API}/records/${alert.eoiId}/evidence`, form, { headers: { 'Content-Type': 'multipart/form-data' } }); await loadAlerts(); await loadDetail(alert.eoiId); setNotice('Evidence added to the EOI. Select it when resolving this alert.'); } catch (uploadError) { setError(uploadError.response?.data?.detail || 'Evidence upload failed.'); } }} />}
     {section === 'rules' && <RulesView data={rulesData} user={user} onSaved={async () => { const response = await axios.get(`${API}/rules`); setRulesData(response.data); setNotice('A new approved rule version is now active.'); }} onError={message => setError(message)} />}
-    {section !== 'overview' && section !== 'records' && section !== 'admissions' && section !== 'points' && section !== 'alerts' && section !== 'rules' && <EmptyState title="EOI section not found">Choose one of the EOI sections above.</EmptyState>}
+    {section !== 'overview' && section !== 'records' && section !== 'points' && section !== 'alerts' && section !== 'rules' && <EmptyState title="EOI section not found">Choose one of the EOI sections above.</EmptyState>}
     {modal && <EoiModal leads={visibleLeads} users={activeUsers} initial={modal?._id ? modal : null} saving={saving} onClose={() => setModal(null)} onSave={saveRecord} />}
   </div>;
 }
@@ -305,14 +308,14 @@ function RecordList({ records, pageInfo, leads, loading, onOpen, onEdit, onAdd, 
   return <div className="space-y-4"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">EOI records</h2><p className="text-sm text-slate-500">{pageInfo.total} saved record(s) · multiple EOIs per client are supported.</p></div><button type="button" onClick={onAdd} disabled={!leads.length} className="inline-flex items-center gap-2 rounded-lg bg-sky-800 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus size={17} />Create EOI</button></div>{!leads.length && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No CRM clients are available in your access scope. Add or assign the client in Leads first.</div>}{records.length ? <><RecordTable records={records} onOpen={onOpen} onEdit={onEdit} /><div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><span>Page {pageInfo.page} of {pageInfo.totalPages} · {pageInfo.total} records</span><div className="flex gap-2"><button type="button" disabled={loading || pageInfo.page <= 1} onClick={() => onPage(pageInfo.page - 1)} className="rounded-lg border px-3 py-1.5 disabled:opacity-50">Previous</button><button type="button" disabled={loading || pageInfo.page >= pageInfo.totalPages} onClick={() => onPage(pageInfo.page + 1)} className="rounded-lg border px-3 py-1.5 disabled:opacity-50">Next</button></div></div></> : !loading && <EmptyState title="No EOI records">Create the first EOI record for a client.</EmptyState>}</div>;
 }
 
-function AdmissionsView({ records, loading, onEdit }) {
+export function AdmissionsView({ records, loading, onOpen }) {
   const admissions = records
     .filter(record => record.invitation?.invitationDate || ['invited', 'application lodged'].includes(String(record.status || '').toLowerCase()))
     .sort((a, b) => String(b.invitation?.invitationDate || '').localeCompare(String(a.invitation?.invitationDate || '')));
 
   return <div className="space-y-4">
     <div><h2 className="text-lg font-bold text-slate-900">Admissions</h2><p className="text-sm text-slate-500">Track EOI invitations and application lodgements for your clients.</p></div>
-    {loading && !records.length ? <EmptyState title="Loading admissions">Loading EOI invitation records.</EmptyState> : admissions.length ? <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-100 text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Client / EOI</th><th className="px-4 py-3">Subclass</th><th className="px-4 py-3">Invitation date</th><th className="px-4 py-3">Invited points</th><th className="px-4 py-3">Application deadline</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{admissions.map(record => { const invitation = record.invitation || {}; return <tr key={record._id} className="hover:bg-sky-50/50"><td className="px-4 py-3.5"><p className="font-semibold text-slate-900">{record.clientName || 'Unknown client'}</p><p className="mt-0.5 text-xs text-slate-500">{record.eoiNumber || 'EOI ID not recorded'}</p></td><td className="px-4 py-3.5">{invitation.subclass ? <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">{invitation.subclass}</span> : '—'}</td><td className="px-4 py-3.5">{dateLabel(invitation.invitationDate)}</td><td className="px-4 py-3.5">{invitation.invitedPoints ?? '—'}</td><td className="px-4 py-3.5">{dateLabel(invitation.actualDeadline)}</td><td className="px-4 py-3.5"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{record.status || 'Draft'}</span></td><td className="px-4 py-3.5 text-right"><button type="button" onClick={() => onEdit(record)} className="font-semibold text-sky-800 hover:text-sky-950">Edit</button></td></tr>; })}</tbody></table></div></div> : <EmptyState icon={GraduationCap} title="No admissions recorded">EOIs with an invitation date or an invited/application-lodged status will appear here.</EmptyState>}
+    {loading && !records.length ? <EmptyState title="Loading admissions">Loading EOI invitation records.</EmptyState> : admissions.length ? <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-100 text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Client / EOI</th><th className="px-4 py-3">Subclass</th><th className="px-4 py-3">Invitation date</th><th className="px-4 py-3">Invited points</th><th className="px-4 py-3">Application deadline</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{admissions.map(record => { const invitation = record.invitation || {}; return <tr key={record._id} className="hover:bg-sky-50/50"><td className="px-4 py-3.5"><p className="font-semibold text-slate-900">{record.clientName || 'Unknown client'}</p><p className="mt-0.5 text-xs text-slate-500">{record.eoiNumber || 'EOI ID not recorded'}</p></td><td className="px-4 py-3.5">{invitation.subclass ? <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">{invitation.subclass}</span> : '—'}</td><td className="px-4 py-3.5">{dateLabel(invitation.invitationDate)}</td><td className="px-4 py-3.5">{invitation.invitedPoints ?? '—'}</td><td className="px-4 py-3.5">{dateLabel(invitation.actualDeadline)}</td><td className="px-4 py-3.5"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{record.status || 'Draft'}</span></td><td className="px-4 py-3.5 text-right"><button type="button" onClick={() => onOpen(record)} className="inline-flex items-center gap-1 font-semibold text-sky-800 hover:text-sky-950">Open EOI <ArrowRight size={14} /></button></td></tr>; })}</tbody></table></div></div> : <EmptyState icon={GraduationCap} title="No admissions recorded">EOIs with an invitation date or an invited/application-lodged status will appear here.</EmptyState>}
   </div>;
 }
 
