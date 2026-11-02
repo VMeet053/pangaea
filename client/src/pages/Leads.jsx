@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { useAuth } from '../lib/AuthContext';
 import FollowUpModal from '../components/FollowUpModal';
 import { formatLeadCreatedAt } from '../lib/leadTime';
+import { createPortal } from 'react-dom';
 
 const getServiceDisplayName = (prod) => {
   const mapping = {
@@ -24,12 +25,146 @@ const formatSource = (src) => {
   return src.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 };
 
+const getLeadServiceLabel = lead => {
+  if (isTraLead(lead)) return `TRA${lead.productLine ? ` - ${getServiceDisplayName(lead.productLine).replace(/^Application \+ Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
+  if (lead.productLine === 'OTHER') return lead.services?.find(service => service?.customServiceName)?.customServiceName || getServiceDisplayName(lead.productLine);
+  return getServiceDisplayName(lead.productLine);
+};
+
+const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
+  || (lead?.services || []).some(service => typeof service === 'object'
+    && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
+
+const leadIdentityKeys = lead => {
+  const keys = new Set();
+  const emails = [lead?.email, ...(lead?.emailAddresses || []).map(item => item?.emailAddress)]
+    .map(value => String(value || '').trim().toLowerCase()).filter(Boolean);
+  const phones = [lead?.phone, ...(lead?.phoneNumbers || []).map(item => `${item?.contactCode || ''}${item?.contactNumber || ''}`)]
+    .map(value => String(value || '').replace(/\D/g, '')).filter(value => value.length >= 7);
+  emails.forEach(value => keys.add(`email:${value}`));
+  phones.forEach(value => keys.add(`phone:${value}`));
+  if (!keys.size && lead?.fullName) keys.add(`name:${String(lead.fullName).trim().toLowerCase().replace(/\s+/g, ' ')}`);
+  return [...keys];
+};
+
+const groupRelatedLeads = (items) => {
+  const groups = [];
+  for (const lead of items) {
+    const keys = leadIdentityKeys(lead);
+    const matching = groups.filter(group => [group, ...(group.relatedLeads || [])]
+      .some(record => leadIdentityKeys(record).some(key => keys.includes(key))));
+    if (!matching.length) {
+      groups.push({ ...lead, relatedLeadCount: 1 });
+      continue;
+    }
+    const target = matching[0];
+    const allRecords = matching.flatMap(group => [group, ...(group.relatedLeads || [])]).concat(lead);
+    const uniqueRecords = [...new Map(allRecords.map(item => [item._id, item])).values()];
+    const primary = uniqueRecords[0];
+    const merged = { ...primary, relatedLeadCount: uniqueRecords.length, relatedLeads: uniqueRecords.slice(1) };
+    const insertionIndex = groups.indexOf(target);
+    groups.splice(insertionIndex, 1, merged);
+    for (const group of matching.slice(1)) groups.splice(groups.indexOf(group), 1);
+  }
+  return groups;
+};
+
+const getTraValue = (lead, keys) => {
+  const candidates = [
+    lead,
+    ...(lead?.services || []).filter(service => typeof service === 'object'),
+    lead?.educationDetails,
+    lead?.studyDetails,
+    lead?.admissionDetails,
+    lead?.traDetails,
+  ];
+  for (const source of candidates) {
+    for (const key of keys) {
+      const value = source?.[key];
+      if (value !== undefined && value !== null && value !== '') return value;
+    }
+  }
+  return '';
+};
+
+const getTraServiceFee = lead => {
+  const value = getTraValue(lead, ['serviceFee', 'serviceFees', 'totalServiceFee', 'totalServiceFees', 'feeAmount']);
+  const amount = typeof value === 'object' ? (value.amount ?? value.total ?? value.balance) : value;
+  if (amount === '' || amount === undefined || amount === null) return '—';
+  const number = Number(String(amount).replace(/[^\d.-]/g, ''));
+  return Number.isFinite(number) ? new Intl.NumberFormat('en-AU', { style: 'currency', currency: lead.currency || 'AUD' }).format(number) : String(amount);
+};
+
+function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, isCEO, handleDelete, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen }) {
+  const headers = ['Client Name', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees', 'Actions'];
+  const [menuPosition, setMenuPosition] = React.useState(null);
+  const menuButtonRef = React.useRef(null);
+  React.useEffect(() => {
+    if (!openMenuId) return undefined;
+    const updatePosition = () => {
+      const button = menuButtonRef.current;
+      if (!button) return;
+      const rect = button.getBoundingClientRect();
+      const menuHeight = isCEO ? 210 : 170;
+      setMenuPosition({
+        left: Math.max(8, Math.min(rect.right - 192, window.innerWidth - 200)),
+        top: rect.bottom + menuHeight + 8 > window.innerHeight ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4,
+      });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [openMenuId, isCEO]);
+  return <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div className="overflow-x-auto overflow-y-visible">
+      <table className="w-full min-w-[1050px] border-collapse text-left">
+        <thead className="bg-slate-50">
+          <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</td></tr> : error ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</td></tr> : leads.map(lead => {
+            const visa = getTraValue(lead, ['currentVisaType', 'visaSubclass', 'visaSubClass', 'visaType', 'visa']);
+            const expiryDate = lead.visaExpiryDate ? new Date(lead.visaExpiryDate) : null;
+            const expiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? format(expiryDate, 'dd MMM yyyy') : '';
+            const stage = lead.traProgress?.currentStage || lead.stage || lead.currentStage || 'PSA';
+            return <tr key={lead._id} className="hover:bg-sky-50/40">
+              <td className="px-5 py-4"><Link to={`/leads/${lead._id}?serviceType=TRA`} className="font-medium text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link><div className="mt-1 text-xs text-slate-500">{lead.email || ''}</div><div className="text-xs text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div></td>
+              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</td>
+              <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']) || '—'}</td>
+              <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['courseName', 'course', 'courseTitle', 'programName']) || '—'}</td>
+              <td className="px-5 py-4 text-sm text-slate-700">{visa || '—'}{expiry && <div className="mt-1 text-xs text-slate-500">{expiry}</div>}</td>
+              <td className="px-5 py-4"><span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{stage}</span></td>
+              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{getTraServiceFee(lead)}</td>
+              <td className="px-5 py-4 text-right"><div className="relative inline-block" onClick={event => event.stopPropagation()}>
+                <button ref={openMenuId === lead._id ? menuButtonRef : null} type="button" aria-label={`Actions for ${lead.fullName || 'lead'}`} aria-expanded={openMenuId === lead._id} onClick={() => setOpenMenuId(openMenuId === lead._id ? null : lead._id)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><MoreVertical className="h-4 w-4" /></button>
+                {openMenuId === lead._id && menuPosition && createPortal(<div style={{ position: 'fixed', left: menuPosition.left, top: menuPosition.top }} className="z-[9999] w-48 rounded-lg border border-slate-200 bg-white py-1 text-left shadow-xl" onClick={event => event.stopPropagation()}>
+                  <button type="button" onClick={() => { navigate(`/leads/${lead._id}/edit`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Edit className="mr-2 h-3.5 w-3.5 text-sky-600" />Edit Lead</button>
+                  <button type="button" onClick={() => { navigate(`/leads/${lead._id}?serviceType=TRA`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><FileText className="mr-2 h-3.5 w-3.5 text-sky-600" />View Details</button>
+                  <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 disabled:opacity-50"><Mail className="mr-2 h-3.5 w-3.5 text-sky-600" />{emailSendingId === lead._id ? 'Sending email…' : 'Send Email'}</button>
+                  <button type="button" onClick={() => { setSelectedLeadId(lead._id); setFollowUpModalOpen(true); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Calendar className="mr-2 h-3.5 w-3.5 text-sky-600" />Add Follow-up</button>
+                  {isCEO && <><div className="my-1 border-t border-slate-100" /><button type="button" onClick={() => handleDelete(lead._id)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50"><Trash2 className="mr-2 h-3.5 w-3.5" />Delete Lead</button></>}
+                </div>, document.body)}
+              </div></td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
+  </div>;
+}
+
 export default function Leads() {
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
+  const traOnly = searchParams.get('serviceType')?.toUpperCase() === 'TRA';
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [leadsError, setLeadsError] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState(statusParam || '');
@@ -97,11 +232,16 @@ export default function Leads() {
 
   const fetchLeads = async (scope) => {
     setLoading(true);
+    setLeadsError('');
     try {
       const res = await axios.get(`/api/leads?scope=${scope}`);
+      if (!Array.isArray(res.data)) throw new Error('The server returned an invalid leads response.');
       setLeads(res.data);
     } catch (err) {
       console.error(err);
+      setLeads([]);
+      const detail = err.response?.data?.detail;
+      setLeadsError(typeof detail === 'string' ? detail : err.message || 'Server error');
     } finally {
       setLoading(false);
     }
@@ -118,14 +258,14 @@ export default function Leads() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this lead? This action cannot be undone.')) return;
+    if (!window.confirm('Move this lead to Trash?')) return;
     try {
       await axios.delete(`/api/leads/${id}`);
       setOpenMenuId(null);
       fetchLeads();
     } catch (err) {
       console.error(err);
-      alert(err.response?.data?.detail || 'Failed to delete lead');
+      alert(err.response?.data?.detail || 'Failed to move lead to Trash');
     }
   };
 
@@ -169,15 +309,21 @@ export default function Leads() {
     }
   };
 
-  const filteredLeads = leads.filter(lead => {
-    const matchesSearch = !searchQuery ||
-      lead.fullName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.phone?.includes(searchQuery);
-    const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
-    const matchesSource = !sourceFilter || lead.source === sourceFilter;
-    const matchesService = !serviceFilter || lead.productLine === serviceFilter;
-    return matchesSearch && matchesStatus && matchesSource && matchesService;
+  const groups = groupRelatedLeads(leads);
+  const filteredLeads = groups.flatMap(group => {
+    const records = [group, ...(group.relatedLeads || [])];
+    const matchingRecords = records.filter(lead => {
+      const query = searchQuery.trim().toLowerCase();
+      const matchesSearch = !query || [lead.fullName, lead.email, lead.phone, lead.leadCode]
+        .some(value => String(value || '').toLowerCase().includes(query));
+      const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
+      const matchesSource = !sourceFilter || lead.source === sourceFilter;
+      const matchesService = traOnly ? isTraLead(lead) : (!serviceFilter || lead.productLine === serviceFilter);
+      return matchesSearch && matchesStatus && matchesSource && matchesService;
+    });
+    if (!matchingRecords.length) return [];
+    const primary = matchingRecords[0];
+    return [{ ...primary, relatedLeads: records.filter(item => item._id !== primary._id) }];
   });
 
   const totalPages = Math.ceil(filteredLeads.length / perPage) || 1;
@@ -199,12 +345,12 @@ export default function Leads() {
     <div className="space-y-4">
       {/* Breadcrumb */}
       <div className="text-sm text-slate-500">
-        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">LEAD LIST</span>
+        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">{traOnly ? 'TRA CLIENTS' : 'LEAD LIST'}</span>
       </div>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center space-x-6">
+        {traOnly ? <h1 className="text-lg font-bold text-slate-800">TRA Clients</h1> : <div className="flex items-center space-x-6">
           <button
             onClick={() => { setActiveTab('all'); setCurrentPage(1); }}
             className={`flex items-center space-x-2 pb-1 border-b-2 transition-colors ${activeTab === 'all' ? 'border-sky-600 text-sky-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
@@ -219,7 +365,7 @@ export default function Leads() {
             <User className="w-5 h-5" />
             <span className="text-sm font-semibold">My Leads</span>
           </button>
-        </div>
+        </div>}
         <div className="flex items-center space-x-2">
           <button className="p-2 border border-slate-200 rounded-lg text-slate-500 hover:bg-slate-50" title="Export">
             <Download className="w-4 h-4" />
@@ -261,11 +407,11 @@ export default function Leads() {
             <label className="block text-xs font-semibold text-slate-500 mb-1">All Services</label>
             <select value={serviceFilter} onChange={e => { setServiceFilter(e.target.value); setCurrentPage(1); }} className="w-full text-sm border border-slate-200 rounded-lg py-2 px-3 focus:ring-sky-500 focus:border-sky-500">
               <option value="">All Services</option>
+              <option value="AUSTRALIA">Australia Visa</option>
               <option value="CANADA">Canada Visa</option>
               <option value="USA">USA Visa</option>
               <option value="UK">UK Visa</option>
               <option value="EUROPE">Europe Visa</option>
-              <option value="AUSTRALIA">Australia Visa</option>
               <option value="OTHER">Other</option>
             </select>
           </div>
@@ -283,7 +429,7 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl shadow-sm border border-sky-100">
+      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleDelete={handleDelete} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
         <div className="hidden xl:grid xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
@@ -301,9 +447,7 @@ export default function Leads() {
             </div>
           ) : paginatedLeads.length === 0 ? (
             <div className="px-6 py-12 text-center text-slate-500">
-              <Users className="w-12 h-12 mx-auto mb-3 text-slate-300" />
-              <p className="font-medium">No leads found</p>
-              <p className="text-sm mt-1">Try adjusting your filters or <Link to="/leads/new" className="text-sky-600 hover:underline">create a new lead</Link></p>
+              {leadsError ? <><p className="font-medium text-red-700">Could not load leads</p><p className="mt-1 text-sm text-red-600">{leadsError}</p><button type="button" onClick={() => fetchLeads(activeTab)} className="mt-3 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800">Retry</button></> : <><Users className="w-12 h-12 mx-auto mb-3 text-slate-300" /><p className="font-medium">No leads found</p><p className="text-sm mt-1">Try adjusting your filters or <Link to="/leads/new" className="text-sky-600 hover:underline">create a new lead</Link></p></>}
             </div>
           ) : (
             paginatedLeads.map((lead, idx) => (
@@ -378,8 +522,10 @@ export default function Leads() {
                 {/* SERVICES */}
                 <div className="xl:col-span-1 space-y-1 min-w-0">
                   <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Service</div>
-                  <div className="text-sm text-slate-700 font-bold">
-                    {lead.productLine === 'OTHER' ? (lead.services?.[0]?.customServiceName || getServiceDisplayName(lead.productLine)) : getServiceDisplayName(lead.productLine)}
+                  <div className="flex flex-wrap gap-1.5">
+                    {[...new Set([lead, ...(lead.relatedLeads || [])].map(getLeadServiceLabel))].map(service => (
+                      <span key={service} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{service}</span>
+                    ))}
                   </div>
                 </div>
 
@@ -522,7 +668,7 @@ export default function Leads() {
             </div>
           </div>
         )}
-      </div>
+      </div>}
       <FollowUpModal
         isOpen={followUpModalOpen}
         onClose={() => { setFollowUpModalOpen(false); setSelectedLeadId(null); }}

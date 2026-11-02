@@ -9,6 +9,7 @@ Role hierarchy:
 from fastapi import APIRouter, Response, Request, HTTPException, Depends, BackgroundTasks
 from bson import ObjectId
 import os
+import logging
 from datetime import datetime, timezone
 import pyotp
 import base64
@@ -29,6 +30,7 @@ from middleware.auth import get_current_user
 from utils.rate_limiter import limiter
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -61,6 +63,20 @@ def create_session(user: dict, response: Response):
     )
     return {"ok": True, "role": user["role"], "country": user.get("country")}
 
+
+def ensure_login_attendance(user: dict, source: str) -> None:
+    """Keep daily auto check-in working when an existing session is restored."""
+    try:
+        auto_clock_in_user(user["_id"], source=source)
+    except Exception:
+        # Authentication should remain available, but the attendance failure
+        # must be visible to operators instead of being silently discarded.
+        logger.exception(
+            "Automatic attendance check-in failed (source=%s, user_id=%s)",
+            source,
+            user.get("_id"),
+        )
+
 # ─── Standard Email/Password Login ────────────────────────────────────────────
 
 @router.post("/login")
@@ -91,10 +107,7 @@ def login(creds: UserLogin, response: Response):
         print("STEP 5: calling create_session...")
         result = create_session(user, response)
         print("STEP 6: session created. calling auto_clock_in...")
-        try:
-            auto_clock_in_user(user["_id"], source="login")
-        except Exception:
-            pass
+        ensure_login_attendance(user, source="login")
         print("STEP 7: LOGIN SUCCESS role=" + str(user.get("role")))
         return result
     except (HTTPException, PyMongoError, ServerSelectionTimeoutError, OperationFailure):
@@ -148,10 +161,7 @@ def google_login(req: GoogleAuthRequest, response: Response, _rl=Depends(limiter
         return {"needsMfa": True}
 
     result = create_session(user, response)
-    try:
-        auto_clock_in_user(user["_id"], source="google_login")
-    except Exception:
-        pass
+    ensure_login_attendance(user, source="google_login")
     return result
 
 # ─── Google OAuth: Create Account (hierarchical) ───────────────────────────
@@ -465,10 +475,7 @@ def verify_mfa(request: Request, response: Response, mfa_data: VerifyMfa, _rl=De
 
     response.delete_cookie("pangaea_mfa_pending")
     result = create_session(user, response)
-    try:
-        auto_clock_in_user(user["_id"], source="mfa_login")
-    except Exception:
-        pass
+    ensure_login_attendance(user, source="mfa_login")
     return result
 
 @router.post("/totp/setup")
@@ -525,6 +532,9 @@ def logout(request: Request, response: Response):
 
 @router.get("/me")
 def get_me(current_user=Depends(get_current_user)):
+    # A valid cookie can restore a user session without hitting /login again.
+    # Treat that as today's login too, so attendance is created after a new day.
+    ensure_login_attendance(current_user, source="session_restore")
     return {
         "id": str(current_user.get("_id", "")),
         "email": current_user.get("email", ""),

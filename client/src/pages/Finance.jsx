@@ -1,14 +1,34 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Download } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
+import { useAuth } from '../lib/AuthContext';
 
 
 export default function Finance() {
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [deletingInvoiceId, setDeletingInvoiceId] = useState('');
+  const { user } = useAuth();
+  const isCEO = user?.role === 'CEO';
   const invoiceUrl = id => '/api/finance/invoices/' + encodeURIComponent(id) + '/pdf?inline=true';
   const openInvoice = id => window.open(invoiceUrl(id), '_blank', 'noopener,noreferrer');
+
+  const handleDeleteInvoice = async (invoice, event) => {
+    event.stopPropagation();
+    if (!isCEO || invoice.paidAmount > 0 || !window.confirm(`Move invoice ${invoice.number} to Trash?`)) return;
+    setDeletingInvoiceId(invoice._id);
+    setActionError('');
+    try {
+      await axios.delete(`/api/finance/invoices/${encodeURIComponent(invoice._id)}`);
+      setInvoices(current => current.filter(item => item._id !== invoice._id));
+    } catch (err) {
+      setActionError(err.response?.data?.detail || 'Could not move this invoice to Trash.');
+    } finally {
+      setDeletingInvoiceId('');
+    }
+  };
 
   useEffect(() => {
     const fetchInvoices = async () => {
@@ -39,6 +59,7 @@ export default function Finance() {
     <div className="space-y-6">
       <h2 className="text-2xl font-bold text-pangaea-deep">Finance Hub</h2>
       
+      {actionError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</div>}
       <div className="bg-white rounded-xl shadow-sm border border-sky-100 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-sky-100">
@@ -80,9 +101,12 @@ export default function Finance() {
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
+                      <div className="flex items-center gap-3">
                       <a onClick={e => e.stopPropagation()} href={invoiceUrl(inv._id)} target="_blank" rel="noreferrer" className="text-sky-600 hover:text-sky-800 flex items-center">
                         <Download className="w-4 h-4 mr-1"/> PDF
                       </a>
+                      {isCEO && <button type="button" onClick={event => handleDeleteInvoice(inv, event)} disabled={Boolean(deletingInvoiceId) || Number(inv.paidAmount || 0) > 0} title={Number(inv.paidAmount || 0) > 0 ? 'Invoices with recorded payments cannot be deleted' : 'Move invoice to Trash'} className="inline-flex items-center text-red-600 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="mr-1 h-4 w-4" />{deletingInvoiceId === inv._id ? 'Moving…' : 'Move to Trash'}</button>}
+                      </div>
                     </td>
                   </tr>
                 ))

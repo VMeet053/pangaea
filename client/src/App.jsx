@@ -22,6 +22,10 @@ import ClientPortal from './pages/ClientPortal';
 import Tasks from './pages/Tasks';
 import HR from './pages/HR';
 import Appointments from './pages/Appointments';
+import Trash from './pages/Trash';
+import AuditLogs from './pages/AuditLogs';
+import Eoi from './pages/Eoi';
+import EoiTracking from './pages/EoiTracking';
 
 function App() {
   return (
@@ -39,6 +43,9 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/eoi" element={<EoiTracking />} />
+              <Route path="/eoi/pdf-uploads" element={<Eoi />} />
+              <Route path="/eoi/:section" element={<EoiTracking />} />
               <Route path="/leads/new" element={<NewLead />} />
               <Route path="/leads/:id" element={<LeadDetail />} />
               <Route path="/leads/:id/edit" element={<EditLead />} />
@@ -63,6 +70,8 @@ function App() {
               {/* CEO only */}
               <Route element={<ProtectedRoute roles={['CEO']} />}>
                 <Route path="/directors" element={<ManageDirectors />} />
+                <Route path="/trash" element={<Trash />} />
+                <Route path="/activity-logs" element={<AuditLogs />} />
               </Route>
 
               {/* CEO + Director — manage branches */}

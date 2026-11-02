@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user
 from models.schemas import BranchCreate
+from utils.trash import archive_record
 
 router = APIRouter(prefix="/api/meta/branches", tags=["branches"])
 
@@ -140,8 +141,8 @@ def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
             detail=f"Cannot delete branch — {assigned_users} user(s) are still assigned to it. Reassign them first."
         )
 
-    db.branches.delete_one({"_id": oid})
-    return {"message": "Branch deleted successfully"}
+    archive_record("branches", branch, "Branches", "Branch", current_user, branch.get("name") or str(oid))
+    return {"message": "Branch moved to Trash"}
 
 
 

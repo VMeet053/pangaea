@@ -199,6 +199,13 @@ class LeadCreate(BaseModel):
     source: str = "WEBSITE"
     leadStatus: str = "NEW"
     productLine: str = "UK"
+    serviceType: Optional[str] = None
+    skillsAssessmentBody: Optional[str] = None
+    traId: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQuestion: Optional[str] = None
+    traSecurityAnswer: Optional[str] = None
+    traSecurityQA: Optional[List[dict]] = []
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: str
@@ -293,6 +300,13 @@ class LeadUpdate(BaseModel):
     source: Optional[str] = None
     leadStatus: Optional[str] = None
     productLine: Optional[str] = None
+    serviceType: Optional[str] = None
+    skillsAssessmentBody: Optional[str] = None
+    traId: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQuestion: Optional[str] = None
+    traSecurityAnswer: Optional[str] = None
+    traSecurityQA: Optional[List[dict]] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: Optional[str] = None
@@ -377,7 +391,11 @@ class LeadUpdate(BaseModel):
 
 class DuplicateLeadRequest(BaseModel):
     productLine: str
-    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'Other']] = None
+    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'Other']] = None
+    skillsAssessmentBody: Optional[str] = None
+    traId: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQA: Optional[List[dict]] = None
     ownerId: str
     comments: Optional[str] = None
     followupType: Optional[str] = None

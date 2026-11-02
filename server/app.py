@@ -6,12 +6,16 @@ from dotenv import load_dotenv
 import os
 import asyncio
 from pathlib import Path
+from http.cookies import SimpleCookie
+from datetime import datetime, timezone
+from bson import ObjectId
 
 # Resolve local configuration independently of the launch directory. Deployed
 # environment variables remain authoritative (dotenv does not override them).
 load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
 
 from utils.db import db
+from utils.auth_utils import decode_access_token
 from utils.auth_utils import hash_password
 from utils.lead_codes import format_lead_code
 from utils.rate_limiter import limiter  # noqa: F401 - exported for routes to import
@@ -32,6 +36,10 @@ from routes.digio import router as digio_router
 from routes.dashboard import router as dashboard_router
 from routes.immigration import router as immigration_router
 from routes.appointments import router as appointments_router
+from routes.trash import router as trash_router
+from routes.audit_logs import router as audit_logs_router
+from routes.eoi import router as eoi_router
+from routes.eoi_tracking import router as eoi_tracking_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
 
@@ -124,6 +132,65 @@ app.include_router(digio_router)
 app.include_router(dashboard_router)
 app.include_router(immigration_router)
 app.include_router(appointments_router)
+app.include_router(trash_router)
+app.include_router(audit_logs_router)
+app.include_router(eoi_router)
+app.include_router(eoi_tracking_router)
+
+
+@app.middleware("http")
+async def record_successful_user_actions(request: Request, call_next):
+    """Keep an audit trail of successful API writes without storing request data."""
+    response = await call_next(request)
+    path = request.url.path
+    method = request.method.upper()
+    if (not path.startswith("/api/") or response.status_code >= 400
+            or method not in {"POST", "PUT", "PATCH", "DELETE"}
+            or path.startswith("/api/audit-logs")):
+        return response
+
+    token = request.cookies.get("pangaea_session")
+    if not token:
+        # Successful login and MFA endpoints set the authenticated cookie in their response.
+        try:
+            cookies = SimpleCookie()
+            for header_name, header_value in response.raw_headers:
+                if header_name.lower() == b"set-cookie":
+                    cookies.load(header_value.decode("latin-1"))
+            token = cookies.get("pangaea_session").value if cookies.get("pangaea_session") else None
+        except Exception:
+            token = None
+
+    try:
+        payload = decode_access_token(token) if token else None
+        user_id = payload.get("sub") if payload else None
+        user = db.users.find_one({"_id": ObjectId(user_id)}, {"name": 1, "role": 1}) if ObjectId.is_valid(user_id or "") else None
+        if user:
+            if path == "/api/auth/login" or path == "/api/auth/google/login":
+                action = "Signed in"
+            elif path == "/api/auth/logout":
+                action = "Signed out"
+            elif method == "POST":
+                action = "Created or submitted"
+            elif method in {"PUT", "PATCH"}:
+                action = "Updated"
+            else:
+                action = "Deleted"
+            db.audit_logs.insert_one({
+                "userId": user["_id"],
+                "userName": user.get("name", "Unknown user"),
+                "role": user.get("role", "Unknown"),
+                "action": action,
+                "resource": path,
+                "method": method,
+                "statusCode": response.status_code,
+                "source": "api",
+                "createdAt": datetime.now(timezone.utc),
+            })
+    except Exception as exc:
+        # Audit failure must not turn a successful user action into an API failure.
+        print(f"[AUDIT] Could not record API activity: {type(exc).__name__}")
+    return response
 
 
 @app.on_event("startup")

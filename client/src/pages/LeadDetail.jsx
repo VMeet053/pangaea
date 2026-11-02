@@ -13,6 +13,7 @@ import FollowUpModal from '../components/FollowUpModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
+import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 
 const format = (date, formatStr) => {
   if (!date) return '';
@@ -59,7 +60,9 @@ const emptyTraProgress = () => ({
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
 });
-const isTraLead = lead => [lead?.preferredVisa, lead?.serviceType, lead?.visaType, ...(lead?.services || []).flatMap(service => typeof service === 'string' ? [service] : [service.serviceType, service.preferredVisa, service.visaType])].some(value => String(value || '').toUpperCase().includes('TRA'));
+const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
+  || (lead?.services || []).some(service => typeof service === 'object'
+    && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
 
 export default function LeadDetail() {
   const { id } = useParams();
@@ -68,6 +71,7 @@ export default function LeadDetail() {
 
 
   const [lead, setLead] = useState(null);
+  const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
   const [documents, setDocuments] = useState([]);
@@ -85,7 +89,8 @@ export default function LeadDetail() {
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
   const [traTab, setTraTab] = useState('Current Stage');
-  const [traQuick, setTraQuick] = useState({ stage: 'JRWA', factor: '0', status: 'Pending', date: '' });
+  const [selectedTraStageCode, setSelectedTraStageCode] = useState('PSA');
+  const [traQuick, setTraQuick] = useState({ stage: 'PSA', factor: '0', status: 'Pending', date: '' });
   const [traSaving, setTraSaving] = useState('');
   const [traNotice, setTraNotice] = useState('');
   const [traDocumentUploading, setTraDocumentUploading] = useState('');
@@ -181,6 +186,10 @@ export default function LeadDetail() {
   // Add Services Drawer/Modal states
   const [showAddServiceDrawer, setShowAddServiceDrawer] = useState(false);
   const [serviceType, setServiceType] = useState('');
+  const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
+  const [serviceTraId, setServiceTraId] = useState('');
+  const [serviceTraPassword, setServiceTraPassword] = useState('');
+  const [serviceTraSecurityQA, setServiceTraSecurityQA] = useState([{ question: '', answer: '', custom: false }]);
   const [selectedService, setSelectedService] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [assigneeUser, setAssigneeUser] = useState('');
@@ -302,12 +311,12 @@ export default function LeadDetail() {
   };
 
   const handleDeleteInvoice = async (invoice) => {
-    if (!window.confirm(`Delete invoice ${invoice.number}? This cannot be undone.`)) return;
+    if (!isCEO || !window.confirm(`Move invoice ${invoice.number} to Trash?`)) return;
     try {
       await axios.delete(`/api/finance/invoices/${invoice._id}`);
       setInvoices((current) => current.filter((item) => item._id !== invoice._id));
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to delete invoice');
+      alert(err.response?.data?.detail || 'Failed to move invoice to Trash');
     }
   };
 
@@ -411,6 +420,11 @@ export default function LeadDetail() {
 
   const getServiceOptions = (search = serviceSearch) => {
     if (!serviceType) return [];
+    if (serviceType === 'TRA') {
+      const option = { value: 'AUSTRALIA', label: 'Australia', code: 'AU' };
+      return `${option.label} ${option.value} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()) ? [option] : [];
+    }
+    if (serviceType === 'Other') return [];
     const countryMap = new Map(defaultCountries.map(country => [country.code, country]));
     countriesList.forEach(country => countryMap.set(country.code, country));
     const legacyValues = { US: 'USA', GB: 'UK' };
@@ -439,16 +453,22 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
-    if (!serviceType || !selectedService || !assigneeUser) {
+    if (!serviceType || !selectedService.trim() || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody)) {
       alert('Please fill all required fields');
       return;
     }
 
     try {
-      const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`);
+      const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`, {
+        params: { serviceType, productLine: selectedService.trim() }
+      });
 
-      if (checkRes.data && checkRes.data.length > 0) {
-        setDuplicateLeads(checkRes.data);
+      if (checkRes.data?.serviceExists) {
+        alert('This client already has this service. Choose another service to avoid a duplicate.');
+        return;
+      }
+      if (checkRes.data?.relatedLeads?.length > 0) {
+        setDuplicateLeads(checkRes.data.relatedLeads);
         setShowDuplicateModal(true);
       } else {
         await executeDuplication();
@@ -462,8 +482,12 @@ export default function LeadDetail() {
   const executeDuplication = async () => {
     try {
       const payload = {
-        productLine: selectedService,
+        productLine: selectedService.trim(),
         serviceType,
+        skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
+        traId: serviceType === 'TRA' ? serviceTraId : undefined,
+        traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
+        traSecurityQA: serviceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -477,6 +501,10 @@ export default function LeadDetail() {
       setShowAddServiceDrawer(false);
       setShowDuplicateModal(false);
       setServiceType('');
+      setSkillsAssessmentBody('');
+      setServiceTraId('');
+      setServiceTraPassword('');
+      setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
       setSelectedService('');
       setServiceSearch('');
       setAssigneeUser('');
@@ -519,10 +547,7 @@ export default function LeadDetail() {
     setLoadError('');
     try {
       const [leadRes, casesRes, actRes, docsRes, notesRes, usersRes, invoicesRes, countriesRes] = await Promise.all([
-        axios.get(`/api/leads/${id}`).then(response => {
-          setLead(response.data);
-          return response;
-        }),
+        axios.get(`/api/leads/${id}`),
         axios.get(`/api/cases/lead/${id}`),
         axios.get(`/api/activities/lead/${id}`),
         axios.get(`/api/documents/lead/${id}`),
@@ -542,6 +567,12 @@ export default function LeadDetail() {
           fetchedLead.lastName = fetchedLead.lastName || nameParts.slice(1).join(' ') || '';
         }
       }
+      const fetchedTraProgress = fetchedLead?.traProgress || {};
+      const initialTraStage = TRA_STAGES.find(stage => !stage.factors.every((_, index) => ['Completed', 'Not Applicable'].includes(fetchedTraProgress.stages?.[stage.code]?.[String(index)]?.status))) || TRA_STAGES[TRA_STAGES.length - 1];
+      const firstTraFactor = fetchedTraProgress.stages?.[initialTraStage.code]?.['0'] || {};
+      setSelectedTraStageCode(initialTraStage.code);
+      setTraQuick({ stage: initialTraStage.code, factor: '0', status: firstTraFactor.status || 'Pending', date: firstTraFactor.date || '' });
+      setTraSavedProgress(fetchedTraProgress);
       setLead(fetchedLead);
       setAgreementPayment({
         tokenAmount: fetchedLead?.tokenAmount || '',
@@ -602,53 +633,64 @@ export default function LeadDetail() {
     }
   };
 
-  const traProgress = { ...emptyTraProgress(), ...(lead?.traProgress || {}), stages: { ...emptyTraProgress().stages, ...(lead?.traProgress?.stages || {}) } };
-  const jrwaDefinition = TRA_STAGES.find(stage => stage.code === 'JRWA');
-  const jrwaItems = jrwaDefinition.factors.map((_, index) => traProgress.stages?.JRWA?.[String(index)] || { status: 'Pending', date: '', notes: '' });
-  const jrwaComplete = jrwaItems.every(item => item.status === 'Completed');
-  const jrwaDate = jrwaItems.map(item => item.date).filter(Boolean).sort().at(-1);
+  const emptyProgress = emptyTraProgress();
+  const traDraftProgress = { ...emptyProgress, ...(lead?.traProgress || {}), stages: { ...emptyProgress.stages, ...(lead?.traProgress?.stages || {}) } };
+  const traProgress = { ...emptyProgress, ...(traSavedProgress || {}), stages: { ...emptyProgress.stages, ...(traSavedProgress?.stages || {}) } };
+  const stageIsComplete = (progress, stage) => stage.factors.every((_, index) => ['Completed', 'Not Applicable'].includes(progress.stages?.[stage.code]?.[String(index)]?.status));
+  const activeTraStageIndex = TRA_STAGES.findIndex(stage => !stageIsComplete(traProgress, stage));
+  const activeTraStage = TRA_STAGES[Math.max(0, activeTraStageIndex < 0 ? TRA_STAGES.length - 1 : activeTraStageIndex)];
+  const selectedTraStageIndex = Math.max(0, TRA_STAGES.findIndex(stage => stage.code === selectedTraStageCode));
+  const selectedTraStage = TRA_STAGES[selectedTraStageIndex];
+  const allTraStagesComplete = TRA_STAGES.every(stage => stageIsComplete(traProgress, stage));
+  const traStageIsUnlocked = stageIndex => TRA_STAGES.slice(0, stageIndex).every(stage => stageIsComplete(traProgress, stage));
+  const selectedTraStageComplete = stageIsComplete(traProgress, selectedTraStage);
+  const selectedTraItems = selectedTraStage.factors.map((_, index) => traDraftProgress.stages?.[selectedTraStage.code]?.[String(index)] || { status: 'Pending', date: '', notes: '' });
+  useEffect(() => {
+    if (activeTraStageIndex >= 0 && selectedTraStageIndex > activeTraStageIndex) {
+      setSelectedTraStageCode(activeTraStage.code);
+      return;
+    }
+    const currentItem = traDraftProgress.stages?.[selectedTraStage.code]?.[traQuick.factor] || { status: 'Pending', date: '' };
+    if (traQuick.stage !== selectedTraStage.code) {
+      setTraQuick({ stage: selectedTraStage.code, factor: '0', status: traDraftProgress.stages?.[selectedTraStage.code]?.['0']?.status || 'Pending', date: traDraftProgress.stages?.[selectedTraStage.code]?.['0']?.date || '' });
+    } else if (currentItem && (traQuick.status !== currentItem.status || traQuick.date !== currentItem.date)) {
+      setTraQuick(current => ({ ...current, status: currentItem.status || 'Pending', date: currentItem.date || '' }));
+    }
+  }, [activeTraStage.code, activeTraStageIndex, selectedTraStage.code, selectedTraStageIndex, lead?.traProgress]);
   const saveTraProgress = async (stageCode, factorIndex, values) => {
-    const prior = traProgress.stages?.[stageCode]?.[String(factorIndex)] || { status: 'Pending', date: '', notes: '' };
+    const targetStageIndex = TRA_STAGES.findIndex(stage => stage.code === stageCode);
+    if (targetStageIndex < 0 || (activeTraStageIndex >= 0 && targetStageIndex > activeTraStageIndex)) {
+      setTraNotice(`Complete ${activeTraStage.title} before updating another stage.`);
+      return;
+    }
+    const prior = traDraftProgress.stages?.[stageCode]?.[String(factorIndex)] || { status: 'Pending', date: '', notes: '' };
+    const updatedStage = { ...traDraftProgress.stages[stageCode], [String(factorIndex)]: { ...prior, ...values } };
+    const updatedProgress = { ...traDraftProgress, stages: { ...traDraftProgress.stages, [stageCode]: updatedStage } };
+    const nextStage = TRA_STAGES.find(stage => !stageIsComplete(updatedProgress, stage));
     const nextProgress = {
-      ...traProgress,
-      currentStage: stageCode,
-      stages: { ...traProgress.stages, [stageCode]: { ...traProgress.stages[stageCode], [String(factorIndex)]: { ...prior, ...values } } },
+      ...updatedProgress,
+      currentStage: nextStage?.code || stageCode,
     };
     setTraSaving(`${stageCode}-${factorIndex}`);
     setTraNotice('');
     try {
       await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
       setLead(current => ({ ...current, traProgress: nextProgress }));
-      setTraNotice('TRA progress saved.');
+      setTraSavedProgress(nextProgress);
+      const stageCompleted = stageIsComplete(nextProgress, TRA_STAGES.find(stage => stage.code === stageCode));
+      const shouldAdvance = stageCompleted && stageCode === selectedTraStage.code && Boolean(nextStage);
+      if (shouldAdvance) {
+        const nextCode = nextStage.code;
+        setSelectedTraStageCode(nextCode);
+        setTraQuick(current => ({ ...current, stage: nextCode, factor: '0', status: nextProgress.stages[nextCode]?.['0']?.status || 'Pending', date: nextProgress.stages[nextCode]?.['0']?.date || '' }));
+      } else {
+        setTraQuick(current => ({ ...current, stage: selectedTraStage.code, status: nextProgress.stages[selectedTraStage.code]?.[current.factor]?.status || 'Pending', date: nextProgress.stages[selectedTraStage.code]?.[current.factor]?.date || '' }));
+      }
+      setTraNotice(stageCompleted
+        ? (nextStage ? `${TRA_STAGES.find(stage => stage.code === stageCode).title} submitted. ${nextStage.title} is now open.` : 'All TRA stages are complete.')
+        : 'Progress saved. Set every factor to Completed or Not Applicable to submit this step and unlock the next one.');
     } catch (error) {
       setTraNotice(error.response?.data?.detail || 'Could not save TRA progress.');
-    } finally {
-      setTraSaving('');
-    }
-  };
-
-  const completeTraStage = async (stageCode) => {
-    const stage = TRA_STAGES.find(item => item.code === stageCode);
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const currentStageData = traProgress.stages?.[stageCode] || {};
-    const completedStage = Object.fromEntries(stage.factors.map((_, index) => {
-      const prior = currentStageData[String(index)] || { status: 'Pending', date: '', notes: '' };
-      return [String(index), { ...prior, status: 'Completed', date: prior.date || today }];
-    }));
-    const nextProgress = {
-      ...traProgress,
-      currentStage: stageCode,
-      stages: { ...traProgress.stages, [stageCode]: completedStage },
-    };
-    setTraSaving(`${stageCode}-complete`);
-    setTraNotice('');
-    try {
-      await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
-      setLead(current => ({ ...current, traProgress: nextProgress }));
-      setTraNotice(`${stage.title} marked complete. ${TRA_STAGES[TRA_STAGES.findIndex(item => item.code === stageCode) + 1]?.title || 'Next stage'} is now unlocked.`);
-    } catch (error) {
-      setTraNotice(error.response?.data?.detail || `Could not complete ${stage.title}.`);
     } finally {
       setTraSaving('');
     }
@@ -1040,6 +1082,16 @@ export default function LeadDetail() {
     setCalculatedPoints(agePts + eduPts + langPts + expPts);
   };
 
+  const traCurrency = String(lead?.paymentCurrency || invoices.find(invoice => invoice.status !== 'VOID')?.currency || 'AUD').toUpperCase();
+  const traCurrencyInvoices = invoices.filter(invoice => invoice.status !== 'VOID' && String(invoice.currency || traCurrency).toUpperCase() === traCurrency);
+  const invoiceFeeTotal = traCurrencyInvoices.reduce((total, invoice) => total + Number(invoice.totalAmount || 0), 0);
+  const invoiceFeePaid = traCurrencyInvoices.reduce((total, invoice) => total + Number(invoice.paidAmount || 0), 0);
+  const leadFeeValue = lead?.serviceFee ?? lead?.serviceFees ?? lead?.totalServiceFee ?? lead?.totalServiceFees ?? lead?.feeAmount;
+  const leadFeeAmount = Number(String(typeof leadFeeValue === 'object' ? (leadFeeValue?.amount ?? leadFeeValue?.total ?? '') : (leadFeeValue ?? '')).replace(/[^\d.-]/g, '')) || 0;
+  const traFeeTotal = invoiceFeeTotal || leadFeeAmount;
+  const traFeeDue = invoiceFeeTotal ? Math.max(0, invoiceFeeTotal - invoiceFeePaid) : leadFeeAmount;
+  const formatTraCurrency = amount => new Intl.NumberFormat('en-AU', { style: 'currency', currency: traCurrency }).format(amount);
+
   if (loading) return <div className="p-8 text-center text-sky-800">Loading Lead Profiles...</div>;
   if (!lead) return <div className="p-8 text-red-500 text-center font-bold">{loadError || 'Lead profile not found'}</div>;
 
@@ -1053,11 +1105,11 @@ export default function LeadDetail() {
       {loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{loadError}</div>}
 
       {/* ─── Breadcrumb & Top Controls ────────────────────────────────────────── */}
-      <div className="flex items-center justify-between border-b pb-4 border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 border-slate-200">
         <button onClick={() => navigate('/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
           <ArrowLeft className="w-4 h-4 mr-2" /> Lead / LEAD LIST
         </button>
-        <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1 px-3 rounded-full">
+        <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
           Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
         </span>
       </div>
@@ -1110,12 +1162,29 @@ export default function LeadDetail() {
               : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
             ).map((r) => (
               <option key={r.id} value={r.id}>
-                {`${serviceLabels[r.productLine] || r.productLine} - (${r.fullName})`}
+                {`${String(r.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (r.serviceType || 'Service')} · ${String(r.serviceType || '').toUpperCase() === 'TRA' ? (r.assessmentBody || r.productLine || 'Skills Assessment') : (r.preferredVisa || r.visaType || serviceLabels[r.productLine] || r.productLine || 'Service')} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
               </option>
             ))}
           </select>
         </div>
       </div>
+
+      {isTraLead(lead) && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        {canEditLeads && <div className="mb-4 flex justify-end">
+          <button type="button" onClick={() => navigate(`/leads/${id}/edit`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
+            <Edit2 className="h-4 w-4" /> Edit Lead
+          </button>
+        </div>}
+        <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Mobile</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.email || lead.emailAddresses?.find(item => item.isPreferred)?.emailAddress || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current Visa</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.currentVisaType || lead.visaSubclass || lead.visaSubClass || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Service Fees</p><p className="mt-1 text-sm font-medium text-slate-900">{traFeeTotal ? `${formatTraCurrency(traFeeTotal)} · ${traFeeDue > 0 ? 'Due' : 'Paid'}` : '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.traId || lead.username || '—'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Password</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.traPassword || lead.password || '—'}</p></div>
+          <div className="sm:col-span-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Security Q&amp;A</p>{lead.traSecurityQA?.some(item => item.question || item.answer) ? <div className="mt-1 space-y-1 text-sm font-medium text-slate-900">{lead.traSecurityQA.filter(item => item.question || item.answer).map((item, index) => <p key={index}>{item.question || '—'} · {item.answer || '—'}</p>)}</div> : <p className="mt-1 text-sm font-medium text-slate-900">{lead.traSecurityQuestion || lead.traSecurityAnswer || lead.securityQuestion || lead.securityAnswer ? `${lead.traSecurityQuestion || lead.securityQuestion || '—'} · ${lead.traSecurityAnswer || lead.securityAnswer || '—'}` : '—'}</p>}</div>
+        </div>
+      </section>}
 
       {/* ─── Horizontal Tabs Navigation (Pic 2 style) ────────────────────────────── */}
       {isTraLead(lead) ? (
@@ -1134,63 +1203,82 @@ export default function LeadDetail() {
             <p className="mt-1 text-sm text-slate-500">Finish each step before the next unlocks.</p>
             <div className="mt-6 space-y-1">
               {TRA_STAGES.map((stage, stageIndex) => {
-                const factors = Object.values(traProgress.stages?.[stage.code] || {});
-                const complete = factors.length === stage.factors.length && factors.every(item => item.status === 'Completed');
-                const locked = stageIndex > 0 && !TRA_STAGES.slice(0, stageIndex).every(previous => Object.values(traProgress.stages?.[previous.code] || {}).length === previous.factors.length && Object.values(traProgress.stages?.[previous.code] || {}).every(item => item.status === 'Completed'));
-                const inProgress = !complete && !locked && (stage.code === traProgress.currentStage || factors.some(item => item.status !== 'Pending'));
-                return <div key={stage.code} className={`flex gap-3 rounded-lg border p-3 ${inProgress ? 'border-amber-400 bg-amber-50/60' : 'border-transparent'}`}>
+                const factors = stage.factors.map((_, index) => traProgress.stages?.[stage.code]?.[String(index)] || { status: 'Pending', date: '', notes: '' });
+                const unlocked = traStageIsUnlocked(stageIndex);
+                const complete = unlocked && stageIsComplete(traProgress, stage);
+                const locked = !unlocked;
+                const inProgress = !complete && !locked && stageIndex === activeTraStageIndex;
+                const selected = selectedTraStage.code === stage.code;
+                return <button key={stage.code} type="button" disabled={locked} aria-current={selected ? 'step' : undefined} onClick={() => {
+                  setSelectedTraStageCode(stage.code);
+                  const item = traDraftProgress.stages?.[stage.code]?.['0'] || factors[0] || {};
+                  setTraQuick({ stage: stage.code, factor: '0', status: item.status || 'Pending', date: item.date || '' });
+                }} className={`flex w-full gap-3 rounded-lg border p-3 text-left transition disabled:cursor-not-allowed ${selected ? 'border-sky-300 bg-sky-50/70' : inProgress ? 'border-amber-400 bg-amber-50/60' : 'border-transparent'} ${!locked ? 'hover:border-slate-300 hover:bg-slate-50' : ''}`}>
                   <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${complete ? 'bg-emerald-600 text-white' : locked ? 'border border-slate-200 bg-slate-50 text-slate-400' : 'bg-amber-500 text-white'}`}>{complete ? '✓' : locked ? '⌑' : stageIndex + 1}</span>
-                  <div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-slate-900">{stage.title}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${complete ? 'bg-emerald-100 text-emerald-800' : locked ? 'bg-slate-100 text-slate-500' : 'bg-amber-100 text-amber-800'}`}>{complete ? 'COMPLETED' : locked ? 'NOT STARTED' : 'IN PROGRESS'}</span></div><p className="mt-1 text-sm text-slate-500">{stage.title} – {stage.description}</p><p className="mt-1 text-xs text-slate-500">{locked ? 'Locked' : complete ? (factors.map(f => f.date).filter(Boolean).join(' – ') || 'Completed') : 'In progress'}</p></div>
-                </div>;
+                  <span><span className="flex flex-wrap items-center gap-2"><span className="font-semibold text-slate-900">{stage.title}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${complete ? 'bg-emerald-100 text-emerald-800' : locked ? 'bg-slate-100 text-slate-500' : 'bg-amber-100 text-amber-800'}`}>{complete ? 'SUBMITTED' : locked ? 'NOT STARTED' : 'IN PROGRESS'}</span></span><span className="mt-1 block text-sm text-slate-500">{stage.title} – {stage.description}</span><span className="mt-1 block text-xs text-slate-500">{locked ? 'Locked' : complete ? (factors.map(f => f.date).filter(Boolean).join(' – ') || 'Submitted') : 'In progress'}</span></span>
+                </button>;
               })}
             </div>
           </aside>
           <div className="min-w-0 overflow-hidden">
-            <section className={`mb-4 rounded-xl border p-4 ${jrwaComplete ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-300 bg-amber-50/60'}`}>
+            <section className={`mb-4 rounded-xl border p-4 ${selectedTraStageComplete ? 'border-emerald-300 bg-emerald-50/60' : 'border-amber-300 bg-amber-50/60'}`}>
               <div className="flex items-start gap-3">
-                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-white ${jrwaComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}>{jrwaComplete ? '✓' : '3'}</span>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-white ${selectedTraStageComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}>{selectedTraStageComplete ? '✓' : selectedTraStageIndex + 1}</span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold text-slate-900">JRWA</h2><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${jrwaComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{jrwaComplete ? 'COMPLETED' : 'IN PROGRESS'}</span></div>
-                  <p className="mt-1 text-sm text-slate-600">Workplace Assessment</p>
-                  <p className="mt-1 text-sm text-slate-500">{jrwaDate ? new Date(`${jrwaDate}T00:00:00`).toLocaleDateString() : 'Date not set'}</p>
-                  {!jrwaComplete && <button type="button" disabled={Boolean(traSaving)} onClick={() => completeTraStage('JRWA')} className="mt-3 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{traSaving === 'JRWA-complete' ? 'Saving…' : 'Mark complete'}</button>}
+                  <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold text-slate-900">{allTraStagesComplete ? 'TRA complete' : selectedTraStage.title}</h2><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${selectedTraStageComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{allTraStagesComplete ? 'COMPLETED' : selectedTraStageComplete ? 'SUBMITTED' : 'IN PROGRESS'}</span></div>
+                  <p className="mt-1 text-sm text-slate-600">{allTraStagesComplete ? 'All assessment stages are complete.' : selectedTraStage.description}</p>
                 </div>
               </div>
             </section>
-            <div className="border-b border-emerald-200 p-1"><h2 className="px-3 py-3 text-xl font-semibold text-slate-900">Step 3 – JRWA – Workplace Assessment</h2><p className="px-3 pb-2 text-sm text-slate-500">Job Ready Program</p><p className="px-3 pb-3 text-sm text-slate-600">4 factors in this step — update each one below or use Quick update.</p></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 p-1">
+              <div><h2 className="px-3 py-3 text-xl font-semibold text-slate-900">Step {selectedTraStageIndex + 1} – {selectedTraStage.code} – {selectedTraStage.description}</h2><p className="px-3 pb-2 text-sm text-slate-500">Job Ready Program</p><p className="px-3 pb-3 text-sm text-slate-600">{selectedTraStageComplete ? 'This step is submitted. You can still review or edit its saved factors.' : `${selectedTraStage.factors.length} factors in this step — update each one below or use Quick update.`}</p></div>
+              <div className="flex gap-2 px-3 pb-3">
+                <button type="button" disabled={selectedTraStageIndex === 0} onClick={() => {
+                  const previous = TRA_STAGES[selectedTraStageIndex - 1];
+                  setSelectedTraStageCode(previous.code);
+                  const item = traDraftProgress.stages?.[previous.code]?.['0'] || {};
+                  setTraQuick({ stage: previous.code, factor: '0', status: item.status || 'Pending', date: item.date || '' });
+                }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">← Step Back</button>
+                {activeTraStageIndex >= 0 && selectedTraStageIndex < activeTraStageIndex && <button type="button" onClick={() => {
+                  setSelectedTraStageCode(activeTraStage.code);
+                  const item = traDraftProgress.stages?.[activeTraStage.code]?.['0'] || {};
+                  setTraQuick({ stage: activeTraStage.code, factor: '0', status: item.status || 'Pending', date: item.date || '' });
+                }} className="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-900">Go to Current Step →</button>}
+              </div>
+            </div>
             <div className="max-h-[65vh] space-y-3 overflow-y-auto p-2">
-              {TRA_STAGES.find(stage => stage.code === 'JRWA').factors.map((factor, index) => {
-                const item = traProgress.stages?.JRWA?.[String(index)] || { status: 'Pending', date: '', notes: '' };
-                const key = `JRWA-${index}`;
-                const isQuickSelected = traQuick.stage === 'JRWA' && Number(traQuick.factor) === index;
+              {selectedTraStage.factors.map((factor, index) => {
+                const item = selectedTraItems[index];
+                const key = `${selectedTraStage.code}-${index}`;
+                const isQuickSelected = traQuick.stage === selectedTraStage.code && Number(traQuick.factor) === index;
                 return <article key={key} className={`rounded-lg border p-4 ${isQuickSelected ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200'}`}>
-                  <div className="flex items-start justify-between gap-3"><button type="button" onClick={() => setTraQuick({ stage: 'JRWA', factor: String(index), status: item.status || 'Pending', date: item.date || '' })} className="text-left"><h3 className="font-medium text-slate-900">{index + 1}. {factor}</h3><p className="text-xs text-slate-500">{isQuickSelected ? 'Selected in Quick update' : item.status === 'Pending' ? 'Click to select' : 'Updated'}</p></button><span className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm">{item.status}</span></div>
+                  <div className="flex items-start justify-between gap-3"><button type="button" onClick={() => setTraQuick({ stage: selectedTraStage.code, factor: String(index), status: item.status || 'Pending', date: item.date || '' })} className="text-left"><h3 className="font-medium text-slate-900">{index + 1}. {factor}</h3><p className="text-xs text-slate-500">{isQuickSelected ? 'Selected in Quick update' : item.status === 'Pending' ? 'Click to select' : 'Updated'}</p></button><span className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm">{item.status}</span></div>
                   <div className="mt-3 grid grid-cols-1 items-end gap-3 lg:grid-cols-[minmax(150px,1fr)_minmax(180px,1fr)_auto]">
-                    <label className="text-sm text-slate-700">Date<input type="date" value={item.date || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, JRWA: { ...traProgress.stages.JRWA, [String(index)]: { ...item, date: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
-                    <label className="text-sm text-slate-700">Status<select value={item.status || 'Pending'} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, JRWA: { ...traProgress.stages.JRWA, [String(index)]: { ...item, status: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
-                    <button type="button" disabled={Boolean(traSaving)} onClick={() => saveTraProgress('JRWA', index, lead.traProgress?.stages?.JRWA?.[String(index)] || item)} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">{traSaving === key ? 'Saving…' : '▣ Update'}</button>
+                    <label className="text-sm text-slate-700">Date<input type="date" value={item.date || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traDraftProgress, stages: { ...traDraftProgress.stages, [selectedTraStage.code]: { ...traDraftProgress.stages[selectedTraStage.code], [String(index)]: { ...item, date: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
+                    <label className="text-sm text-slate-700">Status<select value={item.status || 'Pending'} onChange={event => setLead(current => ({ ...current, traProgress: { ...traDraftProgress, stages: { ...traDraftProgress.stages, [selectedTraStage.code]: { ...traDraftProgress.stages[selectedTraStage.code], [String(index)]: { ...item, status: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
+                    <button type="button" disabled={Boolean(traSaving)} onClick={() => saveTraProgress(selectedTraStage.code, index, lead.traProgress?.stages?.[selectedTraStage.code]?.[String(index)] || item)} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">{traSaving === key ? 'Saving…' : '▣ Update'}</button>
                   </div>
-                  <label className="mt-3 block text-sm text-slate-700">Notes<textarea maxLength={500} value={item.notes || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traProgress, stages: { ...traProgress.stages, JRWA: { ...traProgress.stages.JRWA, [String(index)]: { ...item, notes: event.target.value } } } } }))} placeholder={`Add any notes related to ${factor}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 p-3" /></label>
+                  <label className="mt-3 block text-sm text-slate-700">Notes<textarea maxLength={500} value={item.notes || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traDraftProgress, stages: { ...traDraftProgress.stages, [selectedTraStage.code]: { ...traDraftProgress.stages[selectedTraStage.code], [String(index)]: { ...item, notes: event.target.value } } } } }))} placeholder={`Add any notes related to ${factor}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 p-3" /></label>
                   <p className="mt-1 text-right text-xs text-slate-500">{(item.notes || '').length}/500</p>
                 </article>;
               })}
             </div>
             <form className="border-t border-slate-200 bg-slate-50 p-4" onSubmit={event => { event.preventDefault(); saveTraProgress(traQuick.stage, Number(traQuick.factor), { status: traQuick.status, date: traQuick.date }); }}>
               <h3 className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-600">Quick Update — one factor at a time</h3><div className="grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1.5fr_1fr_1fr_auto]">
-              <label className="text-sm text-slate-700">Stage<select value={traQuick.stage} onChange={event => { const stage = TRA_STAGES.find(item => item.code === event.target.value); const item = traProgress.stages?.[stage.code]?.['0'] || { status: 'Pending', date: '' }; setTraQuick(current => ({ ...current, stage: stage.code, factor: '0', status: item.status || 'Pending', date: item.date || '' })); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STAGES.map(stage => <option key={stage.code} value={stage.code}>{stage.code}</option>)}</select></label>
-                <label className="text-sm text-slate-700">Factor<select value={traQuick.factor} onChange={event => { const item = traProgress.stages?.[traQuick.stage]?.[event.target.value] || { status: 'Pending', date: '' }; setTraQuick(current => ({ ...current, factor: event.target.value, status: item.status || 'Pending', date: item.date || '' })); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STAGES.find(stage => stage.code === traQuick.stage).factors.map((factor, index) => <option key={factor} value={index}>{index + 1}. {factor}</option>)}</select></label>
+              <label className="text-sm text-slate-700">Stage<select value={selectedTraStage.code} disabled className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STAGES.map(stage => <option key={stage.code} value={stage.code}>{stage.code}</option>)}</select></label>
+                <label className="text-sm text-slate-700">Factor<select value={traQuick.factor} onChange={event => { const item = traDraftProgress.stages?.[selectedTraStage.code]?.[event.target.value] || { status: 'Pending', date: '' }; setTraQuick(current => ({ ...current, stage: selectedTraStage.code, factor: event.target.value, status: item.status || 'Pending', date: item.date || '' })); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{selectedTraStage.factors.map((factor, index) => <option key={factor} value={index}>{index + 1}. {factor}</option>)}</select></label>
                 <label className="text-sm text-slate-700">Status<select value={traQuick.status} onChange={event => setTraQuick(current => ({ ...current, status: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
                 <label className="text-sm text-slate-700">Date<input type="date" value={traQuick.date} onChange={event => setTraQuick(current => ({ ...current, date: event.target.value }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
                 <button type="submit" disabled={Boolean(traSaving)} className="rounded-lg bg-emerald-800 px-4 py-2.5 font-semibold text-white disabled:opacity-50">▣ Update</button>
               </div>
             </form>
-            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ Next step: JRFA – Final Assessment.</div>
+            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ {allTraStagesComplete ? 'All TRA assessment stages are complete. You can still review or edit a submitted step.' : selectedTraStageComplete ? `${selectedTraStage.code} is submitted. ${activeTraStage.code} is the current step.` : `Set every ${selectedTraStage.code} factor to Completed or Not Applicable to submit this step and unlock the next one.`}</div>
           </div>
         </div>}
         {traTab === 'Documents' && <div className="p-5">
-          <p className="mb-4 text-sm text-slate-600">Upload PSA, EVR, SPR, ECF, and JRWA documents for this file.</p>
+          <p className="mb-4 text-sm text-slate-600">Upload documents for this TRA file. Passport, qualification, and employment documents are available throughout all assessment steps.</p>
           <div className="space-y-3">
-            {['PSA', 'EVR', 'SPR', 'ECF', 'JRWA'].map(shortName => {
+            {['Passport', 'Qualification', 'Employment', 'PSA', 'EVR', 'SPR', 'ECF', 'JRWA'].map(shortName => {
               const matchingDocs = documents.filter(doc => String(doc.category || '').toUpperCase() === `TRA - ${shortName}`);
               const latestDoc = matchingDocs[0];
               return <div key={shortName} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 px-5 py-4">
@@ -2372,7 +2460,7 @@ export default function LeadDetail() {
                                         <DollarSign className="w-3.5 h-3.5 mr-2 text-emerald-600" /> Record Payment
                                       </button>
                                     )}
-                                    {(!inv.paidAmount || inv.paidAmount === 0) && (
+                                    {isCEO && (!inv.paidAmount || inv.paidAmount === 0) && (
                                       <button
                                         onClick={() => { handleDeleteInvoice(inv); setOpenDropdownId(null); }}
                                         className="w-full flex items-center px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors text-left"
@@ -3284,7 +3372,14 @@ export default function LeadDetail() {
                   <select
                     value={serviceType}
                     onChange={(e) => {
-                      setServiceType(e.target.value);
+                      const nextServiceType = e.target.value;
+                      setServiceType(nextServiceType);
+                      setSkillsAssessmentBody('');
+                      if (nextServiceType !== 'TRA') {
+                        setServiceTraId('');
+                        setServiceTraPassword('');
+                        setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
+                      }
                       setSelectedService('');
                       setServiceSearch('');
                     }}
@@ -3296,38 +3391,84 @@ export default function LeadDetail() {
                     <option value="Visitor Visa">Visitor Visa</option>
                     <option value="PR Visa">PR Visa</option>
                     <option value="Work Permit">Work Permit</option>
+                    <option value="TRA">Skill Assessment</option>
                     <option value="Other">Other</option>
                   </select>
                 </div>
+
+                {serviceType === 'TRA' && <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-500">
+                    <span className="mr-0.5 text-red-500">*</span>Skills Assessment Body
+                  </label>
+                  <select
+                    value={skillsAssessmentBody}
+                    onChange={event => setSkillsAssessmentBody(event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                    required
+                  >
+                    <option value="">Select Skills Assessment Body</option>
+                    {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
+                  </select>
+                </div>}
+
+                {serviceType === 'TRA' && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-600">Username / ID<input type="text" value={serviceTraId} onChange={event => setServiceTraId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="off" /></label>
+                    <label className="block text-xs font-semibold text-slate-600">Password<input type="password" value={serviceTraPassword} onChange={event => setServiceTraPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="new-password" /></label>
+                  </div>
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold text-slate-600">Security Question &amp; Answer</p>
+                    {serviceTraSecurityQA.map((row, index) => <div key={index} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                      <div><label className="block text-xs font-semibold text-slate-600">Security Question</label><select value={row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question)) ? 'Other' : row.question} onChange={event => { const value = event.target.value; setServiceTraSecurityQA(current => current.map((item, rowIndex) => rowIndex === index ? (value === 'Other' ? { ...item, question: TRA_SECURITY_QUESTIONS.includes(item.question) ? '' : item.question, custom: true } : { ...item, question: value, custom: false }) : item)); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="">Select Security Question</option>{TRA_SECURITY_QUESTIONS.map(question => <option key={question} value={question}>{question}</option>)}<option value="Other">Write my own question…</option></select>{(row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question))) && <input type="text" value={row.question} onChange={event => setServiceTraSecurityQA(current => current.map((item, rowIndex) => rowIndex === index ? { ...item, question: event.target.value, custom: true } : item))} placeholder="Type your security question" className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm" />}</div>
+                      <label className="block text-xs font-semibold text-slate-600">Security Answer<input type="text" value={row.answer} onChange={event => setServiceTraSecurityQA(current => current.map((item, rowIndex) => rowIndex === index ? { ...item, answer: event.target.value } : item))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" /></label>
+                      {serviceTraSecurityQA.length > 1 && <button type="button" onClick={() => setServiceTraSecurityQA(current => current.filter((_, rowIndex) => rowIndex !== index))} className="mb-1 rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50" aria-label="Remove security question and answer"><X className="h-4 w-4" /></button>}
+                    </div>)}
+                    <button type="button" onClick={() => setServiceTraSecurityQA(current => [...current, { question: '', answer: '', custom: false }])} className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"><Plus className="h-4 w-4" /> Add security Q&amp;A</button>
+                  </div>
+                </div>}
 
                 {/* Service */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1">
                     <span className="text-red-500 mr-0.5">*</span>Service
                   </label>
-                  <input
-                    type="search"
-                    aria-label="Search service country"
-                    placeholder="Search country..."
-                    value={serviceSearch}
-                    onChange={(e) => handleServiceSearch(e.target.value)}
-                    disabled={!serviceType}
-                    className="mb-2 w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-slate-50"
-                  />
-                  <select
-                    value={selectedService}
-                    onChange={(e) => setSelectedService(e.target.value)}
-                    disabled={!serviceType}
-                    className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white disabled:bg-slate-50 disabled:text-slate-400"
-                    required
-                  >
-                    <option value="">{getServiceOptions().length ? 'Select Service' : 'No countries found'}</option>
-                    {getServiceOptions().map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                  {serviceType === 'Other' ? (
+                    <input
+                      type="text"
+                      aria-label="Enter service name"
+                      placeholder="Type service name..."
+                      value={selectedService}
+                      onChange={(e) => setSelectedService(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                      required
+                    />
+                  ) : (
+                    <>
+                      <input
+                        type="search"
+                        aria-label="Search service country"
+                        placeholder="Search country..."
+                        value={serviceSearch}
+                        onChange={(e) => handleServiceSearch(e.target.value)}
+                        disabled={!serviceType}
+                        className="mb-2 w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-slate-50"
+                      />
+                      <select
+                        value={selectedService}
+                        onChange={(e) => setSelectedService(e.target.value)}
+                        disabled={!serviceType}
+                        className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white disabled:bg-slate-50 disabled:text-slate-400"
+                        required
+                      >
+                        <option value="">{getServiceOptions().length ? 'Select Service' : 'No countries found'}</option>
+                        {getServiceOptions().map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
                 </div>
 
                 {/* User AssignTo */}

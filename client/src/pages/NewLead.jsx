@@ -5,6 +5,7 @@ import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
+import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 const parseErrorDetail = (detail) => {
   if (!detail) return '';
   if (typeof detail === 'string') return detail;
@@ -66,6 +67,13 @@ export default function NewLead() {
     passportIssuePlace: '',
     placeOfBirth: '',
     preferredVisa: '',
+    serviceType: '',
+    skillsAssessmentBody: '',
+    traId: '',
+    traPassword: '',
+    traSecurityQuestion: '',
+    traSecurityAnswer: '',
+    traSecurityQA: [{ question: '', answer: '', custom: false }],
     currentVisaType: '',
     travelledCountries: '',
     visaRejected: 'No',
@@ -155,9 +163,24 @@ export default function NewLead() {
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     const val = type === 'checkbox' ? checked : value;
-    setFormData({ ...formData, [name]: val, ...(name === 'visaRejected' && val !== 'Yes' ? { visaRejectedCountries: [] } : {}) });
+    const preferredVisaServiceType = name === 'preferredVisa'
+      ? (val === 'TRA' ? 'TRA' : formData.serviceType === 'TRA' ? '' : formData.serviceType)
+      : formData.serviceType;
+    const traFields = name === 'preferredVisa'
+      ? (val === 'TRA' ? { serviceType: 'TRA' } : {
+          serviceType: preferredVisaServiceType, traSecurityQA: [{ question: '', answer: '', custom: false }],
+          skillsAssessmentBody: '', traId: '', traPassword: '', traSecurityQuestion: '', traSecurityAnswer: '',
+        })
+      : {};
+    setFormData({ ...formData, [name]: val, ...traFields, ...(name === 'visaRejected' && val !== 'Yes' ? { visaRejectedCountries: [] } : {}) });
     if (errors[name]) setErrors({ ...errors, [name]: null });
   };
+
+  const updateTraSecurityQA = (index, changes) => setFormData(current => {
+    const rows = current.traSecurityQA?.length ? [...current.traSecurityQA] : [{ question: '', answer: '', custom: false }];
+    rows[index] = { ...rows[index], ...changes };
+    return { ...current, traSecurityQA: rows, traSecurityQuestion: rows[0]?.question || '', traSecurityAnswer: rows[0]?.answer || '' };
+  });
 
   const handleAgreementChange = (event) => {
     const file = event.target.files?.[0] || null;
@@ -467,6 +490,9 @@ export default function NewLead() {
 
   const validateTab = (tabIndex) => {
     const newErrors = {};
+    if (tabIndex === 0 && formData.preferredVisa === 'TRA' && !formData.skillsAssessmentBody) {
+      newErrors.skillsAssessmentBody = 'Select a Skills Assessment Body';
+    }
 
     if (!isEmployer) {
       if (tabIndex === 0) {
@@ -631,6 +657,7 @@ export default function NewLead() {
 
     let payload = {
       ...formData,
+      traSecurityQA: (formData.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer),
       ...paymentDetails,
       isEmployer,
       tags: formData.tags ? formData.tags.split(',').map(t => t.trim()) : [],
@@ -960,8 +987,28 @@ export default function NewLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
+                  <option value="TRA">Skill Assessment</option>
                 </select>
               </div>
+              {formData.preferredVisa === 'TRA' && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="md:col-span-2">
+                    <label className={labelClass}>Skills Assessment Body</label>
+                    <select name="skillsAssessmentBody" value={formData.skillsAssessmentBody} onChange={handleChange} className={getInputClass('skillsAssessmentBody')} required>
+                      <option value="">Select Skills Assessment Body</option>
+                      {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
+                    </select>
+                    {errors.skillsAssessmentBody && <p className="mt-1 text-xs text-red-600">{errors.skillsAssessmentBody}</p>}
+                  </div>
+                  <div><label className={labelClass}>ID</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
+                  <div><label className={labelClass}>Pass</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
+                  <div className="md:col-span-2 space-y-3">{(formData.traSecurityQA || []).map((row, index) => <div key={index} className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
+                    <div><label className={labelClass}>Security Question</label><select value={row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question)) ? 'Other' : row.question} onChange={event => updateTraSecurityQA(index, event.target.value === 'Other' ? { question: TRA_SECURITY_QUESTIONS.includes(row.question) ? '' : row.question, custom: true } : { question: event.target.value, custom: false })} className={getInputClass(`traSecurityQA_${index}_question`)}><option value="">Select Security Question</option>{TRA_SECURITY_QUESTIONS.map(question => <option key={question} value={question}>{question}</option>)}<option value="Other">Write my own question…</option></select>{(row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question))) && <input type="text" value={row.question} onChange={event => updateTraSecurityQA(index, { question: event.target.value, custom: true })} placeholder="Type your security question" className={`${getInputClass(`traSecurityQA_${index}_custom`)} mt-2`} />}</div>
+                    <div><label className={labelClass}>Security Answer</label><input type="text" value={row.answer || ''} onChange={event => updateTraSecurityQA(index, { answer: event.target.value })} className={getInputClass(`traSecurityQA_${index}_answer`)} /></div>
+                    {formData.traSecurityQA.length > 1 && <button type="button" onClick={() => setFormData(current => { const rows = current.traSecurityQA.filter((_, rowIndex) => rowIndex !== index); return { ...current, traSecurityQA: rows, traSecurityQuestion: rows[0]?.question || '', traSecurityAnswer: rows[0]?.answer || '' }; })} className="mb-1 rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50" aria-label="Remove security question and answer"><X className="h-4 w-4" /></button>}
+                  </div>)}<button type="button" onClick={() => setFormData(current => ({ ...current, traSecurityQA: [...(current.traSecurityQA || []), { question: '', answer: '', custom: false }] }))} className="inline-flex items-center gap-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50"><Plus className="h-4 w-4" /> Add security Q&amp;A</button></div>
+                </div>
+              </div>}
               <div>
                 <label className={labelClass}>Visa type you currently hold</label>
                 <input type="text" name="currentVisaType" value={formData.currentVisaType} onChange={handleChange} className={getInputClass('currentVisaType')} />

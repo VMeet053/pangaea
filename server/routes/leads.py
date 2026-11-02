@@ -971,6 +971,7 @@ Leads route — RBAC enforced:
 """
 import os
 import shutil
+import logging
 from html import escape
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
@@ -984,6 +985,7 @@ from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLe
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
 from utils.tra_activity import is_tra_lead, log_tra_activity
+from utils.trash import archive_record
 import io
 from fastapi.responses import StreamingResponse
 from reportlab.lib.pagesizes import A4
@@ -1003,13 +1005,63 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
+TRA_STAGE_FACTORS = {
+    "PSA": 3,
+    "JRE": 3,
+    "JRWA": 4,
+    "JRFA": 3,
+}
+
+
+def _tra_stage_complete(progress: dict, stage_code: str) -> bool:
+    stage = (progress.get("stages") or {}).get(stage_code) or {}
+    return all((stage.get(str(index)) or {}).get("status") in ("Completed", "Not Applicable") for index in range(TRA_STAGE_FACTORS[stage_code]))
+
+
+def _normalized_tra_stage(progress: dict, stage_code: str) -> dict:
+    stage = (progress.get("stages") or {}).get(stage_code) or {}
+    return {
+        str(index): {"status": "Pending", "date": "", "notes": "", **(stage.get(str(index)) or {})}
+        for index in range(TRA_STAGE_FACTORS[stage_code])
+    }
+
+
+def _current_tra_stage(progress: dict):
+    return next((code for code in TRA_STAGE_FACTORS if not _tra_stage_complete(progress, code)), None)
+
+
+def _json_safe(value):
+    """Convert nested Mongo/BSON values so one legacy field cannot break lead-list JSON."""
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if hasattr(value, "to_decimal"):
+        try:
+            return float(value.to_decimal())
+        except Exception:
+            return str(value)
+    if value.__class__.__module__.startswith("bson") and not isinstance(value, (str, int, float, bool)):
+        return str(value)
+    return value
+
 
 def _serialize_lead(lead: dict) -> dict:
     from utils.lead_time import branch_time_zone
     if not lead.get("createdTimeZone"):
         branch_id = lead.get("branchId")
-        branch = db.branches.find_one({"_id": ObjectId(str(branch_id))}) if branch_id else None
-        lead["createdTimeZone"] = branch_time_zone(branch)
+        try:
+            branch = db.branches.find_one({"_id": ObjectId(str(branch_id))}) if branch_id else None
+        except Exception:
+            branch = None
+        try:
+            lead["createdTimeZone"] = branch_time_zone(branch)
+        except Exception:
+            lead["createdTimeZone"] = "UTC"
     if isinstance(lead.get("createdAt"), datetime) and lead["createdAt"].tzinfo is None:
         lead["createdAt"] = lead["createdAt"].replace(tzinfo=timezone.utc)
     lead["_id"] = str(lead["_id"])
@@ -1020,8 +1072,11 @@ def _serialize_lead(lead: dict) -> dict:
         lead["createdBy"] = str(lead["createdBy"])
     for field in ("sharedUserIds", "sharedBranchIds"):
         if field in lead:
-            lead[field] = [str(value) for value in lead[field]]
-    return lead
+            values = lead[field] or []
+            if not isinstance(values, (list, tuple, set)):
+                values = [values]
+            lead[field] = [str(value) for value in values]
+    return _json_safe(lead)
 
 
 def _assign_branch_lead_code(lead: dict) -> None:
@@ -1133,12 +1188,41 @@ def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
 
     leads = []
     for lead in leads_cursor:
-        serialized = _serialize_lead(lead)
-        if serialized.get("ownerId"):
-            owner = db.users.find_one({"_id": ObjectId(serialized["ownerId"])})
-            serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
-        else:
-            serialized["ownerName"] = "Unassigned"
+        try:
+            serialized = _serialize_lead(lead)
+        except Exception:
+            logging.exception("Could not fully serialize lead %s; returning its basic details", lead.get("_id"))
+            serialized = _json_safe({
+                "_id": lead.get("_id"),
+                "leadNo": lead.get("leadNo"),
+                "leadCode": lead.get("leadCode"),
+                "fullName": lead.get("fullName") or "Unnamed client",
+                "firstName": lead.get("firstName"),
+                "lastName": lead.get("lastName"),
+                "email": lead.get("email"),
+                "phone": lead.get("phone"),
+                "productLine": lead.get("productLine"),
+                "serviceType": lead.get("serviceType"),
+                "preferredVisa": lead.get("preferredVisa"),
+                "leadStatus": lead.get("leadStatus"),
+                "source": lead.get("source"),
+                "createdAt": lead.get("createdAt"),
+                "branchId": lead.get("branchId"),
+                "ownerId": lead.get("ownerId"),
+                "services": [],
+            })
+        owner = None
+        owner_id = serialized.get("ownerId")
+        if owner_id:
+            try:
+                owner = db.users.find_one({"_id": ObjectId(owner_id)})
+            except Exception:
+                # Legacy records may contain an invalid or non-ObjectId owner reference.
+                try:
+                    owner = db.users.find_one({"_id": owner_id})
+                except Exception:
+                    owner = None
+        serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
         leads.append(serialized)
     return leads
 
@@ -1224,14 +1308,24 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             related_leads.append({
                 "id": str(r_lead["_id"]),
                 "productLine": r_lead.get("productLine", "Unknown"),
-                "fullName": r_lead.get("fullName", "Unknown")
+                "serviceType": r_lead.get("serviceType") or r_lead.get("preferredVisa") or "",
+                "preferredVisa": r_lead.get("preferredVisa"),
+                "visaType": r_lead.get("visaType"),
+                "assessmentBody": r_lead.get("assessmentBody") or r_lead.get("mainAssessment"),
+                "fullName": r_lead.get("fullName", "Unknown"),
+                "leadCode": r_lead.get("leadCode") or f"LEAD-{str(r_lead.get('leadNo') or 1).zfill(4)}"
             })
 
     if not any(r["id"] == str(lead["_id"]) for r in related_leads):
         related_leads.append({
             "id": str(lead["_id"]),
             "productLine": lead.get("productLine", "Unknown"),
-            "fullName": lead.get("fullName", "Unknown")
+            "serviceType": lead.get("serviceType") or lead.get("preferredVisa") or "",
+            "preferredVisa": lead.get("preferredVisa"),
+            "visaType": lead.get("visaType"),
+            "assessmentBody": lead.get("assessmentBody") or lead.get("mainAssessment"),
+            "fullName": lead.get("fullName", "Unknown"),
+            "leadCode": lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
         })
 
     serialized["relatedLeads"] = related_leads
@@ -1703,6 +1797,24 @@ def update_lead(
     if not update_dict:
         return {"message": "No updates provided"}
 
+    if "traProgress" in update_dict and is_tra_lead(lead):
+        previous_progress = lead.get("traProgress") or {}
+        requested_progress = update_dict.get("traProgress") or {}
+        previous_stage = _current_tra_stage(previous_progress)
+        stage_order = list(TRA_STAGE_FACTORS)
+        current_stage_index = stage_order.index(previous_stage) if previous_stage else len(stage_order)
+        previous_stages = previous_progress.get("stages") or {}
+        requested_stages = requested_progress.get("stages") or {}
+        for stage_index, stage_code in enumerate(stage_order):
+            old_stage = _normalized_tra_stage(previous_progress, stage_code)
+            new_stage = _normalized_tra_stage({"stages": requested_stages}, stage_code) if stage_code in requested_stages else old_stage
+            if stage_index > current_stage_index and new_stage != old_stage:
+                raise HTTPException(status_code=400, detail=f"Complete {previous_stage} before changing {stage_code}.")
+        merged_progress = {**previous_progress, **requested_progress, "stages": {**previous_stages, **requested_stages}}
+        next_stage = _current_tra_stage(merged_progress)
+        requested_progress["currentStage"] = next_stage or previous_stage or update_dict.get("traProgress", {}).get("currentStage")
+        update_dict["traProgress"] = requested_progress
+
     if "branchId" in update_dict and update_dict["branchId"]:
         update_dict["branchId"] = ObjectId(update_dict["branchId"])
     if "ownerId" in update_dict and update_dict["ownerId"]:
@@ -1737,11 +1849,16 @@ def delete_lead(lead_id: str, current_user=Depends(get_current_user)):
     if current_user["role"] != "CEO":
         raise HTTPException(status_code=403, detail="Only CEO can delete leads")
 
-    result = db.leads.delete_one({"_id": ObjectId(lead_id)})
-    if result.deleted_count == 0:
+    try:
+        lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    except Exception:
+        lead = None
+    if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
 
-    return {"message": "Lead deleted successfully"}
+    code = lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
+    archive_record("leads", lead, "Leads", "Lead", current_user, f"{lead.get('fullName') or 'Unnamed client'} · {code}")
+    return {"message": "Lead moved to Trash"}
 
 
 # ─── Transfer Leads ───────────────────────────────────────────────────────────
@@ -2018,6 +2135,8 @@ def download_note_attachment(note_id: str, current_user=Depends(get_current_user
 @router.get("/{lead_id}/duplicate-check")
 def check_duplicate_lead(
     lead_id: str,
+    serviceType: str = "",
+    productLine: str = "",
     current_user=Depends(get_current_user)
 ):
     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
@@ -2057,14 +2176,27 @@ def check_duplicate_lead(
         or_clauses.append({"phoneNumbers.contactNumber": phone})
 
     if not or_clauses:
-        return []
+        return {"serviceExists": False, "relatedLeads": []}
 
     duplicates = list(db.leads.find({
         "$or": or_clauses
     }))
 
     results = []
+    service_exists = False
     for d in duplicates:
+        same_service = (
+            str(d.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
+            and str(d.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
+        )
+        service_rows = d.get("services") or []
+        same_service = same_service or any(
+            str(service.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
+            and str(service.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
+            for service in service_rows if isinstance(service, dict)
+        )
+        if same_service and serviceType and productLine:
+            service_exists = True
         branch_name = "Unknown"
         if d.get("branchId"):
             branch = db.branches.find_one({"_id": ObjectId(d["branchId"])})
@@ -2083,10 +2215,11 @@ def check_duplicate_lead(
             "leadCode": d.get("leadCode") or f"LEAD-{str(d.get('leadNo') or 1).zfill(4)}",
             "createdAt": d.get("createdAt").isoformat() if isinstance(d.get("createdAt"), datetime) else str(d.get("createdAt")),
             "service": d.get("productLine", "Unknown"),
+            "serviceType": d.get("serviceType") or "",
             "assigneeName": assignee_name
         })
 
-    return results
+    return {"serviceExists": service_exists, "relatedLeads": results}
 
 
 @router.post("/{lead_id}/duplicate")
@@ -2110,7 +2243,7 @@ def duplicate_lead(
         new_lead["serviceType"] = req.serviceType
         new_lead["preferredVisa"] = {
             "Student Visa": "Student", "Visitor Visa": "Visitor", "PR Visa": "PR",
-            "Work Permit": "Work Permit", "Other": "Other",
+            "Work Permit": "Work Permit", "TRA": "TRA", "Other": "Other",
         }[req.serviceType]
     new_lead["ownerId"] = ObjectId(req.ownerId)
     new_lead["leadStatus"] = "NEW"
@@ -2132,6 +2265,21 @@ def duplicate_lead(
     new_lead["services"] = [new_service]
     if req.serviceType:
         new_service["serviceType"] = req.serviceType
+    if req.skillsAssessmentBody:
+        new_lead["skillsAssessmentBody"] = req.skillsAssessmentBody
+        new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
+    if req.serviceType == "TRA":
+        security_qa = req.traSecurityQA or []
+        first_security_qa = next((item for item in security_qa if item.get("question") or item.get("answer")), {})
+        credentials = {
+            "traId": req.traId or "",
+            "traPassword": req.traPassword or "",
+            "traSecurityQA": security_qa,
+            "traSecurityQuestion": first_security_qa.get("question", ""),
+            "traSecurityAnswer": first_security_qa.get("answer", ""),
+        }
+        new_lead.update(credentials)
+        new_service.update(credentials)
 
     result = db.leads.insert_one(new_lead)
     from utils.student_pipeline import ensure_student_case

@@ -43,7 +43,7 @@ export default function ManageBranchAdmins() {
   const deleteBranchAdmin = async (userId) => {
     try {
       await axios.delete(`/api/users/${userId}`, { withCredentials: true });
-      setActionMsg({ type: 'success', text: '✅ Branch admin deleted permanently.' });
+      setActionMsg({ type: 'success', text: '✅ Branch admin moved to Trash.' });
       setDeleteConfirm(null);
       fetchAdmins();
     } catch (err) {
@@ -215,7 +215,7 @@ export default function ManageBranchAdmins() {
                 ) : (
                   <button
                     onClick={() => setDeleteConfirm(admin._id)}
-                    title="Delete branch admin permanently"
+                    title="Move branch admin to Trash"
                     className="manage-admins-action-btn delete-btn"
                   >
                     <Trash2 size={16} />

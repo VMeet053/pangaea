@@ -13,6 +13,12 @@
       "excludeFiles": "{mongodb_data/**,node_modules/**,client/node_modules/**,server/.venv/**,server/.env,server/**/__pycache__/**,server/*.log,api/__pycache__/**,__pycache__/**,.uv-python/**,.npm-cache/**,.tmp/**,scratch/**,.git/**}"
     }
   },
+  "crons": [
+    {
+      "path": "/api/eoi/tracking/cron/daily",
+      "schedule": "0 1 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",
