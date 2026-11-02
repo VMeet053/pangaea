@@ -391,7 +391,8 @@ class LeadUpdate(BaseModel):
 
 class DuplicateLeadRequest(BaseModel):
     productLine: str
-    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'Other']] = None
+    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'English Exams', 'Other']] = None
+    englishExam: Optional[Literal['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic']] = None
     skillsAssessmentBody: Optional[str] = None
     traId: Optional[str] = None
     traPassword: Optional[str] = None

@@ -2370,8 +2370,11 @@ def duplicate_lead(
         raise HTTPException(status_code=404, detail="Lead not found")
 
     requested_type = req.serviceType or ""
-    if _find_duplicate_service_lead(lead, requested_type, req.productLine):
-        raise _duplicate_service_error(requested_type, req.productLine)
+    requested_product_line = req.englishExam if requested_type == "English Exams" else req.productLine
+    if requested_type == "English Exams" and not requested_product_line:
+        raise HTTPException(status_code=400, detail="Choose an English exam.")
+    if _find_duplicate_service_lead(lead, requested_type, requested_product_line):
+        raise _duplicate_service_error(requested_type, requested_product_line)
 
     now = datetime.now(timezone.utc)
     services = [dict(service) for service in (lead.get("services") or []) if isinstance(service, dict)]
@@ -2391,7 +2394,7 @@ def duplicate_lead(
         services.append(original_service)
 
     new_service = {
-        "productLine": req.productLine,
+        "productLine": requested_product_line,
         "assignTo": str(req.ownerId),
         "leadStatus": "NEW",
         "leadQuality": "1",
@@ -2400,6 +2403,8 @@ def duplicate_lead(
     }
     if req.serviceType:
         new_service["serviceType"] = req.serviceType
+    if req.serviceType == "English Exams":
+        new_service["englishExam"] = req.englishExam
     if req.skillsAssessmentBody:
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
     if req.serviceType == "TRA":
@@ -2429,7 +2434,7 @@ def duplicate_lead(
         "leadId": ObjectId(lead_id),
         "userId": ObjectId(current_user["_id"]),
         "type": "SYSTEM",
-        "body": f"Added {req.serviceType or 'service'} service for {req.productLine} to this lead.",
+        "body": f"Added {req.serviceType or 'service'} service for {requested_product_line} to this lead.",
         "createdAt": now
     })
 

@@ -56,6 +56,7 @@ const TRA_STAGES = [
   { code: 'JRFA', title: 'JRFA', description: 'Final Assessment', factors: ['Application Submitted', 'Assessment Conducted', 'Outcome Received'] },
 ];
 const TRA_STATUSES = ['Pending', 'In Progress', 'Completed', 'Not Applicable'];
+const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
 const emptyTraProgress = () => ({
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
@@ -191,6 +192,7 @@ export default function LeadDetail() {
   // Add Services Drawer/Modal states
   const [showAddServiceDrawer, setShowAddServiceDrawer] = useState(false);
   const [serviceType, setServiceType] = useState('');
+  const [selectedEnglishExam, setSelectedEnglishExam] = useState('');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
   const [serviceTraId, setServiceTraId] = useState('');
   const [serviceTraPassword, setServiceTraPassword] = useState('');
@@ -458,14 +460,15 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
-    if (!serviceType || !selectedService.trim() || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody)) {
+    const productLine = serviceType === 'English Exams' ? selectedEnglishExam : selectedService.trim();
+    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody)) {
       alert('Please fill all required fields');
       return;
     }
 
     try {
       const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`, {
-        params: { serviceType, productLine: selectedService.trim() }
+        params: { serviceType, productLine }
       });
 
       if (checkRes.data?.serviceExists) {
@@ -487,8 +490,9 @@ export default function LeadDetail() {
   const executeDuplication = async () => {
     try {
       const payload = {
-        productLine: selectedService.trim(),
+        productLine: serviceType === 'English Exams' ? selectedEnglishExam : selectedService.trim(),
         serviceType,
+        englishExam: serviceType === 'English Exams' ? selectedEnglishExam : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         traId: serviceType === 'TRA' ? serviceTraId : undefined,
         traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
@@ -508,6 +512,7 @@ export default function LeadDetail() {
       setShowAddServiceDrawer(false);
       setShowDuplicateModal(false);
       setServiceType('');
+      setSelectedEnglishExam('');
       setSkillsAssessmentBody('');
       setServiceTraId('');
       setServiceTraPassword('');
@@ -3391,6 +3396,7 @@ export default function LeadDetail() {
                     onChange={(e) => {
                       const nextServiceType = e.target.value;
                       setServiceType(nextServiceType);
+                      setSelectedEnglishExam('');
                       setSkillsAssessmentBody('');
                       if (nextServiceType !== 'TRA') {
                         setServiceTraId('');
@@ -3409,6 +3415,7 @@ export default function LeadDetail() {
                     <option value="PR Visa">PR Visa</option>
                     <option value="Work Permit">Work Permit</option>
                     <option value="TRA">Skill Assessment</option>
+                    <option value="English Exams">English Exams</option>
                     <option value="Other">Other</option>
                   </select>
                 </div>
@@ -3459,6 +3466,17 @@ export default function LeadDetail() {
                       className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                       required
                     />
+                  ) : serviceType === 'English Exams' ? (
+                    <select
+                      value={selectedEnglishExam}
+                      onChange={event => setSelectedEnglishExam(event.target.value)}
+                      aria-label="Select English exam"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                      required
+                    >
+                      <option value="">Select English Exam</option>
+                      {ENGLISH_EXAMS.map(exam => <option key={exam} value={exam}>{exam}</option>)}
+                    </select>
                   ) : (
                     <>
                       <input
