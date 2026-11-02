@@ -971,6 +971,7 @@ Leads route — RBAC enforced:
 """
 import os
 import re
+import math
 import shutil
 import logging
 from html import escape
@@ -982,7 +983,7 @@ from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query, get_personal_lead_query
 from utils.lead_transfer import transfer_update
-from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest, AdmissionServiceUpdate
+from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest, AdmissionServiceUpdate, AdmissionPaymentCreate
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
 from utils.tra_activity import is_tra_lead, log_tra_activity
@@ -2032,6 +2033,108 @@ def delete_admission_service(
         "createdAt": now,
     })
     return {"message": "Admission removed successfully"}
+
+
+def _save_admission_payment_list(lead, services, service_index, service, is_legacy):
+    now = datetime.now(timezone.utc)
+    if is_legacy:
+        field = "admissionDetails" if isinstance(lead.get("admissionDetails"), dict) else "admissionPayments"
+        value = service if field == "admissionDetails" else service.get("admissionPayments", [])
+        db.leads.update_one({"_id": lead["_id"]}, {"$set": {field: value, "updatedAt": now}})
+    else:
+        services[service_index] = service
+        db.leads.update_one({"_id": lead["_id"]}, {"$set": {"services": services, "updatedAt": now}})
+
+
+def _validate_admission_payment(payment):
+    if not math.isfinite(payment.amount) or payment.amount <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be greater than zero.")
+    if not payment.paymentDate.strip():
+        raise HTTPException(status_code=400, detail="Payment date is required.")
+    try:
+        datetime.fromisoformat(payment.paymentDate.strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Enter a valid payment date.")
+
+
+@router.get("/{lead_id}/admission-services/{service_index}/payments")
+def get_admission_payments(lead_id: str, service_index: int, current_user=Depends(get_current_user)):
+    _, _, service, _ = _admission_service_context(lead_id, service_index, current_user)
+    return service.get("admissionPayments") or []
+
+
+@router.post("/{lead_id}/admission-services/{service_index}/payments")
+def create_admission_payment(
+    lead_id: str,
+    service_index: int,
+    payment: AdmissionPaymentCreate,
+    current_user=Depends(get_current_user),
+):
+    lead, services, service, is_legacy = _admission_service_context(lead_id, service_index, current_user)
+    _validate_admission_payment(payment)
+    payment_data = payment.model_dump()
+    payment_data.update({
+        "id": str(ObjectId()),
+        "paymentDate": payment.paymentDate.strip(),
+        "paidBy": (payment.paidBy or current_user.get("name") or "").strip(),
+        "notes": (payment.notes or "").strip(),
+        "createdAt": datetime.now(timezone.utc),
+        "createdBy": str(current_user["_id"]),
+    })
+    payments = list(service.get("admissionPayments") or [])
+    payments.append(payment_data)
+    service["admissionPayments"] = payments
+    _save_admission_payment_list(lead, services, service_index, service, is_legacy)
+    db.activities.insert_one({
+        "leadId": lead["_id"], "userId": ObjectId(current_user["_id"]), "type": "SYSTEM",
+        "body": f"Recorded {payment.feeGroup} admission payment of {payment.amount:.2f} for {payment.paymentType}.",
+        "createdAt": datetime.now(timezone.utc),
+    })
+    return {"message": "Payment recorded", "payment": payment_data}
+
+
+@router.patch("/{lead_id}/admission-services/{service_index}/payments/{payment_id}")
+def update_admission_payment(
+    lead_id: str,
+    service_index: int,
+    payment_id: str,
+    payment: AdmissionPaymentCreate,
+    current_user=Depends(get_current_user),
+):
+    lead, services, service, is_legacy = _admission_service_context(lead_id, service_index, current_user)
+    _validate_admission_payment(payment)
+    payments = list(service.get("admissionPayments") or [])
+    index = next((index for index, item in enumerate(payments) if str(item.get("id") or item.get("_id") or "") == payment_id), None)
+    if index is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    updated = {**payments[index], **payment.model_dump(), "paymentDate": payment.paymentDate.strip(),
+               "paidBy": (payment.paidBy or "").strip(), "notes": (payment.notes or "").strip()}
+    payments[index] = updated
+    service["admissionPayments"] = payments
+    _save_admission_payment_list(lead, services, service_index, service, is_legacy)
+    db.activities.insert_one({
+        "leadId": lead["_id"], "userId": ObjectId(current_user["_id"]), "type": "SYSTEM",
+        "body": f"Updated {payment.feeGroup} admission payment of {payment.amount:.2f}.",
+        "createdAt": datetime.now(timezone.utc),
+    })
+    return {"message": "Payment updated", "payment": updated}
+
+
+@router.delete("/{lead_id}/admission-services/{service_index}/payments/{payment_id}")
+def delete_admission_payment(lead_id: str, service_index: int, payment_id: str, current_user=Depends(get_current_user)):
+    lead, services, service, is_legacy = _admission_service_context(lead_id, service_index, current_user)
+    payments = list(service.get("admissionPayments") or [])
+    existing = next((item for item in payments if str(item.get("id") or item.get("_id") or "") == payment_id), None)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    service["admissionPayments"] = [item for item in payments if str(item.get("id") or item.get("_id") or "") != payment_id]
+    _save_admission_payment_list(lead, services, service_index, service, is_legacy)
+    db.activities.insert_one({
+        "leadId": lead["_id"], "userId": ObjectId(current_user["_id"]), "type": "SYSTEM",
+        "body": f"Removed {existing.get('feeGroup') or 'admission'} payment of {float(existing.get('amount') or 0):.2f}.",
+        "createdAt": datetime.now(timezone.utc),
+    })
+    return {"message": "Payment removed"}
 
 @router.patch("/{lead_id}")
 def update_lead(
