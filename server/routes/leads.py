@@ -2370,10 +2370,14 @@ def duplicate_lead(
         raise HTTPException(status_code=404, detail="Lead not found")
 
     requested_type = req.serviceType or ""
-    requested_product_line = req.englishExam if requested_type == "English Exams" else req.productLine
+    requested_product_line = req.englishExam if requested_type == "English Exams" else req.admissionCourse if requested_type == "Admission" else req.productLine
     if requested_type == "English Exams" and not requested_product_line:
         raise HTTPException(status_code=400, detail="Choose an English exam.")
     if requested_type == "English Exams" and not req.englishExamCountry:
+        raise HTTPException(status_code=400, detail="Choose a country.")
+    if requested_type == "Admission" and not requested_product_line:
+        raise HTTPException(status_code=400, detail="Choose an admission course.")
+    if requested_type == "Admission" and not req.admissionCountry:
         raise HTTPException(status_code=400, detail="Choose a country.")
     if _find_duplicate_service_lead(lead, requested_type, requested_product_line):
         raise _duplicate_service_error(requested_type, requested_product_line)
@@ -2408,6 +2412,9 @@ def duplicate_lead(
     if req.serviceType == "English Exams":
         new_service["englishExam"] = req.englishExam
         new_service["englishExamCountry"] = req.englishExamCountry
+    if req.serviceType == "Admission":
+        new_service["admissionCourse"] = req.admissionCourse
+        new_service["admissionCountry"] = req.admissionCountry
     if req.skillsAssessmentBody:
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
     if req.serviceType == "TRA":

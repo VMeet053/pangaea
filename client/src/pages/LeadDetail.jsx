@@ -57,6 +57,7 @@ const TRA_STAGES = [
 ];
 const TRA_STATUSES = ['Pending', 'In Progress', 'Completed', 'Not Applicable'];
 const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
+const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
 const emptyTraProgress = () => ({
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
@@ -194,6 +195,8 @@ export default function LeadDetail() {
   const [serviceType, setServiceType] = useState('');
   const [selectedEnglishExam, setSelectedEnglishExam] = useState('');
   const [englishExamCountry, setEnglishExamCountry] = useState('');
+  const [selectedAdmissionCourse, setSelectedAdmissionCourse] = useState('');
+  const [admissionCountry, setAdmissionCountry] = useState('');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
   const [serviceTraId, setServiceTraId] = useState('');
   const [serviceTraPassword, setServiceTraPassword] = useState('');
@@ -461,8 +464,9 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
-    const productLine = serviceType === 'English Exams' ? selectedEnglishExam : selectedService.trim();
-    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || (serviceType === 'English Exams' && !englishExamCountry)) {
+    const productLine = serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim();
+    const missingServiceCountry = serviceType === 'English Exams' ? !englishExamCountry : serviceType === 'Admission' && !admissionCountry;
+    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || missingServiceCountry) {
       alert('Please fill all required fields');
       return;
     }
@@ -491,10 +495,12 @@ export default function LeadDetail() {
   const executeDuplication = async () => {
     try {
       const payload = {
-        productLine: serviceType === 'English Exams' ? selectedEnglishExam : selectedService.trim(),
+        productLine: serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim(),
         serviceType,
         englishExam: serviceType === 'English Exams' ? selectedEnglishExam : undefined,
         englishExamCountry: serviceType === 'English Exams' ? englishExamCountry : undefined,
+        admissionCourse: serviceType === 'Admission' ? selectedAdmissionCourse : undefined,
+        admissionCountry: serviceType === 'Admission' ? admissionCountry : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         traId: serviceType === 'TRA' ? serviceTraId : undefined,
         traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
@@ -516,6 +522,8 @@ export default function LeadDetail() {
       setServiceType('');
       setSelectedEnglishExam('');
       setEnglishExamCountry('');
+      setSelectedAdmissionCourse('');
+      setAdmissionCountry('');
       setSkillsAssessmentBody('');
       setServiceTraId('');
       setServiceTraPassword('');
@@ -3401,6 +3409,8 @@ export default function LeadDetail() {
                       setServiceType(nextServiceType);
                       setSelectedEnglishExam('');
                       setEnglishExamCountry('');
+                      setSelectedAdmissionCourse('');
+                      setAdmissionCountry('');
                       setSkillsAssessmentBody('');
                       if (nextServiceType !== 'TRA') {
                         setServiceTraId('');
@@ -3420,6 +3430,7 @@ export default function LeadDetail() {
                     <option value="Work Permit">Work Permit</option>
                     <option value="TRA">Skill Assessment</option>
                     <option value="English Exams">English Exams</option>
+                    <option value="Admission">Admission</option>
                     <option value="Other">Other</option>
                   </select>
                 </div>
@@ -3470,23 +3481,23 @@ export default function LeadDetail() {
                       className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                       required
                     />
-                  ) : serviceType === 'English Exams' ? (
+                  ) : serviceType === 'English Exams' || serviceType === 'Admission' ? (
                     <div className="space-y-3">
                       <select
-                        value={selectedEnglishExam}
-                        onChange={event => setSelectedEnglishExam(event.target.value)}
-                        aria-label="Select English exam"
+                        value={serviceType === 'English Exams' ? selectedEnglishExam : selectedAdmissionCourse}
+                        onChange={event => serviceType === 'English Exams' ? setSelectedEnglishExam(event.target.value) : setSelectedAdmissionCourse(event.target.value)}
+                        aria-label={serviceType === 'English Exams' ? 'Select English exam' : 'Select admission course'}
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
                         required
                       >
-                        <option value="">Select English Exam</option>
-                        {ENGLISH_EXAMS.map(exam => <option key={exam} value={exam}>{exam}</option>)}
+                        <option value="">{serviceType === 'English Exams' ? 'Select English Exam' : 'Select Admission Course'}</option>
+                        {(serviceType === 'English Exams' ? ENGLISH_EXAMS : ADMISSION_COURSES).map(option => <option key={option} value={option}>{option}</option>)}
                       </select>
                       <label className="block text-xs font-semibold text-slate-500">
                         <span className="mr-0.5 text-red-500">*</span>Country
                         <select
-                          value={englishExamCountry}
-                          onChange={event => setEnglishExamCountry(event.target.value)}
+                          value={serviceType === 'English Exams' ? englishExamCountry : admissionCountry}
+                          onChange={event => serviceType === 'English Exams' ? setEnglishExamCountry(event.target.value) : setAdmissionCountry(event.target.value)}
                           aria-label="Select country"
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
                           required
