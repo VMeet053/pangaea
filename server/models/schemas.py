@@ -168,11 +168,20 @@ class LeadService(BaseModel):
     admissionCourse: Optional[str] = None
     admissionCountry: Optional[str] = None
     admissionCreatedAt: Optional[str] = None
+    admissionServiceType: Optional[str] = None
+    courseName: Optional[str] = None
     collegeName: Optional[str] = None
     intakeDate: Optional[str] = None
     campus: Optional[str] = None
     courseDurationMonths: Optional[int] = None
     admissionStatus: Optional[str] = None
+    tuitionFees: Optional[str] = None
+    materialFees: Optional[str] = None
+    durationMonths: Optional[int] = None
+    scholarship: Optional[str] = None
+    discount: Optional[str] = None
+    flyVisaNetFees: Optional[str] = None
+    collegeNetFees: Optional[str] = None
     assignTo: Optional[str] = None
     leadStatus: Optional[str] = None
     leadQuality: Optional[str] = None
@@ -417,6 +426,30 @@ class DuplicateLeadRequest(BaseModel):
     followupType: Optional[str] = None
     sendEmail: bool = False
     sendSms: bool = False
+    model_config = {"extra": "ignore"}
+
+
+class AdmissionServiceUpdate(BaseModel):
+    expectedCourse: str
+    fullName: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    dateOfBirth: Optional[str] = None
+    currentVisaType: Optional[str] = None
+    visaExpiryDate: Optional[str] = None
+    admissionStatus: Optional[str] = None
+    admissionServiceType: Optional[str] = None
+    collegeName: Optional[str] = None
+    courseName: Optional[str] = None
+    intakeDate: Optional[str] = None
+    campus: Optional[str] = None
+    tuitionFees: Optional[str] = None
+    materialFees: Optional[str] = None
+    courseDurationMonths: Optional[int] = None
+    scholarship: Optional[str] = None
+    discount: Optional[str] = None
+    flyVisaNetFees: Optional[str] = None
+    collegeNetFees: Optional[str] = None
     model_config = {"extra": "ignore"}
 
 

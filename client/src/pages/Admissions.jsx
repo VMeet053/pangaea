@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
-import { GraduationCap, Loader2, Plus, RefreshCw, Upload } from 'lucide-react';
+import { GraduationCap, Loader2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
+const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
+const ADMISSION_SERVICE_TYPES = ['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'Other'];
+const ADMISSION_STATUSES = [
+  { value: 'Active', label: 'Active Admissions' },
+  { value: 'Offer Received', label: 'Offer Received' },
+  { value: 'Closed', label: 'Closed Admissions' },
+];
 
 function firstValue(sources, keys) {
   for (const source of sources) {
@@ -19,12 +26,13 @@ function firstValue(sources, keys) {
 function admissionRows(leads) {
   const rows = leads.flatMap(lead => {
     const services = Array.isArray(lead.services) ? lead.services : [];
-    let admissionServices = services.filter(service => String(service?.serviceType || '').trim().toLowerCase() === 'admission' || service?.admissionCourse);
-    if (!admissionServices.length && (String(lead.serviceType || '').trim().toLowerCase() === 'admission' || lead.admissionCourse || lead.admissionDetails)) {
-      admissionServices = [lead.admissionDetails || lead];
+    let admissionServices = services.map((service, serviceIndex) => ({ service, serviceIndex }))
+      .filter(({ service }) => String(service?.serviceType || '').trim().toLowerCase() === 'admission' || service?.admissionCourse);
+    if (!admissionServices.length && !lead.admissionDeletedAt && (String(lead.serviceType || '').trim().toLowerCase() === 'admission' || lead.admissionCourse || lead.admissionDetails)) {
+      admissionServices = [{ service: lead.admissionDetails || lead, serviceIndex: -1 }];
     }
 
-    return admissionServices.map((service, index) => {
+    return admissionServices.map(({ service, serviceIndex }, index) => {
       const details = lead.admissionDetails || lead.educationDetails || lead.studyDetails || {};
       const sources = [service, details, lead];
       const phone = lead.phone || lead.phoneNumbers?.find(item => item.isPreferred)?.contactNumber || lead.phoneNumbers?.[0]?.contactNumber || '';
@@ -36,6 +44,7 @@ function admissionRows(leads) {
         key: `${lead._id}-${service._id || service.admissionCourse || index}`,
         sortDate: firstValue([service, lead], ['admissionCreatedAt', 'createdAt']),
         leadId: lead._id,
+        serviceIndex,
         name: lead.fullName || [lead.firstName, lead.lastName].filter(Boolean).join(' ') || 'Unnamed student',
         phone,
         email,
@@ -45,6 +54,16 @@ function admissionRows(leads) {
         campus: firstValue(sources, ['campus', 'campusName', 'studyCampus', 'location']),
         status,
         durationMonths,
+        admissionServiceType: firstValue(sources, ['admissionServiceType', 'visaServiceType', 'currentVisaType']),
+        dateOfBirth: firstValue([lead, details, service], ['dateOfBirth', 'dob']),
+        currentVisaType: firstValue([lead, service, details], ['currentVisaType', 'visaType']),
+        visaExpiryDate: firstValue([lead, service, details], ['visaExpiryDate', 'currentVisaExpiryDate']),
+        tuitionFees: firstValue(sources, ['tuitionFees', 'tuitionFee']),
+        materialFees: firstValue(sources, ['materialFees', 'materialsFee']),
+        scholarship: firstValue(sources, ['scholarship', 'scholarshipAmount']),
+        discount: firstValue(sources, ['discount', 'discountAmount']),
+        flyVisaNetFees: firstValue(sources, ['flyVisaNetFees', 'flyVisaFees']),
+        collegeNetFees: firstValue(sources, ['collegeNetFees', 'netCollegeFees']),
       };
     });
   });
@@ -86,7 +105,8 @@ function statusFor(row) {
   if (isClosedStudent(row)) return 'closed';
   const value = row.status.trim().toLowerCase();
   if (value.includes('offer')) return 'offer';
-  if (value === 'active' || value === 'enrolled' || value.includes('studying')) return 'active';
+  if (value.includes('active') || value === 'enrolled' || value.includes('studying')) return 'active';
+  if (value.includes('closed') || value.includes('close')) return 'closed';
   return 'other';
 }
 
@@ -99,6 +119,91 @@ function inputClass() {
   return 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100';
 }
 
+function dateInputValue(value) {
+  if (!value) return '';
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function admissionEditValues(row) {
+  return {
+    fullName: row.name === 'Unnamed student' ? '' : row.name,
+    phone: row.phone || '',
+    email: row.email || '',
+    admissionStatus: row.status || 'Active',
+    admissionServiceType: row.admissionServiceType || '',
+    dateOfBirth: dateInputValue(row.dateOfBirth),
+    currentVisaType: row.currentVisaType || '',
+    visaExpiryDate: dateInputValue(row.visaExpiryDate),
+    collegeName: row.college || '',
+    courseName: row.course || '',
+    intakeDate: dateInputValue(row.intakeDate),
+    campus: row.campus || '',
+    tuitionFees: String(row.tuitionFees ?? '0'),
+    materialFees: String(row.materialFees ?? '0'),
+    courseDurationMonths: row.durationMonths === '' || row.durationMonths === null ? '' : String(row.durationMonths ?? ''),
+    scholarship: String(row.scholarship ?? '0'),
+    discount: String(row.discount ?? '0'),
+    flyVisaNetFees: String(row.flyVisaNetFees ?? '0'),
+    collegeNetFees: String(row.collegeNetFees ?? '0'),
+  };
+}
+
+function AdmissionEditModal({ row, saving, onClose, onSave }) {
+  const [values, setValues] = useState(() => admissionEditValues(row));
+  const set = (key, value) => setValues(current => ({ ...current, [key]: value }));
+  const field = (label, key, type = 'text', options = null) => <label className="block space-y-1.5 text-xs font-medium text-slate-600" key={key}>
+    <span>{label}</span>
+    {options ? <select value={values[key]} onChange={event => set(key, event.target.value)} className={inputClass()}>
+      <option value="">Select {label.toLowerCase()}</option>
+      {options.map(option => typeof option === 'string'
+        ? <option key={option} value={option}>{option}</option>
+        : <option key={option.value} value={option.value}>{option.label}</option>)}
+      {values[key] && !options.some(option => (typeof option === 'string' ? option : option.value) === values[key]) && <option value={values[key]}>{values[key]}</option>}
+    </select> : <input type={type} value={values[key]} onChange={event => set(key, event.target.value)} className={inputClass()} />}
+  </label>;
+
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section role="dialog" aria-modal="true" aria-labelledby="edit-admission-title" className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+      <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div><h2 id="edit-admission-title" className="text-lg font-bold text-slate-900">Edit Admission</h2><p className="mt-0.5 text-xs text-slate-500">Existing student details are loaded below.</p></div>
+        <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+      </header>
+      <form onSubmit={event => { event.preventDefault(); onSave(values); }} className="flex min-h-0 flex-1 flex-col">
+        <div className="grid gap-x-4 gap-y-4 overflow-y-auto p-5 sm:grid-cols-2">
+          <label className="block space-y-1.5 text-xs font-medium text-slate-600"><span>Student ID</span><input value={row.studentId} readOnly className={`${inputClass()} bg-slate-50 text-slate-500`} /></label>
+          {field('Student Name', 'fullName')}
+          {field('Mobile No', 'phone', 'tel')}
+          {field('Email ID', 'email', 'email')}
+          {field('Admission Status', 'admissionStatus', 'text', ADMISSION_STATUSES)}
+          {field('Service Type', 'admissionServiceType', 'text', ADMISSION_SERVICE_TYPES)}
+          {field('DOB', 'dateOfBirth', 'date')}
+          {field('Current Visa', 'currentVisaType', 'text', ['Student Visa', 'Visitor Visa', 'Bridging Visa', 'Work Visa', 'Other'])}
+          {field('Visa Expiry Date', 'visaExpiryDate', 'date')}
+          {field('College Name', 'collegeName')}
+          {field('Course Name', 'courseName', 'text', ADMISSION_COURSES)}
+          {field('Intake', 'intakeDate', 'date')}
+          {field('Campus', 'campus')}
+          {field('Tuition Fees', 'tuitionFees', 'number')}
+          {field('Material Fees', 'materialFees', 'number')}
+          {field('Duration (months)', 'courseDurationMonths', 'number')}
+          {field('Scholarship', 'scholarship', 'number')}
+          {field('Discount', 'discount', 'number')}
+          {field('Fly Visa net fees', 'flyVisaNetFees', 'number')}
+          {field('College net fees', 'collegeNetFees', 'number')}
+        </div>
+        <footer className="flex justify-end gap-2 border-t border-slate-200 bg-white px-5 py-3">
+          <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
+          <button type="submit" disabled={saving} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">{saving ? 'Saving…' : 'Save'}</button>
+        </footer>
+      </form>
+    </section>
+  </div>;
+}
+
 export default function Admissions() {
   const navigate = useNavigate();
   const [leads, setLeads] = useState([]);
@@ -106,6 +211,9 @@ export default function Admissions() {
   const [error, setError] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [editingRow, setEditingRow] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const loadStudents = useCallback(async () => {
     setLoading(true);
@@ -121,6 +229,40 @@ export default function Admissions() {
   }, []);
 
   useEffect(() => { loadStudents(); }, [loadStudents]);
+
+  const saveAdmission = async values => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await axios.patch(`/api/leads/${editingRow.leadId}/admission-services/${editingRow.serviceIndex}`, {
+        expectedCourse: editingRow.course || '',
+        ...values,
+        courseDurationMonths: values.courseDurationMonths === '' ? null : Number(values.courseDurationMonths),
+      });
+      setEditingRow(null);
+      setNotice('Admission details updated.');
+      await loadStudents();
+    } catch (saveError) {
+      setError(saveError.response?.data?.detail || 'Could not update admission.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteAdmission = async row => {
+    const confirmed = window.confirm(`Delete the admission for ${row.name}${row.course ? ` (${row.course})` : ''}? The CRM lead will remain.`);
+    if (!confirmed) return;
+    setError('');
+    setNotice('');
+    try {
+      await axios.delete(`/api/leads/${row.leadId}/admission-services/${row.serviceIndex}`, { params: { expected_course: row.course || '' } });
+      setNotice('Admission deleted.');
+      await loadStudents();
+    } catch (deleteError) {
+      setError(deleteError.response?.data?.detail || 'Could not delete admission.');
+    }
+  };
 
   const students = useMemo(() => admissionRows(leads), [leads]);
   const counts = useMemo(() => ({
@@ -172,16 +314,18 @@ export default function Admissions() {
     </div>
 
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
+    {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="overflow-x-auto">
-        <table className="min-w-[1100px] w-full divide-y divide-slate-200 text-left text-sm">
+        <table className="min-w-[1250px] w-full divide-y divide-slate-200 text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th className="px-3 py-3">Student Name</th><th className="px-3 py-3">Student ID</th><th className="px-3 py-3">Phone Number</th><th className="px-3 py-3">Email ID</th><th className="px-3 py-3">College Name</th><th className="px-3 py-3">Course Name</th><th className="px-3 py-3">Intake</th><th className="px-3 py-3">Campus</th><th className="px-3 py-3 text-right">Actions</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
-            {loading && !students.length ? <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading students…</td></tr> : filteredStudents.length ? filteredStudents.map(row => <tr key={row.key} className="hover:bg-sky-50/40"><td className="px-3 py-3.5"><Link to={`/leads/${row.leadId}?serviceType=GENERAL`} className="font-medium text-slate-900 hover:text-sky-700">{row.name}</Link></td><td className="px-3 py-3.5">{row.studentId || '—'}</td><td className="px-3 py-3.5">{row.phone || '—'}</td><td className="px-3 py-3.5">{row.email || '—'}</td><td className="px-3 py-3.5">{row.college || '—'}</td><td className="px-3 py-3.5">{row.course || '—'}</td><td className="px-3 py-3.5">{formatIntake(row.intakeDate)}</td><td className="px-3 py-3.5">{row.campus || '—'}</td><td className="px-3 py-3.5 text-right"><Link to={`/leads/${row.leadId}?serviceType=GENERAL`} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Open</Link></td></tr>) : <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">{students.length ? 'No students match these filters.' : <span><GraduationCap className="mb-2 inline h-5 w-5" /><br />No admission students found.</span>}</td></tr>}
+            {loading && !students.length ? <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading students…</td></tr> : filteredStudents.length ? filteredStudents.map(row => <tr key={row.key} className="hover:bg-sky-50/40"><td className="px-3 py-3.5"><Link to={`/leads/${row.leadId}?serviceType=GENERAL`} className="font-medium text-slate-900 hover:text-sky-700">{row.name}</Link></td><td className="px-3 py-3.5">{row.studentId || '—'}</td><td className="px-3 py-3.5">{row.phone || '—'}</td><td className="px-3 py-3.5">{row.email || '—'}</td><td className="px-3 py-3.5">{row.college || '—'}</td><td className="px-3 py-3.5">{row.course || '—'}</td><td className="px-3 py-3.5">{formatIntake(row.intakeDate)}</td><td className="px-3 py-3.5">{row.campus || '—'}</td><td className="px-3 py-3.5"><div className="flex items-center justify-end gap-1.5"><Link to={`/leads/${row.leadId}?serviceType=GENERAL`} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Open</Link><button type="button" onClick={() => { setError(''); setNotice(''); setEditingRow(row); }} title="Edit admission" className="inline-flex items-center gap-1 rounded-lg border border-sky-200 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50"><Pencil size={13} />Edit</button><button type="button" onClick={() => deleteAdmission(row)} title="Delete admission" className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"><Trash2 size={13} />Delete</button></div></td></tr>) : <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">{students.length ? 'No students match these filters.' : <span><GraduationCap className="mb-2 inline h-5 w-5" /><br />No admission students found.</span>}</td></tr>}
           </tbody>
         </table>
       </div>
       <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">Showing {filteredStudents.length} of {students.length} admission students</div>
     </div>
+    {editingRow && <AdmissionEditModal row={editingRow} saving={saving} onClose={() => !saving && setEditingRow(null)} onSave={saveAdmission} />}
   </div>;
 }

@@ -982,7 +982,7 @@ from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query, get_personal_lead_query
 from utils.lead_transfer import transfer_update
-from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest
+from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest, AdmissionServiceUpdate
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
 from utils.tra_activity import is_tra_lead, log_tra_activity
@@ -1897,6 +1897,141 @@ def download_lead_summary_pdf(lead_id: str, current_user=Depends(get_current_use
 
 
 # ─── Update Lead ──────────────────────────────────────────────────────────────
+
+def _admission_service_context(lead_id: str, service_index: int, current_user):
+    try:
+        lead_oid = ObjectId(lead_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    lead = db.leads.find_one({"$and": [{"_id": lead_oid}, get_lead_scope_query(current_user)]})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    services = list(lead.get("services") or [])
+    if service_index == -1:
+        has_nested_admission = any(
+            isinstance(service, dict)
+            and (str(service.get("serviceType") or "").strip().casefold() == "admission" or service.get("admissionCourse"))
+            for service in services
+        )
+        is_legacy_admission = (
+            str(lead.get("serviceType") or "").strip().casefold() == "admission"
+            or lead.get("admissionCourse")
+            or isinstance(lead.get("admissionDetails"), dict)
+        )
+        if has_nested_admission or not is_legacy_admission or lead.get("admissionDeletedAt"):
+            raise HTTPException(status_code=404, detail="Admission service not found")
+        source = lead.get("admissionDetails") if isinstance(lead.get("admissionDetails"), dict) else lead
+        return lead, services, dict(source), True
+
+    if service_index < 0 or service_index >= len(services):
+        raise HTTPException(status_code=404, detail="Admission service not found")
+    if not isinstance(services[service_index], dict):
+        raise HTTPException(status_code=404, detail="Admission service not found")
+    services[service_index] = dict(services[service_index])
+    service = services[service_index]
+    if str(service.get("serviceType") or "").strip().casefold() != "admission" and not service.get("admissionCourse"):
+        raise HTTPException(status_code=404, detail="Admission service not found")
+    return lead, services, service, False
+
+
+@router.patch("/{lead_id}/admission-services/{service_index}")
+def update_admission_service(
+    lead_id: str,
+    service_index: int,
+    updates: AdmissionServiceUpdate,
+    current_user=Depends(get_current_user),
+):
+    lead, services, service, is_legacy = _admission_service_context(lead_id, service_index, current_user)
+    current_course = str(service.get("admissionCourse") or service.get("courseName") or service.get("productLine") or "").strip()
+    if current_course.casefold() != updates.expectedCourse.strip().casefold():
+        raise HTTPException(status_code=409, detail="This admission record changed. Refresh and try again.")
+
+    fields = updates.model_dump(exclude_unset=True)
+    course = str(fields.get("courseName") or current_course).strip()
+    if not course:
+        raise HTTPException(status_code=400, detail="Course name is required")
+    if any(
+        index != service_index
+        and isinstance(other, dict)
+        and (str(other.get("serviceType") or "").strip().casefold() == "admission" or other.get("admissionCourse"))
+        and str(other.get("admissionCourse") or other.get("courseName") or other.get("productLine") or "").strip().casefold() == course.casefold()
+        for index, other in enumerate(services)
+    ):
+        raise HTTPException(status_code=409, detail="This course already exists as an admission for this student.")
+
+    service.update({
+        "serviceType": "Admission",
+        "admissionCourse": course,
+        "courseName": course,
+        "productLine": course,
+    })
+    service_fields = (
+        "admissionStatus", "admissionServiceType", "collegeName", "intakeDate", "campus",
+        "tuitionFees", "materialFees", "courseDurationMonths", "scholarship", "discount",
+        "flyVisaNetFees", "collegeNetFees",
+    )
+    lead_fields = ("fullName", "phone", "email", "dateOfBirth", "currentVisaType", "visaExpiryDate")
+    lead_updates = {key: fields[key] for key in lead_fields if key in fields}
+    for key in service_fields:
+        if key in fields:
+            service[key] = fields[key]
+    if "courseDurationMonths" in fields:
+        service["durationMonths"] = fields["courseDurationMonths"]
+
+    now = datetime.now(timezone.utc)
+    update_fields = {"services": services, **lead_updates, "updatedAt": now}
+    if is_legacy:
+        for key in ("serviceType", "admissionCourse", "courseName", "productLine", "admissionCountry", "admissionCreatedAt", *service_fields):
+            if key in service:
+                update_fields[key] = service[key]
+        update_fields.update({"serviceType": "Admission", "admissionCourse": course, "courseName": course, "productLine": course, "admissionDeletedAt": None})
+        if isinstance(lead.get("admissionDetails"), dict):
+            update_fields["admissionDetails"] = service
+    db.leads.update_one({"_id": lead["_id"]}, {"$set": update_fields})
+    db.activities.insert_one({
+        "leadId": lead["_id"],
+        "userId": ObjectId(current_user["_id"]),
+        "type": "SYSTEM",
+        "body": f"Updated admission details for {course}.",
+        "createdAt": now,
+    })
+    return {"message": "Admission updated successfully"}
+
+
+@router.delete("/{lead_id}/admission-services/{service_index}")
+def delete_admission_service(
+    lead_id: str,
+    service_index: int,
+    expected_course: str = "",
+    current_user=Depends(get_current_user),
+):
+    lead, services, service, is_legacy = _admission_service_context(lead_id, service_index, current_user)
+    current_course = str(service.get("admissionCourse") or service.get("courseName") or service.get("productLine") or "").strip()
+    if expected_course.strip() and current_course.casefold() != expected_course.strip().casefold():
+        raise HTTPException(status_code=409, detail="This admission record changed. Refresh and try again.")
+
+    now = datetime.now(timezone.utc)
+    update_fields = {"updatedAt": now}
+    if is_legacy:
+        update_fields["admissionDeletedAt"] = now
+        if isinstance(lead.get("admissionDetails"), dict):
+            details = dict(lead["admissionDetails"])
+            details["admissionDeletedAt"] = now
+            update_fields["admissionDetails"] = details
+    else:
+        services.pop(service_index)
+        update_fields["services"] = services
+    db.leads.update_one({"_id": lead["_id"]}, {"$set": update_fields})
+    db.activities.insert_one({
+        "leadId": lead["_id"],
+        "userId": ObjectId(current_user["_id"]),
+        "type": "SYSTEM",
+        "body": f"Removed admission service for {current_course or 'course'}.",
+        "createdAt": now,
+    })
+    return {"message": "Admission removed successfully"}
 
 @router.patch("/{lead_id}")
 def update_lead(
