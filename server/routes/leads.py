@@ -2415,6 +2415,11 @@ def duplicate_lead(
     if req.serviceType == "Admission":
         new_service["admissionCourse"] = req.admissionCourse
         new_service["admissionCountry"] = req.admissionCountry
+        new_service["collegeName"] = req.admissionCollegeName or ""
+        new_service["intakeDate"] = req.admissionIntakeDate or ""
+        new_service["campus"] = req.admissionCampus or ""
+        new_service["courseDurationMonths"] = req.admissionCourseDurationMonths
+        new_service["admissionStatus"] = req.admissionStatus or "Active"
     if req.skillsAssessmentBody:
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
     if req.serviceType == "TRA":

@@ -197,6 +197,11 @@ export default function LeadDetail() {
   const [englishExamCountry, setEnglishExamCountry] = useState('');
   const [selectedAdmissionCourse, setSelectedAdmissionCourse] = useState('');
   const [admissionCountry, setAdmissionCountry] = useState('');
+  const [admissionCollegeName, setAdmissionCollegeName] = useState('');
+  const [admissionIntakeDate, setAdmissionIntakeDate] = useState('');
+  const [admissionCampus, setAdmissionCampus] = useState('');
+  const [admissionCourseDurationMonths, setAdmissionCourseDurationMonths] = useState('');
+  const [admissionStatus, setAdmissionStatus] = useState('Active');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
   const [serviceTraId, setServiceTraId] = useState('');
   const [serviceTraPassword, setServiceTraPassword] = useState('');
@@ -466,7 +471,8 @@ export default function LeadDetail() {
     e.preventDefault();
     const productLine = serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim();
     const missingServiceCountry = serviceType === 'English Exams' ? !englishExamCountry : serviceType === 'Admission' && !admissionCountry;
-    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || missingServiceCountry) {
+    const missingAdmissionDetails = serviceType === 'Admission' && (!admissionCollegeName.trim() || !admissionIntakeDate || !admissionCampus.trim() || !admissionCourseDurationMonths);
+    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || missingServiceCountry || missingAdmissionDetails) {
       alert('Please fill all required fields');
       return;
     }
@@ -501,6 +507,11 @@ export default function LeadDetail() {
         englishExamCountry: serviceType === 'English Exams' ? englishExamCountry : undefined,
         admissionCourse: serviceType === 'Admission' ? selectedAdmissionCourse : undefined,
         admissionCountry: serviceType === 'Admission' ? admissionCountry : undefined,
+        admissionCollegeName: serviceType === 'Admission' ? admissionCollegeName.trim() : undefined,
+        admissionIntakeDate: serviceType === 'Admission' ? admissionIntakeDate : undefined,
+        admissionCampus: serviceType === 'Admission' ? admissionCampus.trim() : undefined,
+        admissionCourseDurationMonths: serviceType === 'Admission' && admissionCourseDurationMonths ? Number(admissionCourseDurationMonths) : undefined,
+        admissionStatus: serviceType === 'Admission' ? admissionStatus : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         traId: serviceType === 'TRA' ? serviceTraId : undefined,
         traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
@@ -524,6 +535,11 @@ export default function LeadDetail() {
       setEnglishExamCountry('');
       setSelectedAdmissionCourse('');
       setAdmissionCountry('');
+      setAdmissionCollegeName('');
+      setAdmissionIntakeDate('');
+      setAdmissionCampus('');
+      setAdmissionCourseDurationMonths('');
+      setAdmissionStatus('Active');
       setSkillsAssessmentBody('');
       setServiceTraId('');
       setServiceTraPassword('');
@@ -3411,6 +3427,11 @@ export default function LeadDetail() {
                       setEnglishExamCountry('');
                       setSelectedAdmissionCourse('');
                       setAdmissionCountry('');
+                      setAdmissionCollegeName('');
+                      setAdmissionIntakeDate('');
+                      setAdmissionCampus('');
+                      setAdmissionCourseDurationMonths('');
+                      setAdmissionStatus('Active');
                       setSkillsAssessmentBody('');
                       if (nextServiceType !== 'TRA') {
                         setServiceTraId('');
@@ -3508,6 +3529,13 @@ export default function LeadDetail() {
                             .map(country => <option key={country.code} value={country.name}>{country.name}</option>)}
                         </select>
                       </label>
+                      {serviceType === 'Admission' && <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                        <label className="block text-xs font-semibold text-slate-500">College Name *<input type="text" value={admissionCollegeName} onChange={event => setAdmissionCollegeName(event.target.value)} placeholder="Enter college name" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" required /></label>
+                        <label className="block text-xs font-semibold text-slate-500">Intake Date *<input type="date" value={admissionIntakeDate} onChange={event => setAdmissionIntakeDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" required /></label>
+                        <label className="block text-xs font-semibold text-slate-500">Campus *<input type="text" value={admissionCampus} onChange={event => setAdmissionCampus(event.target.value)} placeholder="Enter campus" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" required /></label>
+                        <label className="block text-xs font-semibold text-slate-500">Course Duration (months) *<input type="number" min="1" value={admissionCourseDurationMonths} onChange={event => setAdmissionCourseDurationMonths(event.target.value)} placeholder="e.g. 12" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" required /></label>
+                        <label className="block text-xs font-semibold text-slate-500 sm:col-span-2">Student Status<select value={admissionStatus} onChange={event => setAdmissionStatus(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal"><option value="Active">Active</option><option value="Offer Received">Offer Received</option></select></label>
+                      </div>}
                     </div>
                   ) : (
                     <>
