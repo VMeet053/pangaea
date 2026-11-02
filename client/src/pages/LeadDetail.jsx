@@ -63,6 +63,7 @@ const emptyTraProgress = () => ({
 const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
   || (lead?.services || []).some(service => typeof service === 'object'
     && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
+const normalizeLeadName = value => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export default function LeadDetail() {
   const { id } = useParams();
@@ -76,6 +77,11 @@ export default function LeadDetail() {
   const rootIsTraLead = String(lead?.serviceType || lead?.preferredVisa || lead?.visaType || '').trim().toUpperCase() === 'TRA';
   const hasTraService = isTraLead(lead);
   const showTraWorkspace = serviceView === 'TRA' || (!serviceView && rootIsTraLead);
+  const currentLeadName = normalizeLeadName(lead?.fullName || `${lead?.firstName || ''} ${lead?.lastName || ''}`);
+  const relatedLeadOptions = lead ? (lead.relatedLeads || []).filter(record =>
+    String(record.id) !== String(id)
+    && !(normalizeLeadName(record.fullName) && normalizeLeadName(record.fullName) === currentLeadName)
+  ) : [];
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -1168,22 +1174,21 @@ export default function LeadDetail() {
           </div>
         </div>
 
-        <div className="max-w-full self-end md:self-center">
+        {relatedLeadOptions.length > 0 && <div className="max-w-full self-end md:self-center">
           <select
             value={id}
-            onChange={(e) => navigate(`/leads/${e.target.value}`)}
+            onChange={(event) => navigate(`/leads/${event.target.value}`)}
+            aria-label="Other related client records"
             className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
-            {(lead.relatedLeads && lead.relatedLeads.length > 0
-              ? lead.relatedLeads
-              : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
-            ).map((r) => (
-              <option key={r.id} value={r.id}>
-                {`${String(r.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (r.serviceType || 'Service')} · ${String(r.serviceType || '').toUpperCase() === 'TRA' ? (r.assessmentBody || r.productLine || 'Skills Assessment') : (r.preferredVisa || r.visaType || serviceLabels[r.productLine] || r.productLine || 'Service')} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
+            <option value={id}>{`${lead.preferredVisa || lead.serviceType || 'Lead'} · ${lead.fullName}${lead.leadCode ? ` · ${lead.leadCode}` : ''}`}</option>
+            {relatedLeadOptions.map(record => (
+              <option key={record.id} value={record.id}>
+                {`${String(record.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (record.serviceType || 'Service')} · ${String(record.serviceType || '').toUpperCase() === 'TRA' ? (record.assessmentBody || record.productLine || 'Skills Assessment') : (record.preferredVisa || record.visaType || serviceLabels[record.productLine] || record.productLine || 'Service')} · ${record.fullName}${record.leadCode ? ` · ${record.leadCode}` : ''}`}
               </option>
             ))}
           </select>
-        </div>
+        </div>}
       </div>
 
       {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
