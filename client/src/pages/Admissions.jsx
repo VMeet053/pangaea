@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
-import { GraduationCap, Loader2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { GraduationCap, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
 const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
@@ -298,7 +298,6 @@ export default function Admissions() {
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-2xl font-bold text-slate-900">Admission</h1><p className="mt-1 text-sm text-slate-500">Four status counts and the student list. Open a name for the full student profile.</p></div>
       <div className="flex gap-2">
-        <button type="button" onClick={loadStudents} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"><Upload size={16} />{loading ? 'Loading…' : 'Load students'}</button>
         <button type="button" onClick={() => navigate('/leads/new')} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus size={17} />Add Student</button>
       </div>
     </div>
