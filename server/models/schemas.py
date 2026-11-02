@@ -159,8 +159,19 @@ class SecondaryApplicant(BaseModel):
     model_config = {"extra": "ignore"}
 
 class LeadService(BaseModel):
+    serviceType: Optional[str] = None
     customServiceName: Optional[str] = None
     productLine: Optional[str] = None
+    skillsAssessmentBody: Optional[str] = None
+    englishExam: Optional[str] = None
+    englishExamCountry: Optional[str] = None
+    admissionCourse: Optional[str] = None
+    admissionCountry: Optional[str] = None
+    collegeName: Optional[str] = None
+    intakeDate: Optional[str] = None
+    campus: Optional[str] = None
+    courseDurationMonths: Optional[int] = None
+    admissionStatus: Optional[str] = None
     assignTo: Optional[str] = None
     leadStatus: Optional[str] = None
     leadQuality: Optional[str] = None
@@ -396,6 +407,11 @@ class DuplicateLeadRequest(BaseModel):
     englishExamCountry: Optional[str] = None
     admissionCourse: Optional[Literal['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year']] = None
     admissionCountry: Optional[str] = None
+    admissionCollegeName: Optional[str] = None
+    admissionIntakeDate: Optional[str] = None
+    admissionCampus: Optional[str] = None
+    admissionCourseDurationMonths: Optional[int] = None
+    admissionStatus: Optional[Literal['Active', 'Offer Received']] = None
     skillsAssessmentBody: Optional[str] = None
     traId: Optional[str] = None
     traPassword: Optional[str] = None
