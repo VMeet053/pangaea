@@ -17,7 +17,7 @@ function firstValue(sources, keys) {
 }
 
 function admissionRows(leads) {
-  return leads.flatMap(lead => {
+  const rows = leads.flatMap(lead => {
     const services = Array.isArray(lead.services) ? lead.services : [];
     let admissionServices = services.filter(service => String(service?.serviceType || '').trim().toLowerCase() === 'admission' || service?.admissionCourse);
     if (!admissionServices.length && (String(lead.serviceType || '').trim().toLowerCase() === 'admission' || lead.admissionCourse || lead.admissionDetails)) {
@@ -27,8 +27,6 @@ function admissionRows(leads) {
     return admissionServices.map((service, index) => {
       const details = lead.admissionDetails || lead.educationDetails || lead.studyDetails || {};
       const sources = [service, details, lead];
-      const number = firstValue([service, details, lead], ['studentId', 'studentID', 'studentNumber', 'studentNo']) || firstValue([lead], ['leadNo']);
-      const normalizedNumber = number !== '' && /^\d+$/.test(String(number)) ? String(number).padStart(3, '0') : number;
       const phone = lead.phone || lead.phoneNumbers?.find(item => item.isPreferred)?.contactNumber || lead.phoneNumbers?.[0]?.contactNumber || '';
       const email = lead.email || lead.emailAddresses?.find(item => item.isPreferred)?.emailAddress || lead.emailAddresses?.[0]?.emailAddress || '';
       const status = String(firstValue(sources, ['admissionStatus', 'studentStatus', 'offerStatus']) || '').trim();
@@ -36,9 +34,9 @@ function admissionRows(leads) {
       const durationMonths = firstValue(sources, ['courseDurationMonths', 'durationMonths', 'courseDuration', 'duration']);
       return {
         key: `${lead._id}-${service._id || service.admissionCourse || index}`,
+        sortDate: firstValue([service, lead], ['admissionCreatedAt', 'createdAt']),
         leadId: lead._id,
         name: lead.fullName || [lead.firstName, lead.lastName].filter(Boolean).join(' ') || 'Unnamed student',
-        studentId: normalizedNumber || lead.leadCode || '',
         phone,
         email,
         college: firstValue(sources, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']),
@@ -50,6 +48,8 @@ function admissionRows(leads) {
       };
     });
   });
+  rows.sort((a, b) => String(a.sortDate || '').localeCompare(String(b.sortDate || '')) || a.key.localeCompare(b.key));
+  return rows.map((row, index) => ({ ...row, studentId: String(index + 1).padStart(3, '0') }));
 }
 
 function dateValue(value) {

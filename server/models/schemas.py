@@ -167,6 +167,7 @@ class LeadService(BaseModel):
     englishExamCountry: Optional[str] = None
     admissionCourse: Optional[str] = None
     admissionCountry: Optional[str] = None
+    admissionCreatedAt: Optional[str] = None
     collegeName: Optional[str] = None
     intakeDate: Optional[str] = None
     campus: Optional[str] = None
