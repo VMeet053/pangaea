@@ -27,6 +27,7 @@ import AuditLogs from './pages/AuditLogs';
 import Eoi from './pages/Eoi';
 import EoiTracking from './pages/EoiTracking';
 import Admissions from './pages/Admissions';
+import AdmissionDetail from './pages/AdmissionDetail';
 
 function App() {
   return (
@@ -45,6 +46,7 @@ function App() {
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
               <Route path="/admissions" element={<Admissions />} />
+              <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />
               <Route path="/eoi/pdf-uploads" element={<Eoi />} />
               <Route path="/eoi/admissions" element={<Navigate to="/admissions" replace />} />

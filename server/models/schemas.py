@@ -182,6 +182,7 @@ class LeadService(BaseModel):
     discount: Optional[str] = None
     flyVisaNetFees: Optional[str] = None
     collegeNetFees: Optional[str] = None
+    admissionPayments: Optional[List[dict]] = None
     assignTo: Optional[str] = None
     leadStatus: Optional[str] = None
     leadQuality: Optional[str] = None
@@ -450,6 +451,17 @@ class AdmissionServiceUpdate(BaseModel):
     discount: Optional[str] = None
     flyVisaNetFees: Optional[str] = None
     collegeNetFees: Optional[str] = None
+    model_config = {"extra": "ignore"}
+
+
+class AdmissionPaymentCreate(BaseModel):
+    feeGroup: Literal["Fly Visa", "College"]
+    paymentType: str
+    paymentDate: str
+    method: Literal["Cash", "Bank Transfer"]
+    amount: float
+    paidBy: Optional[str] = None
+    notes: Optional[str] = None
     model_config = {"extra": "ignore"}
 
 
