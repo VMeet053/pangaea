@@ -5,7 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -71,6 +71,7 @@ export default function Layout() {
       children: [
         { name: 'Overview', path: '/eoi', icon: Activity },
         { name: 'EOI Records', path: '/eoi/records', icon: ClipboardList },
+        { name: 'Admissions', path: '/eoi/admissions', icon: GraduationCap },
         { name: 'Points & Evidence', path: '/eoi/points', icon: ShieldCheck },
         { name: 'Alerts & Tasks', path: '/eoi/alerts', icon: Bell },
         { name: 'Rules & Settings', path: '/eoi/rules', icon: Settings2 },
