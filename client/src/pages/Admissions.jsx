@@ -192,7 +192,7 @@ function AdmissionEditModal({ row, saving, onClose, onSave }) {
           {field('Duration (months)', 'courseDurationMonths', 'number')}
           {field('Scholarship', 'scholarship', 'number')}
           {field('Discount', 'discount', 'number')}
-          {field('Fly Visa net fees', 'flyVisaNetFees', 'number')}
+          {field('Pangaea Pathways net fees', 'flyVisaNetFees', 'number')}
           {field('College net fees', 'collegeNetFees', 'number')}
         </div>
         <footer className="flex justify-end gap-2 border-t border-slate-200 bg-white px-5 py-3">
