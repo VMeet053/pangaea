@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import {
@@ -67,10 +67,15 @@ const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() =
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const serviceView = searchParams.get('serviceType')?.toUpperCase() || '';
   const { user, canEditLeads, isCEO } = useAuth();
 
 
   const [lead, setLead] = useState(null);
+  const rootIsTraLead = String(lead?.serviceType || lead?.preferredVisa || lead?.visaType || '').trim().toUpperCase() === 'TRA';
+  const hasTraService = isTraLead(lead);
+  const showTraWorkspace = serviceView === 'TRA' || (!serviceView && rootIsTraLead);
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -495,8 +500,10 @@ export default function LeadDetail() {
         sendSms
       };
 
-      const res = await axios.post(`/api/leads/${id}/duplicate`, payload);
-      alert('Service added and lead duplicated successfully!');
+      await axios.post(`/api/leads/${id}/duplicate`, payload);
+      await fetchData();
+      navigate(`/leads/${id}?serviceType=${serviceType?.toUpperCase() === 'TRA' ? 'TRA' : 'GENERAL'}`);
+      alert('Service added to the existing lead successfully!');
 
       setShowAddServiceDrawer(false);
       setShowDuplicateModal(false);
@@ -512,11 +519,9 @@ export default function LeadDetail() {
       setSendEmail(false);
       setSendSms(false);
       setDrawerComments('');
-
-      navigate(`/leads/${res.data.id}`);
     } catch (err) {
       console.error(err);
-      alert(err.response?.data?.detail || 'Failed to duplicate lead for new service');
+      alert(err.response?.data?.detail || 'Failed to add service to this lead');
     }
   };
 
@@ -1125,9 +1130,21 @@ export default function LeadDetail() {
               <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tight">
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
-              <span className="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-700 py-0.5 px-2 rounded uppercase">
-                {lead.preferredVisa || lead.productLine || 'Visa'}
-              </span>
+              {lead.services?.length > 1 && hasTraService ? (
+                <select
+                  aria-label="Lead service view"
+                  value={showTraWorkspace ? 'TRA' : 'GENERAL'}
+                  onChange={event => navigate(`/leads/${id}?serviceType=${event.target.value}`)}
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold uppercase text-indigo-700"
+                >
+                  <option value="GENERAL">Client / other services</option>
+                  <option value="TRA">TRA workspace</option>
+                </select>
+              ) : (
+                <span className="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-700 py-0.5 px-2 rounded uppercase">
+                  {lead.services?.length > 1 ? `${lead.services.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
+                </span>
+              )}
             </div>
 
             <div className="text-xs text-slate-500 font-bold mt-1 text-indigo-700/80">
@@ -1169,7 +1186,7 @@ export default function LeadDetail() {
         </div>
       </div>
 
-      {isTraLead(lead) && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {canEditLeads && <div className="mb-4 flex justify-end">
           <button type="button" onClick={() => navigate(`/leads/${id}/edit`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
             <Edit2 className="h-4 w-4" /> Edit Lead
@@ -1187,7 +1204,7 @@ export default function LeadDetail() {
       </section>}
 
       {/* ─── Horizontal Tabs Navigation (Pic 2 style) ────────────────────────────── */}
-      {isTraLead(lead) ? (
+      {showTraWorkspace ? (
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-5 pt-2">
           <div className="flex flex-wrap gap-1">
@@ -1358,7 +1375,7 @@ export default function LeadDetail() {
       </>}
 
       {/* ─── TAB CONTENT PANELS ────────────────────────────────────────────────── */}
-      {!isTraLead(lead) && <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
+      {!showTraWorkspace && <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
 
         {/* ================= TAB 1: CLIENT INFO ================= */}
         {activeTab === 'client-info' && (
@@ -3575,7 +3592,7 @@ export default function LeadDetail() {
           <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-100 flex flex-col animate-scale-up">
             {/* Header */}
             <div className="px-6 py-4 bg-[#F3EEFD] border-b border-[#E9E1F9] flex justify-between items-center">
-              <h3 className="text-base font-bold text-slate-800 tracking-tight">Confirmation of Duplicate Service</h3>
+              <h3 className="text-base font-bold text-slate-800 tracking-tight">Add service to this lead</h3>
               <button
                 onClick={() => setShowDuplicateModal(false)}
                 className="p-1 rounded-full text-slate-450 hover:text-slate-600 hover:bg-slate-200 transition-colors"
@@ -3587,7 +3604,7 @@ export default function LeadDetail() {
             {/* Content */}
             <div className="p-6 space-y-4">
               <p className="text-sm font-semibold text-slate-600">
-                Lead is already Exist in the following Branches.
+                Related client records were found in the following branches.
               </p>
 
               {/* Table */}
@@ -3623,7 +3640,7 @@ export default function LeadDetail() {
               </div>
 
               <div className="pt-2 text-sm font-semibold text-slate-700">
-                Do you want to Continue ?
+                Continuing adds this service to the current lead instead of creating another lead. Continue?
               </div>
             </div>
 
@@ -3634,7 +3651,7 @@ export default function LeadDetail() {
                 className="inline-flex items-center px-6 py-2 bg-[#6366F1] hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors cursor-pointer"
               >
                 <Check className="w-4 h-4 mr-2" />
-                Yes
+                Add to this lead
               </button>
               <button
                 onClick={() => setShowDuplicateModal(false)}
