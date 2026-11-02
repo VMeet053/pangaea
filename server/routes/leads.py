@@ -970,6 +970,7 @@ Leads route — RBAC enforced:
   DELETE /api/leads/:id  → CEO only
 """
 import os
+import re
 import shutil
 import logging
 from html import escape
@@ -1123,6 +1124,113 @@ def _sync_flat_properties(lead_dict: dict):
         lead_dict["addressType"] = pref.get("addressType") or "Permanent"
 
 
+def _lead_identity_values(lead: dict) -> dict:
+    emails = set()
+    phones = set()
+    passports = set()
+    raw_name = lead.get("fullName") or " ".join((str(lead.get("firstName") or ""), str(lead.get("lastName") or "")))
+    name = re.sub(r"[^a-z0-9]", "", str(raw_name).casefold())
+    date_of_birth = str(lead.get("dateOfBirth") or lead.get("dob") or "").strip()
+    for value in [lead.get("email"), *[
+        item.get("emailAddress") for item in (lead.get("emailAddresses") or [])
+        if isinstance(item, dict)
+    ]]:
+        normalized = str(value or "").strip().casefold()
+        if normalized:
+            emails.add(normalized)
+    for value in [lead.get("phone"), *[
+        item.get("contactNumber") for item in (lead.get("phoneNumbers") or [])
+        if isinstance(item, dict)
+    ]]:
+        digits = re.sub(r"\D", "", str(value or ""))
+        if len(digits) >= 8:
+            phones.add(digits)
+    for item in lead.get("phoneNumbers") or []:
+        if isinstance(item, dict):
+            code = re.sub(r"\D", "", str(item.get("contactCode") or ""))
+            number = re.sub(r"\D", "", str(item.get("contactNumber") or ""))
+            if len(number) >= 8:
+                phones.add(number)
+                if code:
+                    phones.add(code + number)
+    passport = re.sub(r"[^A-Z0-9]", "", str(lead.get("passportNumber") or "").upper())
+    if len(passport) >= 5:
+        passports.add(passport)
+    return {"emails": emails, "phones": phones, "passports": passports, "name": name, "dateOfBirth": date_of_birth}
+
+
+def _lead_identity_query(identity: dict) -> dict:
+    clauses = []
+    for email in identity["emails"]:
+        exact_email = {"$regex": f"^\\s*{re.escape(email)}\\s*$", "$options": "i"}
+        clauses.extend(({"email": exact_email}, {"emailAddresses.emailAddress": exact_email}))
+    for phone in identity["phones"]:
+        digit_pattern = r"\D*".join(re.escape(digit) for digit in phone)
+        clauses.extend((
+            {"phone": {"$regex": digit_pattern}},
+            {"phoneNumbers.contactNumber": {"$regex": digit_pattern}},
+        ))
+    for passport in identity["passports"]:
+        passport_pattern = r"[^A-Z0-9]*".join(re.escape(char) for char in passport)
+        clauses.extend((
+            {"passportNumber": {"$regex": f"^\\s*{passport_pattern}\\s*$", "$options": "i"}},
+        ))
+    return {"$or": clauses} if clauses else {}
+
+
+def _same_lead_identity(candidate: dict, identity: dict) -> bool:
+    candidate_values = _lead_identity_values(candidate)
+    if identity["passports"] & candidate_values["passports"]:
+        return True
+    has_contact_match = bool(identity["emails"] & candidate_values["emails"]) or any(
+        left == right or (min(len(left), len(right)) >= 8 and (left.endswith(right) or right.endswith(left)))
+        for left in identity["phones"]
+        for right in candidate_values["phones"]
+    )
+    if not has_contact_match:
+        return False
+    if not identity["name"] or not candidate_values["name"] or identity["name"] == candidate_values["name"]:
+        return True
+    return bool(identity["dateOfBirth"] and identity["dateOfBirth"] == candidate_values["dateOfBirth"])
+
+
+def _lead_has_service(lead: dict, service_type: str, product_line: str) -> bool:
+    if service_type.casefold() == "tra":
+        return is_tra_lead(lead)
+    wanted_type = service_type.strip().casefold()
+    wanted_line = product_line.strip().casefold()
+    rows = [lead, *(lead.get("services") or [])]
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        row_type = str(row.get("serviceType") or "").strip().casefold()
+        row_line = str(row.get("productLine") or "").strip().casefold()
+        if row_type == wanted_type and row_line == wanted_line:
+            return True
+    return False
+
+
+def _find_duplicate_service_lead(lead: dict, service_type: str, product_line: str, exclude_id=None):
+    identity = _lead_identity_values(lead)
+    query = _lead_identity_query(identity)
+    if not query:
+        return None
+    for candidate in db.leads.find(query):
+        if exclude_id and str(candidate.get("_id")) == str(exclude_id):
+            continue
+        if _same_lead_identity(candidate, identity) and _lead_has_service(candidate, service_type, product_line):
+            return candidate
+    return None
+
+
+def _duplicate_service_error(service_type: str, product_line: str):
+    label = "TRA" if service_type.strip().casefold() == "tra" else (product_line or service_type or "requested").strip()
+    return HTTPException(
+        status_code=409,
+        detail=f"This client already has a {label} lead/service. Open the existing lead instead of creating a duplicate.",
+    )
+
+
 # ─── Create Lead ──────────────────────────────────────────────────────────────
 
 @router.post("")
@@ -1147,6 +1255,10 @@ async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(g
             branch = db.branches.find_one({"_id": ObjectId(lead.branchId)})
             if not branch or branch.get("country") != current_user.get("country"):
                 raise HTTPException(status_code=403, detail="Directors can only create leads for branches in their country")
+
+    service_type = "TRA" if is_tra_lead(lead_dict) else str(lead_dict.get("serviceType") or "")
+    if _find_duplicate_service_lead(lead_dict, service_type, str(lead_dict.get("productLine") or "")):
+        raise _duplicate_service_error(service_type, str(lead_dict.get("productLine") or ""))
 
     lead_dict["branchId"] = ObjectId(lead.branchId)
     if lead.ownerId:
@@ -2231,6 +2343,10 @@ def duplicate_lead(
     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+
+    requested_type = req.serviceType or ""
+    if _find_duplicate_service_lead(lead, requested_type, req.productLine):
+        raise _duplicate_service_error(requested_type, req.productLine)
 
     new_lead = dict(lead)
     new_lead.pop("_id", None)

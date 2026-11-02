@@ -18,8 +18,9 @@ from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException,
 from fastapi.responses import Response
 
 from middleware.auth import get_current_user, get_lead_scope_query
-from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope
+from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _eoi_number as _eoi_pdf_number, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope
 from utils.db import db
+from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
 from utils.email_utils import send_reminder_email
 
 
@@ -472,6 +473,14 @@ def _sync_pdf_records(user, pdf_record_id=None):
         pdf_updated = _iso(pdf_record.get("updatedAt") or pdf_record.get("createdAt"))
         manual_validity_dates = pdf_record.get("manualValidityDates") or {"skillsAssessmentDate": "", "naatiDate": ""}
         if existing and existing.get("sourcePdfUpdatedAt") == pdf_updated and existing.get("sourcePdfParserVersion") == PDF_IMPORT_PARSER_VERSION and existing.get("sourcePdfManualValidityDates", {"skillsAssessmentDate": "", "naatiDate": ""}) == manual_validity_dates and (str(existing.get("leadId") or "") == str((lead or {}).get("_id") or "")):
+            continue
+
+        duplicate_eoi = find_tracking_duplicate(db, data["eoiNumber"], exclude_id=existing.get("_id") if existing else None)
+        duplicate_pdf = find_pdf_duplicate(db, data["eoiNumber"], _eoi_pdf_number, exclude_id=pdf_record["_id"])
+        if duplicate_eoi or duplicate_pdf:
+            # Keep legacy duplicate PDFs visible in uploads, but never make a second tracking lead for the same SkillSelect ID.
+            continue
+        if not data["eoiNumber"] and lead and _find_duplicate_blank_eoi(lead["_id"], data["submissionDate"], data["subclasses"], exclude_id=existing.get("_id") if existing else None):
             continue
 
         imported_claims = data["claims"]
@@ -1151,6 +1160,18 @@ def _validate_payload(payload):
     return TrackingPayload(payload)
 
 
+def _find_duplicate_blank_eoi(lead_id, submission_date, subclasses, exclude_id=None):
+    normalized_subclasses = tuple(sorted({str(value) for value in (subclasses or [])}))
+    query = {"leadId": lead_id, "$or": [{"eoiNumber": ""}, {"eoiNumber": None}, {"eoiNumber": {"$exists": False}}]}
+    for candidate in db.eoiTracking.find(query):
+        if exclude_id and str(candidate.get("_id")) == str(exclude_id):
+            continue
+        candidate_subclasses = tuple(sorted({str(value) for value in (candidate.get("subclasses") or [])}))
+        if str(candidate.get("submissionDate") or "") == str(submission_date or "") and candidate_subclasses == normalized_subclasses:
+            return candidate
+    return None
+
+
 @router.get("/records")
 def list_tracking_records(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=50), current_user=Depends(get_current_user)):
     _sync_pdf_records(current_user)
@@ -1167,6 +1188,16 @@ def sync_saved_pdf_to_tracking(pdf_record_id: str, current_user=Depends(get_curr
     _sync_pdf_records(current_user, pdf_record_id)
     record = db.eoiTracking.find_one({"sourcePdfId": ObjectId(pdf_record_id), **_record_query(current_user)})
     if not record:
+        pdf_record = db.eoiRecords.find_one({"_id": ObjectId(pdf_record_id), **_pdf_scope(current_user)})
+        if pdf_record:
+            data = _pdf_import_data(pdf_record)
+            duplicate = find_tracking_duplicate(db, data["eoiNumber"])
+            duplicate = duplicate or find_pdf_duplicate(db, data["eoiNumber"], _eoi_pdf_number, exclude_id=pdf_record["_id"])
+            if not data["eoiNumber"]:
+                lead = _match_pdf_lead(data["pdfSnapshot"], current_user)
+                duplicate = _find_duplicate_blank_eoi(lead["_id"], data["submissionDate"], data["subclasses"]) if lead else None
+            if duplicate:
+                raise HTTPException(status_code=409, detail="This EOI already has a tracking record. Open the existing EOI instead of creating a duplicate.")
         raise HTTPException(status_code=404, detail="Could not create a tracking record from this PDF.")
     return _serialize(record, include_pdf_details=False)
 
@@ -1178,6 +1209,11 @@ def create_tracking_record(payload: dict = Body(...), current_user=Depends(get_c
     if str(payload.get("status") or "Draft").casefold() == "invited":
         raise HTTPException(status_code=400, detail="Create the record, upload its invitation document, then change the status to Invited to preserve the snapshot.")
     lead = _get_lead(payload.get("leadId"), current_user)
+    eoi_number = str(payload.get("eoiNumber") or "").strip()
+    subclasses = list(dict.fromkeys(str(value) for value in payload["subclasses"]))
+    submission_date = payload.get("submissionDate") or ""
+    if find_tracking_duplicate(db, eoi_number) or find_pdf_duplicate(db, eoi_number, _eoi_pdf_number) or (not eoi_number and _find_duplicate_blank_eoi(lead["_id"], submission_date, subclasses)):
+        raise HTTPException(status_code=409, detail="This EOI already has a tracking record. Open the existing EOI instead of creating a duplicate.")
     if payload.get("assignedTo"):
         _validate_assignee(payload["assignedTo"], current_user)
     now = _now()
@@ -1185,13 +1221,13 @@ def create_tracking_record(payload: dict = Body(...), current_user=Depends(get_c
         "leadId": lead["_id"],
         "clientName": lead.get("fullName") or "Unnamed client",
         "clientSnapshot": {"dateOfBirth": lead.get("dateOfBirth") or "", "citizenship": lead.get("citizenship") or lead.get("nationality") or "", "email": lead.get("email") or "", "phone": lead.get("phone") or "", "relationshipStatus": lead.get("maritalStatus") or lead.get("relationshipStatus") or ""},
-        "eoiNumber": str(payload.get("eoiNumber") or "").strip(),
-        "submissionDate": payload.get("submissionDate") or "",
+        "eoiNumber": eoi_number,
+        "submissionDate": submission_date,
         "status": payload.get("status") or "Draft",
         "occupation": str(payload.get("occupation") or "").strip(),
         "anzscoCode": str(payload.get("anzscoCode") or "").strip(),
         "anzscoVersion": str(payload.get("anzscoVersion") or "").strip(),
-        "subclasses": list(dict.fromkeys(str(value) for value in payload["subclasses"])),
+        "subclasses": subclasses,
         "statesSelected": payload.get("statesSelected") or [],
         "pathways": payload.get("pathways") or {},
         "latestSkillSelectUpdateDate": payload.get("latestSkillSelectUpdateDate") or "",
@@ -1233,6 +1269,14 @@ def update_tracking_record(record_id: str, payload: dict = Body(...), current_us
     if "subclasses" in changes:
         changes["subclasses"] = list(dict.fromkeys(str(value) for value in changes["subclasses"]))
         changes["subclassUnspecified"] = False
+    proposed_eoi_number = str(changes.get("eoiNumber", record.get("eoiNumber")) or "").strip()
+    proposed_subclasses = changes.get("subclasses", record.get("subclasses") or [])
+    proposed_submission_date = changes.get("submissionDate", record.get("submissionDate") or "")
+    if find_tracking_duplicate(db, proposed_eoi_number, exclude_id=record["_id"]) or find_pdf_duplicate(db, proposed_eoi_number, _eoi_pdf_number, exclude_id=record.get("sourcePdfId")) or (
+        not proposed_eoi_number
+        and _find_duplicate_blank_eoi(record["leadId"], proposed_submission_date, proposed_subclasses, exclude_id=record["_id"])
+    ):
+        raise HTTPException(status_code=409, detail="This EOI ID or client/date combination already exists on another tracking record.")
     if "assignedTo" in payload:
         if payload["assignedTo"] in (None, ""):
             changes["assignedTo"] = None

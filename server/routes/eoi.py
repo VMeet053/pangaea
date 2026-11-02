@@ -14,6 +14,7 @@ from pypdf import PdfReader
 
 from middleware.auth import get_current_user
 from utils.db import db
+from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
 
 
 router = APIRouter(prefix="/api/eoi", tags=["eoi"])
@@ -355,6 +356,11 @@ async def save_eoi_record(
     if not 0 <= page_count <= MAX_PDF_PAGES:
         raise HTTPException(status_code=400, detail="Invalid PDF page count.")
 
+    candidate = {"fields": safe_fields, "formFields": pdf_fields, "fullText": canonical_text, "pages": pages}
+    eoi_number = _eoi_number(candidate, safe_fields)
+    if eoi_number and (find_tracking_duplicate(db, eoi_number) or find_pdf_duplicate(db, eoi_number, _eoi_number)):
+        raise HTTPException(status_code=409, detail="This EOI ID is already saved. Open the existing EOI instead of uploading a duplicate.")
+
     file_name = file.filename or "EOI.pdf"
     now = datetime.now(timezone.utc)
     gridfs_store = gridfs.GridFS(db)
@@ -416,6 +422,13 @@ def update_eoi_record(record_id: str, update: EoiRecordUpdate, current_user=Depe
     fields = _record_fields(update.fields)
     if len(json.dumps(fields, ensure_ascii=False).encode("utf-8")) > MAX_FIELDS_JSON_SIZE:
         raise HTTPException(status_code=413, detail="EOI fields are too large to save.")
+    candidate = {**record, "fields": fields}
+    eoi_number = _eoi_number(candidate, fields)
+    if eoi_number and (
+        find_tracking_duplicate(db, eoi_number, exclude_source_pdf_id=record["_id"])
+        or find_pdf_duplicate(db, eoi_number, _eoi_number, exclude_id=record["_id"])
+    ):
+        raise HTTPException(status_code=409, detail="This EOI ID is already saved on another record.")
     db.eoiRecords.update_one(
         {"_id": record["_id"]},
         {"$set": {"fields": fields, "extractVersion": CURRENT_EXTRACT_VERSION, "updatedAt": datetime.now(timezone.utc)}},
