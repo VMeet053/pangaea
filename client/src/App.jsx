@@ -26,6 +26,7 @@ import Trash from './pages/Trash';
 import AuditLogs from './pages/AuditLogs';
 import Eoi from './pages/Eoi';
 import EoiTracking from './pages/EoiTracking';
+import Admissions from './pages/Admissions';
 
 function App() {
   return (
@@ -43,8 +44,10 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/admissions" element={<Admissions />} />
               <Route path="/eoi" element={<EoiTracking />} />
               <Route path="/eoi/pdf-uploads" element={<Eoi />} />
+              <Route path="/eoi/admissions" element={<Navigate to="/admissions" replace />} />
               <Route path="/eoi/:section" element={<EoiTracking />} />
               <Route path="/leads/new" element={<NewLead />} />
               <Route path="/leads/:id" element={<LeadDetail />} />

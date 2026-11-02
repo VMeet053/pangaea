@@ -59,6 +59,12 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
+      name: 'Admissions',
+      path: '/admissions',
+      icon: GraduationCap,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
       name: 'TRA',
       path: '/leads?serviceType=TRA',
       icon: Award,
@@ -71,7 +77,6 @@ export default function Layout() {
       children: [
         { name: 'Overview', path: '/eoi', icon: Activity },
         { name: 'EOI Records', path: '/eoi/records', icon: ClipboardList },
-        { name: 'Admissions', path: '/eoi/admissions', icon: GraduationCap },
         { name: 'Points & Evidence', path: '/eoi/points', icon: ShieldCheck },
         { name: 'Alerts & Tasks', path: '/eoi/alerts', icon: Bell },
         { name: 'Rules & Settings', path: '/eoi/rules', icon: Settings2 },
