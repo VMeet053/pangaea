@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException,
 from fastapi.responses import Response
 
 from middleware.auth import get_current_user, get_lead_scope_query
-from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _points_pdf_details, _read_pdf as _read_eoi_pdf
+from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope
 from utils.db import db
 from utils.email_utils import send_reminder_email
 
@@ -116,17 +116,6 @@ def _json_safe(value):
 def _visible_leads(user):
     _require_access(user)
     return list(db.leads.find(get_lead_scope_query(user), {"_id": 1}))
-
-
-def _pdf_scope(user):
-    _require_access(user)
-    if user.get("role") == "CEO":
-        return {}
-    if user.get("branchId"):
-        return {"branchId": str(user["branchId"])}
-    if user.get("country"):
-        return {"country": user["country"]}
-    return {"createdBy": str(user["_id"])}
 
 
 def _record_query(user):
