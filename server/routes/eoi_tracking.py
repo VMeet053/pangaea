@@ -119,6 +119,9 @@ def _visible_leads(user):
 
 
 def _record_query(user):
+    if user.get("role") in {"CEO", "DIRECTOR"}:
+        return {}
+
     lead_ids = [lead["_id"] for lead in _visible_leads(user)]
     pdf_ids = [item["_id"] for item in db.eoiRecords.find(_pdf_scope(user), {"_id": 1})]
     parts = []

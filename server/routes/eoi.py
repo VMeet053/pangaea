@@ -48,36 +48,14 @@ def _check_access(current_user):
 
 def _record_scope(current_user):
     _check_access(current_user)
-    if current_user.get("role") == "CEO":
+    # CEO and Directors share the full EOI workspace; general CRM data remains scoped separately.
+    if current_user.get("role") in {"CEO", "DIRECTOR"}:
         return {}
     if current_user.get("branchId"):
-        scope = {"branchId": str(current_user["branchId"])}
-    elif current_user.get("country"):
-        scope = {"country": current_user["country"]}
-    else:
-        scope = {"createdBy": str(current_user["_id"])}
-
-    if current_user.get("role") != "DIRECTOR":
-        return scope
-
-    # CEO-uploaded PDFs are shared with Directors in the same country. PDFs
-    # without a country are global CEO uploads, so they remain visible to every
-    # Director. Keep the Director's existing scope for other users' records.
-    ceo_ids = []
-    for ceo in db.users.find({"role": "CEO"}, {"_id": 1}):
-        ceo_ids.extend([ceo["_id"], str(ceo["_id"])])
-    if not ceo_ids:
-        return scope
-
-    director_country = current_user.get("country")
-    shared_countries = [None, ""]
-    if director_country:
-        shared_countries.append(director_country)
-    shared_ceo_records = {
-        "createdBy": {"$in": ceo_ids},
-        "country": {"$in": shared_countries},
-    }
-    return {"$or": [scope, shared_ceo_records]}
+        return {"branchId": str(current_user["branchId"])}
+    if current_user.get("country"):
+        return {"country": current_user["country"]}
+    return {"createdBy": str(current_user["_id"])}
 
 
 def _record_fields(fields):
