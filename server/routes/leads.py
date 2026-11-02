@@ -2373,6 +2373,8 @@ def duplicate_lead(
     requested_product_line = req.englishExam if requested_type == "English Exams" else req.productLine
     if requested_type == "English Exams" and not requested_product_line:
         raise HTTPException(status_code=400, detail="Choose an English exam.")
+    if requested_type == "English Exams" and not req.englishExamCountry:
+        raise HTTPException(status_code=400, detail="Choose a country.")
     if _find_duplicate_service_lead(lead, requested_type, requested_product_line):
         raise _duplicate_service_error(requested_type, requested_product_line)
 
@@ -2405,6 +2407,7 @@ def duplicate_lead(
         new_service["serviceType"] = req.serviceType
     if req.serviceType == "English Exams":
         new_service["englishExam"] = req.englishExam
+        new_service["englishExamCountry"] = req.englishExamCountry
     if req.skillsAssessmentBody:
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
     if req.serviceType == "TRA":
