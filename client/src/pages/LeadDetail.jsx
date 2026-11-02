@@ -63,7 +63,6 @@ const emptyTraProgress = () => ({
 const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
   || (lead?.services || []).some(service => typeof service === 'object'
     && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
-const normalizeLeadName = value => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export default function LeadDetail() {
   const { id } = useParams();
@@ -77,11 +76,6 @@ export default function LeadDetail() {
   const rootIsTraLead = String(lead?.serviceType || lead?.preferredVisa || lead?.visaType || '').trim().toUpperCase() === 'TRA';
   const hasTraService = isTraLead(lead);
   const showTraWorkspace = serviceView === 'TRA' || (!serviceView && rootIsTraLead);
-  const currentLeadName = normalizeLeadName(lead?.fullName || `${lead?.firstName || ''} ${lead?.lastName || ''}`);
-  const relatedLeadOptions = lead ? (lead.relatedLeads || []).filter(record =>
-    String(record.id) !== String(id)
-    && !(normalizeLeadName(record.fullName) && normalizeLeadName(record.fullName) === currentLeadName)
-  ) : [];
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -1177,14 +1171,15 @@ export default function LeadDetail() {
         <div className="max-w-full self-end md:self-center">
           <select
             value={id}
-            onChange={(event) => navigate(`/leads/${event.target.value}`)}
-            aria-label="Related client records"
+            onChange={(e) => navigate(`/leads/${e.target.value}`)}
             className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
-            <option value={id}>{`${lead.fullName}${lead.leadCode ? ` · ${lead.leadCode}` : ''}`}</option>
-            {relatedLeadOptions.map(record => (
-              <option key={record.id} value={record.id}>
-                {`${record.fullName}${record.leadCode ? ` · ${record.leadCode}` : ''}`}
+            {(lead.relatedLeads && lead.relatedLeads.length > 0
+              ? lead.relatedLeads
+              : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
+            ).map((r) => (
+              <option key={r.id} value={r.id}>
+                {`${String(r.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (r.serviceType || 'Service')} · ${String(r.serviceType || '').toUpperCase() === 'TRA' ? (r.assessmentBody || r.productLine || 'Skills Assessment') : (r.preferredVisa || r.visaType || serviceLabels[r.productLine] || r.productLine || 'Service')} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
               </option>
             ))}
           </select>
