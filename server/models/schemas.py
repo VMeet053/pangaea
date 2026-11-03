@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List, Literal
 import re
 
@@ -145,6 +145,21 @@ class BranchCreate(BaseModel):
     country: str
     state: Optional[str] = None
     area: Optional[str] = None
+
+class CollegeCourseCatalogEntry(BaseModel):
+    courseName: str
+    tuitionFees: str = ""
+    materialFees: str = ""
+    durationMonths: str = ""
+    scholarshipFees: str = ""
+    campus: str = ""
+    model_config = {"extra": "ignore"}
+
+class CollegeCatalogCreate(BaseModel):
+    collegeName: str
+    branches: List[str] = Field(default_factory=list)
+    courses: List[CollegeCourseCatalogEntry] = Field(default_factory=list)
+    model_config = {"extra": "ignore"}
 
 class SecondaryApplicant(BaseModel):
     secondaryRelationship: Optional[str] = None
