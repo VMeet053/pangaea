@@ -2867,24 +2867,26 @@ export default function LeadDetail() {
 
       </div>}
 
-      {/* ─── ADD FILE NOTE SLIDING DRAWER / MODAL (Pic 4 style) ─────────────────────── */}
+      {/* ─── ADD FILE NOTE CENTERED MODAL ───────────────────────────────────────────── */}
       {showAddNoteModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex justify-end animate-fade-in">
-          <div className="bg-white w-full max-w-2xl h-full shadow-2xl overflow-y-auto flex flex-col animate-slide-in-right">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm animate-fade-in">
+          <div role="dialog" aria-modal="true" aria-labelledby="add-file-note-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
 
             {/* Header */}
-            <div className="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-[#FAF8F5]">
-              <h3 className="text-lg font-black text-slate-800 uppercase tracking-tight">Add File Note</h3>
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
+              <h3 id="add-file-note-title" className="text-lg font-bold tracking-tight text-slate-800">Add File Note</h3>
               <button
+                type="button"
                 onClick={() => setShowAddNoteModal(false)}
-                className="p-1 rounded-lg border border-slate-350 bg-white hover:bg-slate-50 text-slate-600 transition-all"
+                aria-label="Close file note"
+                className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSaveNote} className="flex-1 p-6 space-y-6 flex flex-col justify-between">
+            <form onSubmit={handleSaveNote} className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5 sm:p-6">
               <div className="space-y-6">
 
                 {/* Rich Formatting Helper Toolbar */}
@@ -3071,20 +3073,20 @@ export default function LeadDetail() {
               </div>
 
               {/* Action buttons */}
-              <div className="flex items-center space-x-3 pt-6 border-t">
-                <button
-                  type="submit"
-                  disabled={isSavingNote || !noteBody.trim()}
-                  className="w-1/2 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg font-bold text-sm shadow-sm transition-all"
-                >
-                  {isSavingNote ? 'Saving note...' : 'Save'}
-                </button>
+              <div className="flex flex-col gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setShowAddNoteModal(false)}
-                  className="w-1/2 py-3 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg font-bold text-sm shadow-sm transition-all"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 sm:w-auto sm:min-w-32"
                 >
                   Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingNote || !noteBody.trim()}
+                  className="w-full rounded-xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50 sm:w-auto sm:min-w-36"
+                >
+                  {isSavingNote ? 'Saving note...' : 'Save'}
                 </button>
               </div>
             </form>
