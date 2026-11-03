@@ -50,15 +50,16 @@ const serviceLabels = {
 };
 
 const TRA_STAGES = [
-  { code: 'PSA', title: 'PSA', description: 'Provisional Skills Assessment', factors: ['Application Submitted', 'Assessment Conducted', 'Outcome Received'] },
-  { code: 'JRE', title: 'JRE', description: 'Job Ready Employment', factors: ['Employment Secured', 'Employment Verification', 'Workplace Assessment'] },
+  { code: 'PSA', title: 'PSA', description: 'Provisional Skills Assessment', factors: ['Application Submitted', 'Outcome Received'] },
+  { code: 'JRE', title: 'JRE', description: 'Job Ready Employment', factors: ['Employment Secured', 'Employment Verification', 'Outcome Received'] },
   { code: 'JRWA', title: 'JRWA', description: 'Workplace Assessment', factors: ['Invitation / Eligibility Received', 'Application Submitted', 'Assessment Conducted', 'Outcome Received'] },
-  { code: 'JRFA', title: 'JRFA', description: 'Final Assessment', factors: ['Application Submitted', 'Assessment Conducted', 'Outcome Received'] },
+  { code: 'JRFA', title: 'JRFA', description: 'Final Assessment', factors: ['Application Submitted', 'Outcome Received'] },
 ];
 const TRA_STATUSES = ['Pending', 'In Progress', 'Completed', 'Not Applicable'];
 const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
 const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
 const emptyTraProgress = () => ({
+  schemaVersion: 2,
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
 });

@@ -1008,11 +1008,51 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
 TRA_STAGE_FACTORS = {
-    "PSA": 3,
+    "PSA": 2,
     "JRE": 3,
     "JRWA": 4,
-    "JRFA": 3,
+    "JRFA": 2,
 }
+TRA_PROGRESS_SCHEMA_VERSION = 2
+
+
+def _normalize_tra_progress_schema(progress: dict) -> dict:
+    """Remove retired factor indexes while preserving their history for legacy TRA records."""
+    if not isinstance(progress, dict):
+        return {}
+
+    normalized = {**progress}
+    raw_stages = progress.get("stages")
+    stages = dict(raw_stages) if isinstance(raw_stages, dict) else {}
+    try:
+        schema_version = int(progress.get("schemaVersion") or 1)
+    except (TypeError, ValueError):
+        schema_version = 1
+
+    if schema_version < TRA_PROGRESS_SCHEMA_VERSION:
+        raw_legacy_factors = progress.get("legacyFactors")
+        legacy_factors = dict(raw_legacy_factors) if isinstance(raw_legacy_factors, dict) else {}
+        for stage_code in ("PSA", "JRFA"):
+            raw_stage = stages.get(stage_code)
+            stage = dict(raw_stage) if isinstance(raw_stage, dict) else {}
+            removed_assessment = stage.pop("1", None)
+            outcome_received = stage.pop("2", None)
+            if removed_assessment is not None:
+                stage_legacy_factors = legacy_factors.get(stage_code)
+                legacy_factors[stage_code] = {
+                    **(stage_legacy_factors if isinstance(stage_legacy_factors, dict) else {}),
+                    "Assessment Conducted": removed_assessment,
+                }
+            if outcome_received is not None:
+                stage["1"] = outcome_received
+            stages[stage_code] = stage
+
+        normalized["stages"] = stages
+        normalized["schemaVersion"] = TRA_PROGRESS_SCHEMA_VERSION
+        if legacy_factors:
+            normalized["legacyFactors"] = legacy_factors
+
+    return normalized
 
 
 def _tra_stage_complete(progress: dict, stage_code: str) -> bool:
@@ -1054,6 +1094,8 @@ def _json_safe(value):
 
 def _serialize_lead(lead: dict, branch_cache: dict | None = None) -> dict:
     from utils.lead_time import branch_time_zone
+    if isinstance(lead.get("traProgress"), dict):
+        lead["traProgress"] = _normalize_tra_progress_schema(lead["traProgress"])
     if not lead.get("createdTimeZone"):
         branch_id = lead.get("branchId")
         if branch_cache is not None:
@@ -2248,8 +2290,8 @@ def update_lead(
         return {"message": "No updates provided"}
 
     if "traProgress" in update_dict and is_tra_lead(lead):
-        previous_progress = lead.get("traProgress") or {}
-        requested_progress = update_dict.get("traProgress") or {}
+        previous_progress = _normalize_tra_progress_schema(lead.get("traProgress") or {})
+        requested_progress = _normalize_tra_progress_schema(update_dict.get("traProgress") or {})
         previous_stage = _current_tra_stage(previous_progress)
         stage_order = list(TRA_STAGE_FACTORS)
         current_stage_index = stage_order.index(previous_stage) if previous_stage else len(stage_order)
