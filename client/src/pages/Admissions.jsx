@@ -152,7 +152,7 @@ function admissionEditValues(row) {
   };
 }
 
-function AdmissionEditModal({ row, saving, onClose, onSave }) {
+function AdmissionEditModal({ row, saving, collegeOptions, onClose, onSave }) {
   const [values, setValues] = useState(() => admissionEditValues(row));
   const set = (key, value) => setValues(current => ({ ...current, [key]: value }));
   const field = (label, key, type = 'text', options = null) => <label className="block space-y-1.5 text-xs font-medium text-slate-600" key={key}>
@@ -183,7 +183,7 @@ function AdmissionEditModal({ row, saving, onClose, onSave }) {
           {field('DOB', 'dateOfBirth', 'date')}
           {field('Current Visa', 'currentVisaType', 'text', ['Student Visa', 'Visitor Visa', 'Bridging Visa', 'Work Visa', 'Other'])}
           {field('Visa Expiry Date', 'visaExpiryDate', 'date')}
-          {field('College Name', 'collegeName')}
+          {field('College Name', 'collegeName', 'text', collegeOptions.length ? collegeOptions : null)}
           {field('Course Name', 'courseName', 'text', ADMISSION_COURSES)}
           {field('Intake', 'intakeDate', 'date')}
           {field('Campus', 'campus')}
@@ -207,6 +207,7 @@ function AdmissionEditModal({ row, saving, onClose, onSave }) {
 export default function Admissions() {
   const navigate = useNavigate();
   const [leads, setLeads] = useState([]);
+  const [collegeOptions, setCollegeOptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -219,8 +220,14 @@ export default function Admissions() {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.get('/api/leads?scope=all');
+      const [response, collegeResponse] = await Promise.all([
+        axios.get('/api/leads?scope=all'),
+        axios.get('/api/colleges').catch(() => ({ data: [] })),
+      ]);
       setLeads(Array.isArray(response.data) ? response.data : response.data?.leads || []);
+      setCollegeOptions([...new Set((Array.isArray(collegeResponse.data) ? collegeResponse.data : [])
+        .map(college => String(college?.collegeName || '').trim())
+        .filter(Boolean))]);
     } catch (loadError) {
       setError(loadError.response?.data?.detail || 'Could not load students.');
     } finally {
@@ -325,6 +332,6 @@ export default function Admissions() {
       </div>
       <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">Showing {filteredStudents.length} of {students.length} admission students</div>
     </div>
-    {editingRow && <AdmissionEditModal row={editingRow} saving={saving} onClose={() => !saving && setEditingRow(null)} onSave={saveAdmission} />}
+    {editingRow && <AdmissionEditModal row={editingRow} saving={saving} collegeOptions={collegeOptions} onClose={() => !saving && setEditingRow(null)} onSave={saveAdmission} />}
   </div>;
 }
