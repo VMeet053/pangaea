@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { BookOpen, Building2, Clock3, GraduationCap, MapPin, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { COURSE_CATALOG, COURSE_NAME_SET } from '../data/courseCatalog';
+
+const CUSTOM_COURSE = '__custom_course__';
 
 function SummaryCard({ icon: Icon, label, value, detail, tone = 'sky' }) {
   const tones = {
@@ -56,6 +59,7 @@ const emptyCourse = (campus, city = '', currency = 'AUD') => ({
   campus: campus || '',
   city: city || '',
   currency: currency || 'AUD',
+  customCourseName: false,
 });
 
 function AddCollegeModal({ college, saving, onClose, onSave }) {
@@ -69,7 +73,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
     ? college.courses.map(course => {
       const campus = course.campus || college.collegeName || '';
       const campusCity = campus === college.collegeName ? college.city || '' : (college.branches || []).map(campusLocation).find(location => location.campus === campus)?.city || '';
-      return { ...emptyCourse(campus, campusCity), ...course, city: course.city || campusCity, currency: course.currency || 'AUD' };
+      return { ...emptyCourse(campus, campusCity), ...course, city: course.city || campusCity, currency: course.currency || 'AUD', customCourseName: Boolean(course.courseName && !COURSE_NAME_SET.has(course.courseName)) };
     })
     : [emptyCourse('')]);
   const [sameCourseDetails, setSameCourseDetails] = useState(false);
@@ -105,7 +109,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
   const addCourse = () => {
     const firstCourse = courses[0] || emptyCourse(campuses[0]?.campus, campuses[0]?.city);
     const nextCourse = sameCourseDetails
-      ? { ...firstCourse, courseName: '' }
+      ? { ...firstCourse, courseName: '', customCourseName: false }
       : emptyCourse(campuses[0]?.campus, campuses[0]?.city);
     setCourses(current => [...current, nextCourse]);
   };
@@ -141,7 +145,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
       collegeName: collegeName.trim(),
       city: city.trim(),
       branches,
-      courses: courses.map(course => ({
+      courses: courses.map(({ customCourseName, ...course }) => ({
         ...course,
         courseName: course.courseName.trim(),
         tuitionFees: course.tuitionFees.trim(),
@@ -202,7 +206,21 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
                 return <div key={index} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                   <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-slate-500">Course {index + 1}</span>{courses.length > 1 && <button type="button" onClick={() => setCourses(current => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove course ${index + 1}`} className="rounded p-1 text-red-500 hover:bg-red-50"><Trash2 size={15} /></button>}</div>
                   <div className="grid gap-2 sm:grid-cols-3">
-                    <input required value={course.courseName} onChange={event => updateCourse(index, 'courseName', event.target.value)} placeholder="Course name" className={fieldClass} />
+                    <div className="space-y-2">
+                      <select required value={course.customCourseName ? CUSTOM_COURSE : course.courseName} onChange={event => {
+                        const selected = event.target.value;
+                        setCourses(current => current.map((item, itemIndex) => itemIndex === index ? {
+                          ...item,
+                          courseName: selected === CUSTOM_COURSE ? '' : selected,
+                          customCourseName: selected === CUSTOM_COURSE,
+                        } : item));
+                      }} aria-label={`Course name for course ${index + 1}`} className={fieldClass}>
+                        <option value="">Select course</option>
+                        {COURSE_CATALOG.map(section => <optgroup key={section.label} label={section.label}>{section.courses.map(name => <option key={name} value={name}>{name}</option>)}</optgroup>)}
+                        <option value={CUSTOM_COURSE}>Other (enter manually)</option>
+                      </select>
+                      {course.customCourseName && <input required value={course.courseName} onChange={event => updateCourse(index, 'courseName', event.target.value)} placeholder="Enter course name" aria-label={`Custom course name for course ${index + 1}`} className={fieldClass} />}
+                    </div>
                     <select value={course.currency || 'AUD'} onChange={event => updateCourse(index, 'currency', event.target.value)} aria-label={`Fee currency for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass}>{CURRENCIES.map(currency => <option key={currency.code} value={currency.code}>{currency.label}</option>)}</select>
                     <FeeInput value={course.tuitionFees} onChange={event => updateCourse(index, 'tuitionFees', event.target.value)} placeholder="Tuition" ariaLabel={{ label: `Tuition for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
                     <FeeInput value={course.materialFees} onChange={event => updateCourse(index, 'materialFees', event.target.value)} placeholder="Material" ariaLabel={{ label: `Material fees for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
