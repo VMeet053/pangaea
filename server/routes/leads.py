@@ -1495,6 +1495,20 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "preferredVisa": r_lead.get("preferredVisa"),
                 "visaType": r_lead.get("visaType"),
                 "assessmentBody": r_lead.get("assessmentBody") or r_lead.get("mainAssessment"),
+                "admissionCourse": r_lead.get("admissionCourse"),
+                "courseName": r_lead.get("courseName"),
+                "customServiceName": r_lead.get("customServiceName"),
+                "skillsAssessmentBody": r_lead.get("skillsAssessmentBody"),
+                "englishExam": r_lead.get("englishExam"),
+                "englishExamCountry": r_lead.get("englishExamCountry"),
+                "services": [
+                    {key: service[key] for key in (
+                        "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
+                        "customServiceName", "admissionCourse", "courseName", "englishExam", "englishExamCountry",
+                    ) if key in service}
+                    for service in (r_lead.get("services") or [])
+                    if isinstance(service, dict)
+                ],
                 "fullName": r_lead.get("fullName", "Unknown"),
                 "leadCode": r_lead.get("leadCode") or f"LEAD-{str(r_lead.get('leadNo') or 1).zfill(4)}"
             })
@@ -1507,6 +1521,20 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "preferredVisa": lead.get("preferredVisa"),
             "visaType": lead.get("visaType"),
             "assessmentBody": lead.get("assessmentBody") or lead.get("mainAssessment"),
+            "admissionCourse": lead.get("admissionCourse"),
+            "courseName": lead.get("courseName"),
+            "customServiceName": lead.get("customServiceName"),
+            "skillsAssessmentBody": lead.get("skillsAssessmentBody"),
+            "englishExam": lead.get("englishExam"),
+            "englishExamCountry": lead.get("englishExamCountry"),
+            "services": [
+                {key: service[key] for key in (
+                    "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
+                    "customServiceName", "admissionCourse", "courseName", "englishExam", "englishExamCountry",
+                ) if key in service}
+                for service in (lead.get("services") or [])
+                if isinstance(service, dict)
+            ],
             "fullName": lead.get("fullName", "Unknown"),
             "leadCode": lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
         })
