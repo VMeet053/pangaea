@@ -28,6 +28,7 @@ import Eoi from './pages/Eoi';
 import EoiTracking from './pages/EoiTracking';
 import Admissions from './pages/Admissions';
 import AdmissionDetail from './pages/AdmissionDetail';
+import CollegesCourses from './pages/CollegesCourses';
 
 function App() {
   return (
@@ -70,6 +71,10 @@ function App() {
               {/* CEO + Director + HR */}
               <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR', 'HR']} />}>
                 <Route path="/hr" element={<HR />} />
+              </Route>
+
+              <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN']} />}>
+                <Route path="/colleges-courses" element={<CollegesCourses />} />
               </Route>
 
               {/* CEO only */}

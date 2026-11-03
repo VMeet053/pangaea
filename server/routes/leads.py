@@ -1333,6 +1333,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         "productLine serviceType preferredVisa serviceName customServiceName "
         "skillsAssessmentBody currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
         "collegeName college courseName course courseTitle programName institutionName institution providerName "
+        "admissionCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
         "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress stage currentStage "
         "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
     ).split()
@@ -1340,6 +1341,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
     if projection is not None:
         detail_fields = (
             "collegeName college institutionName institution providerName courseName course courseTitle programName "
+            "admissionCourse admissionStatus studentStatus offerStatus intakeDate campus campusName studyCampus location "
             "serviceFee serviceFees totalServiceFee totalServiceFees feeAmount currentVisaType visaSubclass "
             "visaSubClass visaType visa"
         ).split()
