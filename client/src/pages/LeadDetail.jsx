@@ -2551,10 +2551,10 @@ export default function LeadDetail() {
                           onChange={e => setInvoiceCurrency(e.target.value)}
                           className="w-full text-sm border border-slate-300 rounded-lg p-2.5 bg-white text-slate-805 focus:outline-none focus:ring-2 focus:ring-indigo-505"
                         >
+                          <option value="AUD">AUD (A$)</option>
                           <option value="INR">INR (₹)</option>
                           <option value="USD">USD ($)</option>
                           <option value="CAD">CAD (C$)</option>
-                          <option value="AUD">AUD (A$)</option>
                           <option value="GBP">GBP (£)</option>
                           <option value="EUR">EUR (€)</option>
                         </select>
