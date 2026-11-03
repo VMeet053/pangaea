@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Link } from 'react-router-dom';
-import { BookOpen, Building2, GraduationCap, Loader2, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { BookOpen, Building2, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 
 function firstValue(sources, keys) {
   for (const source of sources) {
@@ -19,8 +18,7 @@ function getAdmissionRecords(leads) {
   leads.forEach(lead => {
     const services = Array.isArray(lead.services) ? lead.services : [];
     let admissions = services
-      .map((service, serviceIndex) => ({ service, serviceIndex }))
-      .filter(({ service }) => (
+      .filter(service => (
         String(service?.serviceType || '').trim().toLowerCase() === 'admission'
         || service?.admissionCourse
         || service?.courseName
@@ -31,10 +29,10 @@ function getAdmissionRecords(leads) {
       || lead.admissionCourse
       || lead.admissionDetails
     )) {
-      admissions = [{ service: lead.admissionDetails || lead, serviceIndex: -1 }];
+      admissions = [lead.admissionDetails || lead];
     }
 
-    admissions.forEach(({ service, serviceIndex }) => {
+    admissions.forEach(service => {
       const details = lead.admissionDetails || lead.educationDetails || lead.studyDetails || {};
       const sources = [service, details, lead];
       const college = firstValue(sources, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']);
@@ -42,43 +40,12 @@ function getAdmissionRecords(leads) {
       if (!college && !course) return;
 
       records.push({
-        leadId: lead._id,
-        serviceIndex,
         college: college || 'College not set',
         course: course || 'Course not set',
-        campus: firstValue(sources, ['campus', 'campusName', 'studyCampus', 'location']),
       });
     });
   });
   return records;
-}
-
-function buildCollegeCourseList(records) {
-  const groups = new Map();
-  records.forEach(record => {
-    const key = `${record.college.toLocaleLowerCase()}\u0000${record.course.toLocaleLowerCase()}`;
-    if (!groups.has(key)) {
-      groups.set(key, {
-        college: record.college,
-        course: record.course,
-        studentLeadIds: new Set(),
-        campuses: new Set(),
-        sampleLeadId: record.leadId,
-        sampleServiceIndex: record.serviceIndex,
-      });
-    }
-    const group = groups.get(key);
-    group.studentLeadIds.add(record.leadId);
-    if (record.campus) group.campuses.add(record.campus);
-  });
-
-  return [...groups.values()]
-    .map(group => ({
-      ...group,
-      studentCount: group.studentLeadIds.size,
-      campuses: [...group.campuses].sort((a, b) => a.localeCompare(b)),
-    }))
-    .sort((a, b) => a.college.localeCompare(b.college) || a.course.localeCompare(b.course));
 }
 
 function SummaryCard({ icon: Icon, label, value, tone = 'sky' }) {
@@ -296,7 +263,6 @@ export default function CollegesCourses() {
     ...records.filter(record => record.course !== 'Course not set').map(record => record.course.toLocaleLowerCase()),
     ...savedColleges.flatMap(college => (college.courses || []).map(course => course.courseName.toLocaleLowerCase())),
   ]).size, [records, savedColleges]);
-  const catalog = useMemo(() => buildCollegeCourseList(records), [records]);
   const filteredSavedColleges = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (!query) return savedColleges;
@@ -306,11 +272,6 @@ export default function CollegesCourses() {
       ...(college.courses || []).flatMap(course => [course.courseName, course.campus]),
     ].join(' ').toLocaleLowerCase().includes(query));
   }, [savedColleges, search]);
-  const filteredCatalog = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    if (!query) return catalog;
-    return catalog.filter(row => [row.college, row.course, ...row.campuses].join(' ').toLocaleLowerCase().includes(query));
-  }, [catalog, search]);
 
   return <div className="mx-auto max-w-7xl space-y-5 pb-10">
     <header className="flex flex-wrap items-start justify-between gap-3">
@@ -359,28 +320,6 @@ export default function CollegesCourses() {
 
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}<button type="button" onClick={loadAdmissions} className="ml-2 font-semibold underline">Retry</button></div>}
 
-    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
-        <h2 className="text-sm font-semibold text-slate-800">College and course list</h2>
-        <span className="text-xs text-slate-500">{filteredCatalog.length} of {catalog.length} combinations</span>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">College</th><th className="px-4 py-3">Course</th><th className="px-4 py-3">Campuses</th><th className="px-4 py-3 text-right">Students</th><th className="px-4 py-3 text-right">Admission</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading && !catalog.length ? <tr><td colSpan={5} className="px-4 py-14 text-center text-slate-500"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading colleges and courses…</td></tr>
-              : filteredCatalog.length ? filteredCatalog.map((row, index) => <tr key={`${row.college}-${row.course}-${index}`} className="hover:bg-sky-50/40">
-                <td className="px-4 py-3.5 font-medium text-slate-900">{row.college}</td>
-                <td className="px-4 py-3.5 text-slate-700">{row.course}</td>
-                <td className="px-4 py-3.5 text-slate-600">{row.campuses.length ? row.campuses.join(', ') : '—'}</td>
-                <td className="px-4 py-3.5 text-right font-semibold text-slate-800">{row.studentCount}</td>
-                <td className="px-4 py-3.5 text-right"><Link to={`/admissions/${row.sampleLeadId}?serviceIndex=${row.sampleServiceIndex}`} className="inline-flex items-center gap-1 rounded-lg border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50"><GraduationCap size={14} />Open</Link></td>
-              </tr>)
-                : <tr><td colSpan={5} className="px-4 py-14 text-center text-slate-500">{catalog.length ? 'No colleges or courses match your search.' : 'No college and course details have been recorded yet.'}</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </section>
     {addCollegeOpen && <AddCollegeModal saving={saving} onClose={() => setAddCollegeOpen(false)} onSave={saveCollege} />}
   </div>;
 }
