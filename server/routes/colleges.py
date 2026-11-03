@@ -38,20 +38,30 @@ def _prepare_college(payload):
     if not college_name:
         raise HTTPException(status_code=400, detail="College name is required")
 
+    college_city = str(payload.city or "").strip()
     branches = []
     seen_branches = {college_name.casefold()}
     for branch in payload.branches:
-        name = branch.strip()
+        if isinstance(branch, dict):
+            name = str(branch.get("campus") or branch.get("name") or "").strip()
+            city = str(branch.get("city") or "").strip()
+        else:
+            name = str(branch or "").strip()
+            city = ""
         if name and name.casefold() not in seen_branches:
             seen_branches.add(name.casefold())
-            branches.append(name)
+            branches.append({"campus": name, "city": city})
 
-    available_campuses = {college_name.casefold(), *(branch.casefold() for branch in branches)}
+    available_campuses = {college_name.casefold(), *(branch["campus"].casefold() for branch in branches)}
     courses = []
     for entry in payload.courses:
         course = entry.model_dump()
         course["courseName"] = course["courseName"].strip()
         course["campus"] = course["campus"].strip()
+        course["city"] = course.get("city", "").strip()
+        course["currency"] = str(course.get("currency") or "AUD").strip().upper()
+        if course["currency"] not in {"AUD", "INR", "USD", "CAD", "GBP", "EUR"}:
+            raise HTTPException(status_code=400, detail="Choose a supported course fee currency.")
         for field in ("tuitionFees", "materialFees", "durationMonths", "scholarshipFees"):
             course[field] = str(course.get(field) or "").strip()
         if not course["courseName"]:
@@ -63,7 +73,7 @@ def _prepare_college(payload):
     if not courses:
         raise HTTPException(status_code=400, detail="Add at least one course")
 
-    return {"collegeName": college_name, "branches": branches, "courses": courses}
+    return {"collegeName": college_name, "city": college_city, "branches": branches, "courses": courses}
 
 
 def _duplicate_college_query(college_name, exclude_id=None):

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from typing import Optional, List, Literal
+from typing import Any, Optional, List, Literal
 import re
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
@@ -153,11 +153,14 @@ class CollegeCourseCatalogEntry(BaseModel):
     durationMonths: str = ""
     scholarshipFees: str = ""
     campus: str = ""
+    city: str = ""
+    currency: str = "AUD"
     model_config = {"extra": "ignore"}
 
 class CollegeCatalogCreate(BaseModel):
     collegeName: str
-    branches: List[str] = Field(default_factory=list)
+    city: str = ""
+    branches: List[Any] = Field(default_factory=list)
     courses: List[CollegeCourseCatalogEntry] = Field(default_factory=list)
     model_config = {"extra": "ignore"}
 
