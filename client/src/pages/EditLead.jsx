@@ -6,6 +6,32 @@ import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
+
+const SERVICE_OPTIONS = [
+  { value: 'CANADA', label: 'Application + Student Visa - (Canada)' },
+  { value: 'USA', label: 'Application + Student Visa - (USA)' },
+  { value: 'UK', label: 'Application + Student Visa - (UK)' },
+  { value: 'EUROPE', label: 'Application + Student Visa - (Europe)' },
+  { value: 'AUSTRALIA', label: 'Application + Student Visa - (Australia)' },
+  { value: 'OTHER', label: 'Other' },
+];
+
+const normalizeServiceProductLine = (value) => {
+  const label = String(value || '').trim();
+  if (!label) return '';
+  const normalized = label.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (normalized === 'OTHER' || normalized.startsWith('OTHER')) return 'OTHER';
+  const matches = [
+    ['CANADA', ['CANADA']],
+    ['USA', ['USA', 'UNITEDSTATES']],
+    ['UK', ['UNITEDKINGDOM', 'UK']],
+    ['EUROPE', ['EUROPE']],
+    ['AUSTRALIA', ['AUSTRALIA']],
+  ];
+  const match = matches.find(([, aliases]) => aliases.some(alias => normalized === alias || normalized.includes(alias)));
+  return match?.[0] || label;
+};
+
 const parseErrorDetail = (detail) => {
   if (!detail) return '';
   if (typeof detail === 'string') return detail;
@@ -192,10 +218,11 @@ export default function EditLead() {
           }];
         }
 
-        // Parse services array, or fallback to root properties
-        let loadedServices = lead.services;
-        if (!loadedServices || !Array.isArray(loadedServices) || loadedServices.length === 0) {
-          loadedServices = [{
+        // Keep each saved service row, filling legacy values from the lead's
+        // flat fields when its primary service row is missing them.
+        const serviceRows = Array.isArray(lead.services) && lead.services.length
+          ? lead.services
+          : [{
             productLine: lead.productLine || '',
             assignTo: lead.assignTo || lead.ownerId || '',
             leadStatus: lead.leadStatus || '',
@@ -203,7 +230,21 @@ export default function EditLead() {
             source: lead.source || '',
             comments: lead.notes || lead.comments || '',
           }];
-        }
+        const loadedServices = serviceRows.map((service, index) => {
+          const serviceRow = service && typeof service === 'object' ? service : {};
+          const isPrimaryService = index === 0;
+          return {
+            ...defaultService,
+            ...serviceRow,
+            productLine: normalizeServiceProductLine(serviceRow.productLine)
+              || (isPrimaryService ? normalizeServiceProductLine(lead.productLine) : ''),
+            assignTo: serviceRow.assignTo || (isPrimaryService ? lead.assignTo || lead.ownerId || '' : ''),
+            leadStatus: serviceRow.leadStatus || (isPrimaryService ? lead.leadStatus || '' : ''),
+            leadQuality: serviceRow.leadQuality || (isPrimaryService ? lead.leadQuality || '' : ''),
+            source: serviceRow.source || (isPrimaryService ? lead.source || '' : ''),
+            comments: serviceRow.comments || (isPrimaryService ? lead.notes || lead.comments || '' : ''),
+          };
+        });
 
         // Parse secondary applicants list with fallback to legacy flat fields
         let loadedSecondaryApplicants = lead.secondaryApplicants || [];
@@ -1339,12 +1380,10 @@ export default function EditLead() {
                     <label className={labelClass}>*Service</label>
                     <select value={srv.productLine} onChange={(e) => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)}>
                       <option value="">Select Service</option>
-                      <option value="CANADA">Application + Student Visa - (Canada)</option>
-                      <option value="USA">Application + Student Visa - (USA)</option>
-                      <option value="UK">Application + Student Visa - (UK)</option>
-                      <option value="EUROPE">Application + Student Visa - (Europe)</option>
-                      <option value="AUSTRALIA">Application + Student Visa - (Australia)</option>
-                      <option value="OTHER">Other</option>
+                      {srv.productLine && !SERVICE_OPTIONS.some(option => option.value === srv.productLine) && (
+                        <option value={srv.productLine}>{srv.productLine}</option>
+                      )}
+                      {SERVICE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                     {srv.productLine === 'OTHER' && <div className="mt-3">
                       <label className={labelClass}>*Service Name</label>
