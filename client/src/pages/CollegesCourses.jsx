@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { BookOpen, Building2, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { BookOpen, Building2, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 
 function firstValue(sources, keys) {
   for (const source of sources) {
@@ -69,11 +69,14 @@ const emptyCourse = campus => ({
   campus: campus || '',
 });
 
-function AddCollegeModal({ saving, onClose, onSave }) {
-  const [collegeName, setCollegeName] = useState('');
-  const [branches, setBranches] = useState([]);
+function AddCollegeModal({ college, saving, onClose, onSave }) {
+  const editing = Boolean(college);
+  const [collegeName, setCollegeName] = useState(() => college?.collegeName || '');
+  const [branches, setBranches] = useState(() => college?.branches || []);
   const [branchDraft, setBranchDraft] = useState('');
-  const [courses, setCourses] = useState([emptyCourse('')]);
+  const [courses, setCourses] = useState(() => college?.courses?.length
+    ? college.courses.map(course => ({ ...emptyCourse(''), ...course }))
+    : [emptyCourse('')]);
   const [sameCourseDetails, setSameCourseDetails] = useState(false);
   const [error, setError] = useState('');
 
@@ -153,14 +156,18 @@ function AddCollegeModal({ saving, onClose, onSave }) {
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-3" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="add-college-title" className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
       <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-        <h2 id="add-college-title" className="text-lg font-semibold text-slate-900">Add college</h2>
+        <h2 id="add-college-title" className="text-lg font-semibold text-slate-900">{editing ? 'Edit college' : 'Add college'}</h2>
         <button type="button" onClick={onClose} disabled={saving} aria-label="Close" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"><X size={18} /></button>
       </header>
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <div className="space-y-4 overflow-y-auto p-5">
           <label className="block space-y-1.5 text-xs font-medium text-slate-600">
             <span>College Name <b className="text-red-600">*</b></span>
-            <input autoFocus required value={collegeName} onChange={event => setCollegeName(event.target.value)} className={fieldClass} />
+            <input autoFocus required value={collegeName} onChange={event => {
+              const nextName = event.target.value;
+              setCollegeName(nextName);
+              setCourses(current => current.map(course => course.campus === collegeName ? { ...course, campus: nextName } : course));
+            }} className={fieldClass} />
           </label>
 
           <section className="rounded-lg border border-slate-200 p-3">
@@ -206,7 +213,7 @@ function AddCollegeModal({ saving, onClose, onSave }) {
         </div>
         <footer className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
           <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-          <button type="submit" disabled={saving} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">{saving ? 'Saving…' : 'Save'}</button>
+          <button type="submit" disabled={saving} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">{saving ? 'Saving…' : editing ? 'Save changes' : 'Save'}</button>
         </footer>
       </form>
     </section>
@@ -220,6 +227,7 @@ export default function CollegesCourses() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [addCollegeOpen, setAddCollegeOpen] = useState(false);
+  const [editingCollege, setEditingCollege] = useState(null);
   const [error, setError] = useState('');
 
   const loadAdmissions = useCallback(async () => {
@@ -241,14 +249,29 @@ export default function CollegesCourses() {
 
   useEffect(() => { loadAdmissions(); }, [loadAdmissions]);
 
-  const saveCollege = async payload => {
+  const saveCollege = async (payload, collegeId = null) => {
     setSaving(true);
     try {
-      await axios.post('/api/colleges', payload);
+      if (collegeId) await axios.put(`/api/colleges/${collegeId}`, payload);
+      else await axios.post('/api/colleges', payload);
       await loadAdmissions();
       return '';
     } catch (saveError) {
       return saveError.response?.data?.detail || 'Could not save this college.';
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteCollege = async college => {
+    if (!window.confirm(`Delete ${college.collegeName || 'this college'} and its saved courses from the catalog?`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await axios.delete(`/api/colleges/${college._id}`);
+      await loadAdmissions();
+    } catch (deleteError) {
+      setError(deleteError.response?.data?.detail || 'Could not delete this college.');
     } finally {
       setSaving(false);
     }
@@ -306,8 +329,12 @@ export default function CollegesCourses() {
       </div>
       {filteredSavedColleges.length ? filteredSavedColleges.map(college => <article key={college._id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
-          <div><h3 className="font-semibold text-slate-900">{college.collegeName}</h3><p className="mt-1 text-xs text-slate-500">Campuses: {[college.collegeName, ...(college.branches || [])].join(', ')}</p></div>
-          <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700">{(college.courses || []).length} courses</span>
+          <div><h3 className="font-semibold text-slate-900">College: {college.collegeName || 'Unnamed college'}</h3><p className="mt-1 text-xs text-slate-500">Campuses: {[college.collegeName, ...(college.branches || [])].filter(Boolean).join(', ')}</p></div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700">{(college.courses || []).length} courses</span>
+            <button type="button" onClick={() => setEditingCollege(college)} disabled={saving} aria-label={`Edit ${college.collegeName}`} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Pencil size={13} />Edit</button>
+            <button type="button" onClick={() => deleteCollege(college)} disabled={saving} aria-label={`Delete ${college.collegeName}`} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"><Trash2 size={13} />Delete</button>
+          </div>
         </header>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[850px] text-left text-sm">
@@ -320,6 +347,6 @@ export default function CollegesCourses() {
 
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}<button type="button" onClick={loadAdmissions} className="ml-2 font-semibold underline">Retry</button></div>}
 
-    {addCollegeOpen && <AddCollegeModal saving={saving} onClose={() => setAddCollegeOpen(false)} onSave={saveCollege} />}
+    {(addCollegeOpen || editingCollege) && <AddCollegeModal key={editingCollege?._id || 'new-college'} college={editingCollege} saving={saving} onClose={() => { setAddCollegeOpen(false); setEditingCollege(null); }} onSave={payload => saveCollege(payload, editingCollege?._id || null)} />}
   </div>;
 }
