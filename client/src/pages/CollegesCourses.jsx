@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
-import { BookOpen, Building2, GraduationCap, Loader2, RefreshCw, Search, Users } from 'lucide-react';
+import { BookOpen, Building2, GraduationCap, Loader2, RefreshCw, Search } from 'lucide-react';
 
 function firstValue(sources, keys) {
   for (const source of sources) {
@@ -139,10 +139,9 @@ export default function CollegesCourses() {
       </button>
     </header>
 
-    <section className="grid gap-3 sm:grid-cols-3">
+    <section className="grid gap-3 sm:grid-cols-2">
       <SummaryCard icon={Building2} label="Colleges" value={colleges} />
       <SummaryCard icon={BookOpen} label="Courses" value={courses} tone="indigo" />
-      <SummaryCard icon={Users} label="Admissions" value={records.length} tone="emerald" />
     </section>
 
     <label className="relative block">
