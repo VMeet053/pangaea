@@ -21,15 +21,16 @@ const normalizeServiceProductLine = (value) => {
   if (!label) return '';
   const normalized = label.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (normalized === 'OTHER' || normalized.startsWith('OTHER')) return 'OTHER';
+  if (normalized === 'US' || normalized.startsWith('USVISA')) return 'USA';
+  if (normalized === 'UK' || normalized.endsWith('UK') || normalized.startsWith('UKVISA') || normalized.includes('UNITEDKINGDOM')) return 'UK';
   const matches = [
     ['CANADA', ['CANADA']],
     ['USA', ['USA', 'UNITEDSTATES']],
-    ['UK', ['UNITEDKINGDOM', 'UK']],
     ['EUROPE', ['EUROPE']],
     ['AUSTRALIA', ['AUSTRALIA']],
   ];
   const match = matches.find(([, aliases]) => aliases.some(alias => normalized === alias || normalized.includes(alias)));
-  return match?.[0] || label;
+  return match?.[0] || '';
 };
 
 const parseErrorDetail = (detail) => {
@@ -237,7 +238,14 @@ export default function EditLead() {
             ...defaultService,
             ...serviceRow,
             productLine: normalizeServiceProductLine(serviceRow.productLine)
-              || (isPrimaryService ? normalizeServiceProductLine(lead.productLine) : ''),
+              || normalizeServiceProductLine(serviceRow.serviceName)
+              || normalizeServiceProductLine(serviceRow.serviceType)
+              || (serviceRow.customServiceName ? 'OTHER' : '')
+              || (isPrimaryService
+                ? normalizeServiceProductLine(lead.productLine)
+                  || normalizeServiceProductLine(lead.serviceType)
+                  || normalizeServiceProductLine(lead.preferredVisa)
+                : ''),
             assignTo: serviceRow.assignTo || (isPrimaryService ? lead.assignTo || lead.ownerId || '' : ''),
             leadStatus: serviceRow.leadStatus || (isPrimaryService ? lead.leadStatus || '' : ''),
             leadQuality: serviceRow.leadQuality || (isPrimaryService ? lead.leadQuality || '' : ''),
@@ -1380,9 +1388,6 @@ export default function EditLead() {
                     <label className={labelClass}>*Service</label>
                     <select value={srv.productLine} onChange={(e) => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)}>
                       <option value="">Select Service</option>
-                      {srv.productLine && !SERVICE_OPTIONS.some(option => option.value === srv.productLine) && (
-                        <option value={srv.productLine}>{srv.productLine}</option>
-                      )}
                       {SERVICE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                     {srv.productLine === 'OTHER' && <div className="mt-3">
