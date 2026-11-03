@@ -1052,14 +1052,17 @@ def _json_safe(value):
     return value
 
 
-def _serialize_lead(lead: dict) -> dict:
+def _serialize_lead(lead: dict, branch_cache: dict | None = None) -> dict:
     from utils.lead_time import branch_time_zone
     if not lead.get("createdTimeZone"):
         branch_id = lead.get("branchId")
-        try:
-            branch = db.branches.find_one({"_id": ObjectId(str(branch_id))}) if branch_id else None
-        except Exception:
-            branch = None
+        if branch_cache is not None:
+            branch = branch_cache.get(str(branch_id)) if branch_id else None
+        else:
+            try:
+                branch = db.branches.find_one({"_id": ObjectId(str(branch_id))}) if branch_id else None
+            except Exception:
+                branch = None
         try:
             lead["createdTimeZone"] = branch_time_zone(branch)
         except Exception:
@@ -1314,7 +1317,7 @@ async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(g
 # ─── List Leads ───────────────────────────────────────────────────────────────
 
 @router.get("")
-def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
+def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_current_user)):
     """Returns leads scoped to the user's role and scope parameter."""
     query = get_lead_scope_query(current_user)
     # A CEO retains oversight of a lead after assigning it to another user.
@@ -1322,12 +1325,66 @@ def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
     if scope == "my" and current_user.get("role") != "CEO":
         query = {"$and": [query, get_personal_lead_query(current_user)]}
 
-    leads_cursor = db.leads.find(query).sort("createdAt", -1)
+    # The list view does not need large profile fields such as document files,
+    # notes, or payment history. Keep the default response complete for the
+    # other CRM pages that use this endpoint.
+    summary_fields = (
+        "leadNo leadCode fullName firstName lastName email emailAddresses phone phoneNumbers "
+        "productLine serviceType preferredVisa serviceName customServiceName "
+        "skillsAssessmentBody currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
+        "collegeName college courseName course courseTitle programName institutionName institution providerName "
+        "admissionCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
+        "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress stage currentStage "
+        "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
+    ).split()
+    projection = {field: 1 for field in summary_fields} if view == "summary" else None
+    if projection is not None:
+        detail_fields = (
+            "collegeName college institutionName institution providerName courseName course courseTitle programName "
+            "admissionCourse admissionStatus studentStatus offerStatus intakeDate campus campusName studyCampus location "
+            "serviceFee serviceFees totalServiceFee totalServiceFees feeAmount currentVisaType visaSubclass "
+            "visaSubClass visaType visa"
+        ).split()
+        nested_fields = [
+            f"{parent}.{field}"
+            for parent in ("services", "educationDetails", "studyDetails", "admissionDetails", "traDetails")
+            for field in detail_fields
+        ]
+        nested_fields.extend((
+            "services.serviceType", "services.productLine", "services.skillsAssessmentBody",
+            "services.customServiceName",
+        ))
+        projection.update({field: 1 for field in nested_fields})
+    lead_documents = list(db.leads.find(query, projection).sort("createdAt", -1))
+
+    # Resolve owners and branches in batches rather than issuing two queries
+    # per lead. Accept both ObjectId and string references from legacy records.
+    owner_refs = set()
+    branch_refs = set()
+    for lead in lead_documents:
+        for value, refs in ((lead.get("ownerId"), owner_refs), (lead.get("branchId"), branch_refs)):
+            if value is None or isinstance(value, (dict, list, tuple)):
+                continue
+            refs.add(value)
+            try:
+                object_id = ObjectId(str(value))
+                refs.add(object_id)
+            except Exception:
+                pass
+
+    owners_by_id = {
+        str(owner["_id"]): owner
+        for owner in db.users.find({"_id": {"$in": list(owner_refs)}}, {"name": 1})
+    } if owner_refs else {}
+    branches_by_id = {
+        str(branch["_id"]): branch
+        for branch in db.branches.find({"_id": {"$in": list(branch_refs)}}, {"country": 1, "name": 1, "city": 1, "state": 1})
+    } if branch_refs else {}
 
     leads = []
-    for lead in leads_cursor:
+    for lead in lead_documents:
         try:
-            serialized = _serialize_lead(lead)
+            serialized = _serialize_lead(lead, branch_cache=branches_by_id)
         except Exception:
             logging.exception("Could not fully serialize lead %s; returning its basic details", lead.get("_id"))
             serialized = _json_safe({
@@ -1349,17 +1406,7 @@ def get_leads(scope: str = "all", current_user=Depends(get_current_user)):
                 "ownerId": lead.get("ownerId"),
                 "services": [],
             })
-        owner = None
-        owner_id = serialized.get("ownerId")
-        if owner_id:
-            try:
-                owner = db.users.find_one({"_id": ObjectId(owner_id)})
-            except Exception:
-                # Legacy records may contain an invalid or non-ObjectId owner reference.
-                try:
-                    owner = db.users.find_one({"_id": owner_id})
-                except Exception:
-                    owner = None
+        owner = owners_by_id.get(serialized.get("ownerId"))
         serialized["ownerName"] = owner.get("name") if owner else "Unassigned"
         leads.append(serialized)
     return leads
@@ -1450,6 +1497,20 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "preferredVisa": r_lead.get("preferredVisa"),
                 "visaType": r_lead.get("visaType"),
                 "assessmentBody": r_lead.get("assessmentBody") or r_lead.get("mainAssessment"),
+                "admissionCourse": r_lead.get("admissionCourse"),
+                "courseName": r_lead.get("courseName"),
+                "customServiceName": r_lead.get("customServiceName"),
+                "skillsAssessmentBody": r_lead.get("skillsAssessmentBody"),
+                "englishExam": r_lead.get("englishExam"),
+                "englishExamCountry": r_lead.get("englishExamCountry"),
+                "services": [
+                    {key: service[key] for key in (
+                        "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
+                        "customServiceName", "admissionCourse", "courseName", "englishExam", "englishExamCountry",
+                    ) if key in service}
+                    for service in (r_lead.get("services") or [])
+                    if isinstance(service, dict)
+                ],
                 "fullName": r_lead.get("fullName", "Unknown"),
                 "leadCode": r_lead.get("leadCode") or f"LEAD-{str(r_lead.get('leadNo') or 1).zfill(4)}"
             })
@@ -1462,6 +1523,20 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "preferredVisa": lead.get("preferredVisa"),
             "visaType": lead.get("visaType"),
             "assessmentBody": lead.get("assessmentBody") or lead.get("mainAssessment"),
+            "admissionCourse": lead.get("admissionCourse"),
+            "courseName": lead.get("courseName"),
+            "customServiceName": lead.get("customServiceName"),
+            "skillsAssessmentBody": lead.get("skillsAssessmentBody"),
+            "englishExam": lead.get("englishExam"),
+            "englishExamCountry": lead.get("englishExamCountry"),
+            "services": [
+                {key: service[key] for key in (
+                    "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
+                    "customServiceName", "admissionCourse", "courseName", "englishExam", "englishExamCountry",
+                ) if key in service}
+                for service in (lead.get("services") or [])
+                if isinstance(service, dict)
+            ],
             "fullName": lead.get("fullName", "Unknown"),
             "leadCode": lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
         })

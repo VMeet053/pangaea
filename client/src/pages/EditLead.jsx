@@ -6,6 +6,132 @@ import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
+
+const SERVICE_OPTIONS = [
+  { value: 'CANADA', label: 'Application + Student Visa - (Canada)' },
+  { value: 'USA', label: 'Application + Student Visa - (USA)' },
+  { value: 'UK', label: 'Application + Student Visa - (UK)' },
+  { value: 'EUROPE', label: 'Application + Student Visa - (Europe)' },
+  { value: 'AUSTRALIA', label: 'Application + Student Visa - (Australia)' },
+  { value: 'OTHER', label: 'Other' },
+];
+
+const getCanonicalServiceProductLine = (value) => {
+  const label = String(value || '').trim();
+  if (!label) return '';
+  const normalized = label.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const matchedOption = SERVICE_OPTIONS.find(option => (
+    normalized === option.value
+    || normalized === option.label.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  ));
+  return matchedOption?.value || '';
+};
+
+const normalizeServiceProductLine = (value) => {
+  const label = String(value || '').trim();
+  return getCanonicalServiceProductLine(label) || label;
+};
+
+const getServiceOptionLabel = (service) => {
+  const productLine = normalizeServiceProductLine(service.productLine);
+  const serviceType = String(service.serviceType || service.preferredVisa || '').trim().toUpperCase();
+  const productLabel = SERVICE_OPTIONS.find(option => option.value === productLine)?.label || productLine;
+
+  if (serviceType === 'TRA') {
+    const detail = service.skillsAssessmentBody || service.assessmentBody
+      || (productLine !== 'TRA' ? productLine : '');
+    const detailLabel = SERVICE_OPTIONS.find(option => option.value === detail)?.label || detail;
+    const displayDetail = String(detailLabel || '')
+      .replace(/^TRA\s*[-–:]\s*/i, '')
+      .replace(/^Application \+ Student Visa - /, '')
+      .replace(/[()]/g, '');
+    return `TRA${displayDetail ? ` - ${displayDetail}` : ''}`;
+  }
+
+  if (serviceType === 'ADMISSION') {
+    const course = service.admissionCourse || service.courseName;
+    if (course && productLine) return `${productLabel} + ${course}`;
+    return course || productLabel || 'Admission';
+  }
+
+  if (serviceType === 'ENGLISH EXAMS' && service.englishExam) {
+    return `${service.englishExam}${service.englishExamCountry ? ` - ${service.englishExamCountry}` : ''}`;
+  }
+  if (productLine === 'OTHER' && service.customServiceName) return service.customServiceName;
+  return productLabel || service.serviceType || service.preferredVisa || 'Service';
+};
+
+const getClientServiceOptions = (lead, loadedServices) => {
+  const options = [];
+  const seen = new Set();
+  const addOption = service => {
+    const value = normalizeServiceProductLine(service.productLine);
+    const serviceType = String(service.serviceType || service.preferredVisa || '').trim().toUpperCase();
+    const hasCourse = Boolean(service.admissionCourse || service.courseName);
+    const isAdmission = serviceType === 'ADMISSION';
+    const isTra = serviceType === 'TRA';
+    const isEnglishExam = serviceType === 'ENGLISH EXAMS';
+    const isOther = value === 'OTHER' && Boolean(service.customServiceName);
+    const isKnownVisaService = Boolean(getCanonicalServiceProductLine(service.productLine));
+    const isNamedServiceType = Boolean(serviceType)
+      && !['TRA', 'ADMISSION', 'ENGLISH EXAMS'].includes(serviceType);
+    if (!value || value.toLowerCase() === 'unknown') return;
+    // Admission productLine may be a country (for example INDIA), while TRA
+    // may store its assessment body in the productLine field. Those are only
+    // valid service options when their service-specific details are present.
+    if (!isKnownVisaService && !isOther && !(isAdmission && hasCourse)
+      && !(isTra && (service.skillsAssessmentBody || service.assessmentBody || isKnownVisaService || value.startsWith('TRA')))
+      && !(isEnglishExam && service.englishExam)
+      && !isNamedServiceType) return;
+    const label = getServiceOptionLabel({ ...service, productLine: value });
+    const identity = JSON.stringify([
+      value,
+      serviceType,
+      service.skillsAssessmentBody || service.assessmentBody || '',
+      service.admissionCourse || service.courseName || '',
+      service.englishExam || '',
+      service.customServiceName || '',
+    ]);
+    if (seen.has(identity)) return;
+    seen.add(identity);
+    options.push({
+      key: `service-${options.length}`,
+      value,
+      label,
+      serviceType,
+      skillsAssessmentBody: service.skillsAssessmentBody || service.assessmentBody || '',
+      admissionCourse: service.admissionCourse || '',
+      courseName: service.courseName || '',
+      englishExam: service.englishExam || '',
+      englishExamCountry: service.englishExamCountry || '',
+      customServiceName: service.customServiceName || '',
+      productLine: service.productLine,
+    });
+  };
+
+  loadedServices.forEach(addOption);
+  (lead.relatedLeads || []).forEach(relatedLead => {
+    const nestedServices = Array.isArray(relatedLead.services) && relatedLead.services.length
+      ? relatedLead.services
+      : [relatedLead];
+    nestedServices.forEach((service, index) => addOption({
+      ...relatedLead,
+      ...service,
+      productLine: service.productLine || (index === 0 ? relatedLead.productLine : ''),
+      serviceType: service.serviceType || relatedLead.serviceType,
+      preferredVisa: service.preferredVisa || relatedLead.preferredVisa,
+      assessmentBody: service.assessmentBody || relatedLead.assessmentBody,
+      admissionCourse: service.admissionCourse || relatedLead.admissionCourse,
+      courseName: service.courseName || relatedLead.courseName,
+      englishExam: service.englishExam || relatedLead.englishExam,
+      englishExamCountry: service.englishExamCountry || relatedLead.englishExamCountry,
+      customServiceName: service.customServiceName || relatedLead.customServiceName,
+    }));
+  });
+
+  return options;
+};
+
 const parseErrorDetail = (detail) => {
   if (!detail) return '';
   if (typeof detail === 'string') return detail;
@@ -26,6 +152,7 @@ export default function EditLead() {
   const navigate = useNavigate();
   const [branches, setBranches] = useState([]);
   const [usersList, setUsersList] = useState([]);
+  const [clientServiceOptions, setClientServiceOptions] = useState([]);
   const [countriesList, setCountriesList] = useState(defaultCountries);
   const [loading, setLoading] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
@@ -192,18 +319,66 @@ export default function EditLead() {
           }];
         }
 
-        // Parse services array, or fallback to root properties
-        let loadedServices = lead.services;
-        if (!loadedServices || !Array.isArray(loadedServices) || loadedServices.length === 0) {
-          loadedServices = [{
+        // Keep each saved service row, filling legacy values from the lead's
+        // flat fields when its primary service row is missing them.
+        const serviceRows = Array.isArray(lead.services) && lead.services.length
+          ? lead.services
+          : [{
             productLine: lead.productLine || '',
+            serviceType: lead.serviceType || lead.preferredVisa || '',
+            preferredVisa: lead.preferredVisa || '',
+            skillsAssessmentBody: lead.skillsAssessmentBody || '',
+            admissionCourse: lead.admissionCourse || '',
+            courseName: lead.courseName || '',
+            customServiceName: lead.customServiceName || '',
             assignTo: lead.assignTo || lead.ownerId || '',
             leadStatus: lead.leadStatus || '',
             leadQuality: lead.leadQuality || '',
             source: lead.source || '',
             comments: lead.notes || lead.comments || '',
           }];
-        }
+        const loadedServices = serviceRows.map((service, index) => {
+          const serviceRow = service && typeof service === 'object' ? service : {};
+          const isPrimaryService = index === 0;
+          return {
+            ...defaultService,
+            ...serviceRow,
+            productLine: normalizeServiceProductLine(serviceRow.productLine)
+              || (serviceRow.customServiceName ? 'OTHER' : '')
+              || (isPrimaryService
+                ? normalizeServiceProductLine(lead.productLine)
+                  || getCanonicalServiceProductLine(lead.serviceType)
+                  || getCanonicalServiceProductLine(lead.preferredVisa)
+                : ''),
+            serviceType: serviceRow.serviceType || (isPrimaryService ? lead.serviceType || '' : ''),
+            preferredVisa: serviceRow.preferredVisa || (isPrimaryService ? lead.preferredVisa || '' : ''),
+            skillsAssessmentBody: serviceRow.skillsAssessmentBody || (isPrimaryService ? lead.skillsAssessmentBody || '' : ''),
+            admissionCourse: serviceRow.admissionCourse || (isPrimaryService ? lead.admissionCourse || '' : ''),
+            courseName: serviceRow.courseName || (isPrimaryService ? lead.courseName || '' : ''),
+            englishExam: serviceRow.englishExam || (isPrimaryService ? lead.englishExam || '' : ''),
+            englishExamCountry: serviceRow.englishExamCountry || (isPrimaryService ? lead.englishExamCountry || '' : ''),
+            customServiceName: serviceRow.customServiceName || (isPrimaryService ? lead.customServiceName || '' : ''),
+            assignTo: serviceRow.assignTo || (isPrimaryService ? lead.assignTo || lead.ownerId || '' : ''),
+            leadStatus: serviceRow.leadStatus || (isPrimaryService ? lead.leadStatus || '' : ''),
+            leadQuality: serviceRow.leadQuality || (isPrimaryService ? lead.leadQuality || '' : ''),
+            source: serviceRow.source || (isPrimaryService ? lead.source || '' : ''),
+            comments: serviceRow.comments || (isPrimaryService ? lead.notes || lead.comments || '' : ''),
+          };
+        });
+        const loadedServiceOptions = getClientServiceOptions(lead, loadedServices);
+        setClientServiceOptions(loadedServiceOptions);
+        const loadedServicesWithOptionKeys = loadedServices.map(service => {
+          const matchingOption = loadedServiceOptions.find(option => (
+            option.value === service.productLine
+            && option.serviceType === String(service.serviceType || service.preferredVisa || '').trim().toUpperCase()
+            && option.skillsAssessmentBody === (service.skillsAssessmentBody || '')
+            && option.admissionCourse === (service.admissionCourse || '')
+            && option.courseName === (service.courseName || '')
+            && option.englishExam === (service.englishExam || '')
+            && option.customServiceName === (service.customServiceName || '')
+          )) || loadedServiceOptions.find(option => option.value === service.productLine);
+          return { ...service, serviceOptionKey: matchingOption?.key || '' };
+        });
 
         // Parse secondary applicants list with fallback to legacy flat fields
         let loadedSecondaryApplicants = lead.secondaryApplicants || [];
@@ -232,7 +407,7 @@ export default function EditLead() {
           addresses: loadedAddresses,
           tags: Array.isArray(lead.tags) ? lead.tags.join(', ') : (lead.tags || ''),
           branchId: lead.branchId || '',
-          services: loadedServices,
+          services: loadedServicesWithOptionKeys,
           secondaryApplicants: loadedSecondaryApplicants
         }));
 
@@ -480,8 +655,27 @@ export default function EditLead() {
     }
   };
 
+  const handleClientServiceOptionChange = (index, optionKey) => {
+    const option = clientServiceOptions.find(item => item.key === optionKey);
+    if (!option) return;
+    const newServices = [...formData.services];
+    newServices[index] = {
+      ...newServices[index],
+      productLine: option.value,
+      serviceOptionKey: option.key,
+      serviceType: option.serviceType,
+      skillsAssessmentBody: option.skillsAssessmentBody,
+      admissionCourse: option.admissionCourse,
+      courseName: option.courseName,
+      englishExam: option.englishExam,
+      englishExamCountry: option.englishExamCountry,
+      customServiceName: option.customServiceName,
+    };
+    setFormData({ ...formData, services: newServices });
+  };
+
   const addService = () => {
-    setFormData({ ...formData, services: [...formData.services, { ...defaultService, assignTo: user?._id || '' }] });
+    setFormData({ ...formData, services: [...formData.services, { ...defaultService, assignTo: user?._id || '', isNewService: true }] });
   };
 
   const removeService = (index) => {
@@ -1337,14 +1531,15 @@ export default function EditLead() {
                 <div className="pr-16 space-y-4">
                   <div>
                     <label className={labelClass}>*Service</label>
-                    <select value={srv.productLine} onChange={(e) => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)}>
+                    <select
+                      value={srv.serviceOptionKey || ''}
+                      onChange={(e) => handleClientServiceOptionChange(idx, e.target.value)}
+                      className={getInputClass(`service_${idx}_productLine`)}
+                    >
                       <option value="">Select Service</option>
-                      <option value="CANADA">Application + Student Visa - (Canada)</option>
-                      <option value="USA">Application + Student Visa - (USA)</option>
-                      <option value="UK">Application + Student Visa - (UK)</option>
-                      <option value="EUROPE">Application + Student Visa - (Europe)</option>
-                      <option value="AUSTRALIA">Application + Student Visa - (Australia)</option>
-                      <option value="OTHER">Other</option>
+                      {clientServiceOptions.map(option => (
+                        <option key={option.key} value={option.key}>{option.label}</option>
+                      ))}
                     </select>
                     {srv.productLine === 'OTHER' && <div className="mt-3">
                       <label className={labelClass}>*Service Name</label>

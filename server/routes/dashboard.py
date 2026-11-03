@@ -18,11 +18,19 @@ def get_recent_leads(current_user=Depends(get_current_user)):
     """Return leads created in the last seven days within the user's scope."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=7)
     query = {**get_lead_scope_query(current_user), "createdAt": {"$gte": cutoff}}
-    leads = list(db.leads.find(query).sort("createdAt", -1).limit(100))
+    leads = list(db.leads.find(query, {
+        "_id": 1,
+        "leadCode": 1,
+        "leadNo": 1,
+        "fullName": 1,
+        "branchId": 1,
+        "leadStatus": 1,
+        "createdAt": 1,
+    }).sort("createdAt", -1).limit(100))
     branch_ids = [lead["branchId"] for lead in leads if lead.get("branchId")]
     branches = {
         branch["_id"]: branch.get("name", "Unknown")
-        for branch in db.branches.find({"_id": {"$in": branch_ids}})
+        for branch in db.branches.find({"_id": {"$in": branch_ids}}, {"name": 1})
     } if branch_ids else {}
 
     return [{
@@ -38,23 +46,27 @@ def get_recent_leads(current_user=Depends(get_current_user)):
 @router.get("/metrics")
 def get_metrics(current_user=Depends(get_current_user)):
     lead_match = get_lead_scope_query(current_user)
-
-    new_enquiries = db.leads.count_documents({**lead_match, "leadStatus": "NEW"})
-    total_leads = db.leads.count_documents(lead_match)
-    on_hold = db.leads.count_documents({**lead_match, "leadStatus": "ON_HOLD"})
-
-    # The Leads UI labels CONTACTED as Assigned.
-    active_cases = db.leads.count_documents({**lead_match, "leadStatus": "CONTACTED"})
-    approved_cases = db.leads.count_documents({**lead_match, "leadStatus": "QUALIFIED"})
-    rejected_cases = db.leads.count_documents({**lead_match, "leadStatus": "LOST"})
+    counts = next(db.leads.aggregate([
+        {"$match": lead_match},
+        {"$group": {
+            "_id": None,
+            "totalLeads": {"$sum": 1},
+            "newEnquiries": {"$sum": {"$cond": [{"$eq": ["$leadStatus", "NEW"]}, 1, 0]}},
+            # The Leads UI labels CONTACTED as Assigned.
+            "activeCases": {"$sum": {"$cond": [{"$eq": ["$leadStatus", "CONTACTED"]}, 1, 0]}},
+            "onHold": {"$sum": {"$cond": [{"$eq": ["$leadStatus", "ON_HOLD"]}, 1, 0]}},
+            "approvedCases": {"$sum": {"$cond": [{"$eq": ["$leadStatus", "QUALIFIED"]}, 1, 0]}},
+            "rejectedCases": {"$sum": {"$cond": [{"$eq": ["$leadStatus", "LOST"]}, 1, 0]}},
+        }},
+    ]), {})
 
     return {
-        "newEnquiries": new_enquiries,
-        "activeCases": active_cases,
-        "onHold": on_hold,
-        "approvedCases": approved_cases,
-        "rejectedCases": rejected_cases,
-        "totalLeads": total_leads,
+        "newEnquiries": counts.get("newEnquiries", 0),
+        "activeCases": counts.get("activeCases", 0),
+        "onHold": counts.get("onHold", 0),
+        "approvedCases": counts.get("approvedCases", 0),
+        "rejectedCases": counts.get("rejectedCases", 0),
+        "totalLeads": counts.get("totalLeads", 0),
         "role": current_user["role"],
         "scope": current_user.get("country", "Global"),
     }

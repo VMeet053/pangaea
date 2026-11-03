@@ -40,6 +40,7 @@ export default function Trash() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [restoringId, setRestoringId] = useState('');
+  const [deletingId, setDeletingId] = useState('');
   const [selectedItem, setSelectedItem] = useState(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -83,6 +84,21 @@ export default function Trash() {
     }
   };
 
+  const permanentlyDeleteItem = async item => {
+    if (!window.confirm(`Permanently delete ${item.label || 'this record'}? This cannot be undone.`)) return;
+    setDeletingId(item._id);
+    setError('');
+    try {
+      await axios.delete(`/api/trash/${encodeURIComponent(item._id)}`);
+      setItems(current => current.filter(entry => entry._id !== item._id));
+      setSelectedItem(current => current?._id === item._id ? null : current);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not permanently delete this item.');
+    } finally {
+      setDeletingId('');
+    }
+  };
+
   return (
     <main className="w-full space-y-6 p-4 md:p-6 xl:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -117,7 +133,7 @@ export default function Trash() {
           <div className="p-12 text-center text-slate-500"><Trash2 className="mx-auto mb-3 h-9 w-9 text-slate-300" /><p className="font-medium text-slate-700">{search ? 'No matching records' : 'Trash is empty'}</p><p className="mt-1 text-sm">{search ? 'Try a different search.' : 'Deleted records will appear here.'}</p></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-[760px] w-full divide-y divide-slate-100">
+            <table className="min-w-[900px] w-full divide-y divide-slate-100">
               <thead className="bg-slate-50/80 text-left text-[11px] uppercase tracking-wider text-slate-500">
                 <tr><th className="px-5 py-3.5 font-bold">Type</th><th className="px-5 py-3.5 font-bold">Record</th><th className="px-5 py-3.5 font-bold">Deleted</th><th className="px-5 py-3.5 font-bold">Deleted by</th><th className="px-5 py-3.5 text-right font-bold">Action</th></tr>
               </thead>
@@ -127,7 +143,7 @@ export default function Trash() {
                   <td className="max-w-[360px] px-5 py-4"><button type="button" onClick={() => setSelectedItem(item)} className="truncate text-left font-semibold text-slate-800 hover:text-sky-800 hover:underline">{item.label}</button></td>
                   <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{item.deletedAt ? new Date(item.deletedAt).toLocaleString() : '—'}</td>
                   <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{item.deletedByName}</td>
-                  <td className="px-5 py-4 text-right"><button type="button" onClick={() => restoreItem(item)} disabled={Boolean(restoringId)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"><RotateCcw size={15} />{restoringId === item._id ? 'Restoring…' : 'Restore'}</button></td>
+                  <td className="px-5 py-4 text-right"><div className="inline-flex items-center gap-2"><button type="button" onClick={() => restoreItem(item)} disabled={Boolean(restoringId || deletingId)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"><RotateCcw size={15} />{restoringId === item._id ? 'Restoring…' : 'Restore'}</button><button type="button" onClick={() => permanentlyDeleteItem(item)} disabled={Boolean(restoringId || deletingId)} aria-label={`Permanently delete ${item.label}`} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:border-red-300 hover:bg-red-50 disabled:opacity-50">{deletingId === item._id ? <span className="animate-pulse">Deleting…</span> : <><Trash2 size={15} />Delete permanently</>}</button></div></td>
                 </tr>)}
               </tbody>
             </table>
@@ -167,7 +183,7 @@ export default function Trash() {
               </div>
             </section>) : <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">{Object.entries(selectedItem.recordData || {}).filter(([key, value]) => !['_id', 'passwordHash', 'totpSecret'].includes(key) && value !== null && value !== '').map(([key, value]) => <div key={key}><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{formatLabel(key)}</p><p className="mt-1 whitespace-pre-line break-words text-sm font-medium text-slate-800">{displayValue(value)}</p></div>)}</div></section>}
           </div>
-          <footer className="flex justify-end border-t border-slate-200 px-6 py-4"><button type="button" onClick={() => restoreItem(selectedItem)} disabled={Boolean(restoringId)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"><RotateCcw size={16} />{restoringId === selectedItem._id ? 'Restoring…' : 'Restore record'}</button></footer>
+          <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4"><button type="button" onClick={() => permanentlyDeleteItem(selectedItem)} disabled={Boolean(restoringId || deletingId)} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{deletingId === selectedItem._id ? <span className="animate-pulse">Deleting…</span> : <><Trash2 size={15} />Delete permanently</>}</button><button type="button" onClick={() => restoreItem(selectedItem)} disabled={Boolean(restoringId || deletingId)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"><RotateCcw size={16} />{restoringId === selectedItem._id ? 'Restoring…' : 'Restore record'}</button></footer>
         </section>
       </div>}
     </main>

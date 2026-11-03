@@ -62,25 +62,46 @@ const leadIdentityKeys = lead => {
 };
 
 const groupRelatedLeads = (items) => {
-  const groups = [];
-  for (const lead of items) {
-    const keys = leadIdentityKeys(lead);
-    const matching = groups.filter(group => [group, ...(group.relatedLeads || [])]
-      .some(record => leadIdentityKeys(record).some(key => keys.includes(key))));
-    if (!matching.length) {
-      groups.push({ ...lead, relatedLeadCount: 1 });
-      continue;
+  const parent = items.map((_, index) => index);
+  const find = index => {
+    while (parent[index] !== index) {
+      parent[index] = parent[parent[index]];
+      index = parent[index];
     }
-    const target = matching[0];
-    const allRecords = matching.flatMap(group => [group, ...(group.relatedLeads || [])]).concat(lead);
-    const uniqueRecords = [...new Map(allRecords.map(item => [item._id, item])).values()];
-    const primary = uniqueRecords[0];
-    const merged = { ...primary, relatedLeadCount: uniqueRecords.length, relatedLeads: uniqueRecords.slice(1) };
-    const insertionIndex = groups.indexOf(target);
-    groups.splice(insertionIndex, 1, merged);
-    for (const group of matching.slice(1)) groups.splice(groups.indexOf(group), 1);
-  }
-  return groups;
+    return index;
+  };
+  const union = (left, right) => {
+    const leftRoot = find(left);
+    const rightRoot = find(right);
+    if (leftRoot === rightRoot) return;
+    const first = Math.min(leftRoot, rightRoot);
+    const second = Math.max(leftRoot, rightRoot);
+    parent[second] = first;
+  };
+  const firstByKey = new Map();
+  const keysByLead = items.map(leadIdentityKeys);
+
+  keysByLead.forEach((keys, index) => {
+    keys.forEach(key => {
+      const firstIndex = firstByKey.get(key);
+      if (firstIndex === undefined) firstByKey.set(key, index);
+      else union(firstIndex, index);
+    });
+  });
+
+  const recordsByRoot = new Map();
+  items.forEach((lead, index) => {
+    const root = find(index);
+    if (!recordsByRoot.has(root)) recordsByRoot.set(root, []);
+    recordsByRoot.get(root).push(lead);
+  });
+
+  return [...recordsByRoot.values()].map(records => {
+    const [primary, ...relatedLeads] = records;
+    return relatedLeads.length
+      ? { ...primary, relatedLeadCount: records.length, relatedLeads }
+      : { ...primary, relatedLeadCount: 1 };
+  });
 };
 
 const getTraValue = (lead, keys) => {
@@ -248,7 +269,7 @@ export default function Leads() {
     setLoading(true);
     setLeadsError('');
     try {
-      const res = await axios.get(`/api/leads?scope=${scope}`);
+      const res = await axios.get(`/api/leads?scope=${scope}&view=summary`);
       if (!Array.isArray(res.data)) throw new Error('The server returned an invalid leads response.');
       setLeads(res.data);
     } catch (err) {
@@ -323,22 +344,24 @@ export default function Leads() {
     }
   };
 
-  const groups = groupRelatedLeads(leads);
-  const filteredLeads = groups.flatMap(group => {
-    const records = [group, ...(group.relatedLeads || [])];
-    const matchingRecords = records.filter(lead => {
-      const query = searchQuery.trim().toLowerCase();
-      const matchesSearch = !query || [lead.fullName, lead.email, lead.phone, lead.leadCode]
-        .some(value => String(value || '').toLowerCase().includes(query));
-      const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
-      const matchesSource = !sourceFilter || lead.source === sourceFilter;
-      const matchesService = traOnly ? isTraLead(lead) : (!serviceFilter || lead.productLine === serviceFilter);
-      return matchesSearch && matchesStatus && matchesSource && matchesService;
+  const groups = React.useMemo(() => groupRelatedLeads(leads), [leads]);
+  const filteredLeads = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return groups.flatMap(group => {
+      const records = [group, ...(group.relatedLeads || [])];
+      const matchingRecords = records.filter(lead => {
+        const matchesSearch = !query || [lead.fullName, lead.email, lead.phone, lead.leadCode]
+          .some(value => String(value || '').toLowerCase().includes(query));
+        const matchesStatus = !statusFilter || lead.leadStatus === statusFilter;
+        const matchesSource = !sourceFilter || lead.source === sourceFilter;
+        const matchesService = traOnly ? isTraLead(lead) : (!serviceFilter || lead.productLine === serviceFilter);
+        return matchesSearch && matchesStatus && matchesSource && matchesService;
+      });
+      if (!matchingRecords.length) return [];
+      const primary = matchingRecords[0];
+      return [{ ...primary, relatedLeads: records.filter(item => item._id !== primary._id) }];
     });
-    if (!matchingRecords.length) return [];
-    const primary = matchingRecords[0];
-    return [{ ...primary, relatedLeads: records.filter(item => item._id !== primary._id) }];
-  });
+  }, [groups, searchQuery, statusFilter, sourceFilter, traOnly, serviceFilter]);
 
   const totalPages = Math.ceil(filteredLeads.length / perPage) || 1;
   const paginatedLeads = filteredLeads.slice((currentPage - 1) * perPage, currentPage * perPage);
