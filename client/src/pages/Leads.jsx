@@ -82,6 +82,30 @@ const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() =
   || (lead?.services || []).some(service => typeof service === 'object'
     && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
 
+function AssignedUserAvatar({ lead }) {
+  const [photoLoaded, setPhotoLoaded] = React.useState(false);
+  const [photoFailed, setPhotoFailed] = React.useState(!lead.ownerId);
+  const initials = lead.ownerName && lead.ownerName !== 'Unassigned'
+    ? lead.ownerName.split(' ').map(name => name[0]).join('').substring(0, 2).toUpperCase()
+    : 'UA';
+
+  return <span
+    className={`relative flex h-7 w-7 flex-shrink-0 items-center justify-center overflow-hidden rounded-full border text-xs font-black shadow-inner ${lead.ownerName && lead.ownerName !== 'Unassigned' ? 'border-indigo-100 bg-[#EEEBFF] text-[#6366F1]' : 'border-slate-200 bg-slate-100 text-slate-500'}`}
+    title={lead.ownerName && lead.ownerName !== 'Unassigned' ? `Assigned to: ${lead.ownerName}` : 'Unassigned'}
+  >
+    {lead.ownerId && !photoFailed && <img
+      src={`/api/users/${encodeURIComponent(lead.ownerId)}/photo`}
+      alt=""
+      aria-hidden="true"
+      loading="lazy"
+      onLoad={() => setPhotoLoaded(true)}
+      onError={() => setPhotoFailed(true)}
+      className={`absolute inset-0 h-full w-full object-cover transition-opacity ${photoLoaded ? 'opacity-100' : 'opacity-0'}`}
+    />}
+    {!photoLoaded && <span>{initials}</span>}
+  </span>;
+}
+
 const leadIdentityKeys = lead => {
   const keys = new Set();
   const emails = [lead?.email, ...(lead?.emailAddresses || []).map(item => item?.emailAddress)]
@@ -652,22 +676,8 @@ export default function Leads() {
                       + Add
                     </button>
 
-                    {/* Assignee Initials */}
-                    {lead.ownerName && lead.ownerName !== 'Unassigned' ? (
-                      <span
-                        className="w-7 h-7 rounded-full bg-[#EEEBFF] text-[#6366F1] text-xs font-black flex items-center justify-center border border-indigo-100 shadow-inner flex-shrink-0"
-                        title={`Assigned to: ${lead.ownerName}`}
-                      >
-                        {lead.ownerName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()}
-                      </span>
-                    ) : (
-                      <span
-                        className="w-7 h-7 rounded-full bg-slate-100 text-slate-500 text-xs font-black flex items-center justify-center border border-slate-200 shadow-inner flex-shrink-0"
-                        title="Unassigned"
-                      >
-                        UA
-                      </span>
-                    )}
+                    {/* Assignee photo, with initials as the fallback */}
+                    <AssignedUserAvatar key={lead.ownerId || 'unassigned'} lead={lead} />
 
                     {/* Dot menu */}
                     <div className="relative">

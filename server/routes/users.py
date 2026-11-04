@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from bson import ObjectId
+from bson.errors import InvalidId
 from utils.db import db
 from middleware.auth import get_current_user
 from utils.trash import archive_record
@@ -136,6 +137,41 @@ def get_my_profile_photo(current_user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Profile photo not found.")
     if not image:
         raise HTTPException(status_code=404, detail="Profile photo not found.")
+
+    return Response(content=image, media_type=content_type, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/{user_id}/photo")
+def get_user_profile_photo(user_id: str, current_user=Depends(get_current_user)):
+    try:
+        target_id = ObjectId(user_id)
+    except (InvalidId, TypeError, ValueError):
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+
+    visible_user_ids = {person["_id"] for person in list_users(current_user)}
+    if user_id not in visible_user_ids:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+
+    target = db.users.find_one({"_id": target_id}, {"profilePhoto": 1})
+    photo = target.get("profilePhoto") if target else None
+    if not photo:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+
+    header, separator, encoded = photo.partition(",")
+    content_types = {
+        "data:image/png;base64": "image/png",
+        "data:image/jpeg;base64": "image/jpeg",
+        "data:image/webp;base64": "image/webp",
+    }
+    content_type = content_types.get(header)
+    if not separator or not content_type:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+    if not image:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
 
     return Response(content=image, media_type=content_type, headers={"Cache-Control": "private, no-store"})
 
