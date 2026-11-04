@@ -187,7 +187,7 @@ const getTraServiceFee = lead => {
   return Number.isFinite(number) ? new Intl.NumberFormat('en-AU', { style: 'currency', currency: lead.currency || 'AUD' }).format(number) : String(amount);
 };
 
-function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, isCEO, handleDelete, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen }) {
+function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, isCEO, handleRemoveTraService, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen, removingTraServiceId }) {
   const headers = ['Client Name', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees', 'Actions'];
   const [menuPosition, setMenuPosition] = React.useState(null);
   const menuButtonRef = React.useRef(null);
@@ -238,7 +238,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
                   <button type="button" onClick={() => { navigate(`/leads/${lead._id}?serviceType=TRA`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><FileText className="mr-2 h-3.5 w-3.5 text-sky-600" />View Details</button>
                   <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 disabled:opacity-50"><Mail className="mr-2 h-3.5 w-3.5 text-sky-600" />{emailSendingId === lead._id ? 'Sending email…' : 'Send Email'}</button>
                   <button type="button" onClick={() => { setSelectedLeadId(lead._id); setFollowUpModalOpen(true); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Calendar className="mr-2 h-3.5 w-3.5 text-sky-600" />Add Follow-up</button>
-                  {isCEO && <><div className="my-1 border-t border-slate-100" /><button type="button" onClick={() => handleDelete(lead._id)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50"><Trash2 className="mr-2 h-3.5 w-3.5" />Delete Lead</button></>}
+                  {isCEO && <><div className="my-1 border-t border-slate-100" /><button type="button" disabled={Boolean(removingTraServiceId)} onClick={() => handleRemoveTraService(lead)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-2 h-3.5 w-3.5" />{removingTraServiceId === lead._id ? 'Removing TRA service…' : 'Remove TRA Service'}</button></>}
                 </div>, document.body)}
               </div></td>
             </tr>;
@@ -272,6 +272,7 @@ export default function Leads() {
   const [transferTarget, setTransferTarget] = useState({ userId: '', branchId: '' });
   const [transferring, setTransferring] = useState(false);
   const [emailSendingId, setEmailSendingId] = useState(null);
+  const [removingTraServiceId, setRemovingTraServiceId] = useState('');
   const emailSendingRef = React.useRef(false);
   const handleSendEmail = async (lead) => {
     if (emailSendingRef.current) return;
@@ -350,7 +351,7 @@ export default function Leads() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Move this lead to Trash?')) return;
+    if (!window.confirm('Move the entire lead and all its services to Trash? Use “Remove TRA Service” to remove only TRA.')) return;
     try {
       await axios.delete(`/api/leads/${id}`);
       setOpenMenuId(null);
@@ -358,6 +359,21 @@ export default function Leads() {
     } catch (err) {
       console.error(err);
       alert(err.response?.data?.detail || 'Failed to move lead to Trash');
+    }
+  };
+
+  const handleRemoveTraService = async (lead) => {
+    const name = lead.fullName || 'this client';
+    if (!window.confirm(`Remove only the TRA service for ${name}? The client lead and any non-TRA services will remain.`)) return;
+    setRemovingTraServiceId(lead._id);
+    try {
+      await axios.delete(`/api/leads/${lead._id}/services/tra`);
+      setOpenMenuId(null);
+      await fetchLeads(activeTab);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Could not remove this TRA service.');
+    } finally {
+      setRemovingTraServiceId('');
     }
   };
 
@@ -523,7 +539,7 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleDelete={handleDelete} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
+      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
         <div className="hidden xl:grid xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
@@ -704,8 +720,11 @@ export default function Leads() {
                         {isCEO && (
                           <>
                             <div className="border-t border-slate-100 my-1"></div>
+                            {isTraLead(lead) && <button disabled={Boolean(removingTraServiceId)} onClick={() => handleRemoveTraService(lead)} className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center disabled:opacity-50">
+                              <Trash2 className="w-3.5 h-3.5 mr-2" /> {removingTraServiceId === lead._id ? 'Removing TRA service…' : 'Remove TRA Service'}
+                            </button>}
                             <button onClick={() => handleDelete(lead._id)} className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center">
-                              <Trash2 className="w-3.5 h-3.5 mr-2" /> Delete Lead
+                              <Trash2 className="w-3.5 h-3.5 mr-2" /> Delete entire lead
                             </button>
                           </>
                       )}

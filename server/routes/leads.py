@@ -2334,7 +2334,107 @@ def update_lead(
     return {"message": "Lead updated successfully"}
 
 
-# ─── Delete Lead ──────────────────────────────────────────────────────────────
+# ─── Remove TRA service without deleting the client lead ──────────────────────
+
+def _is_tra_service_type(value):
+    normalized = str(value or "").strip().casefold()
+    return normalized in {"tra", "skill assessment", "skills assessment"} or normalized.startswith("tra -")
+
+
+def _is_tra_service_row(service):
+    if isinstance(service, str):
+        return _is_tra_service_type(service)
+    if not isinstance(service, dict):
+        return False
+    if any(_is_tra_service_type(service.get(field)) for field in ("serviceType", "preferredVisa", "visaType")):
+        return True
+    product_line = str(service.get("productLine") or "").strip().casefold()
+    return product_line == "tra" or product_line.startswith("tra -") or bool(
+        service.get("skillsAssessmentBody") or service.get("assessmentBody") or service.get("mainAssessment")
+    )
+
+
+@router.delete("/{lead_id}/services/tra")
+def remove_tra_service(lead_id: str, current_user=Depends(get_current_user)):
+    if current_user.get("role") != "CEO":
+        raise HTTPException(status_code=403, detail="Only the CEO can remove a TRA service")
+    try:
+        lead_oid = ObjectId(lead_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    lead = db.leads.find_one({"$and": [{"_id": lead_oid}, get_lead_scope_query(current_user)]})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    services = list(lead.get("services") or [])
+    remaining_services = [service for service in services if not _is_tra_service_row(service)]
+    removed_services = len(services) - len(remaining_services)
+    root_service_is_tra = any(
+        _is_tra_service_type(lead.get(field))
+        for field in ("serviceType", "preferredVisa", "visaType", "productLine")
+    )
+    tra_fields = (
+        "skillsAssessmentBody", "assessmentBody", "mainAssessment", "traId", "traPassword",
+        "traSecurityQuestion", "traSecurityAnswer", "traSecurityQA", "traProgress", "traDetails",
+        "username", "password", "securityQuestion", "securityAnswer",
+    )
+    has_tra_details = any(
+        lead.get(field) not in (None, "", [], {})
+        for field in tra_fields
+        if field not in {"username", "password", "securityQuestion", "securityAnswer"}
+    )
+    if not removed_services and not root_service_is_tra and not has_tra_details:
+        raise HTTPException(status_code=404, detail="TRA service not found")
+    removed_services = max(removed_services, int(root_service_is_tra))
+
+    now = datetime.now(timezone.utc)
+    updates = {field: None for field in tra_fields}
+    updates.update({"traSecurityQA": [], "traProgress": {}, "traDetails": {}, "updatedAt": now})
+    if isinstance(lead.get("services"), list):
+        updates["services"] = remaining_services
+
+    if root_service_is_tra:
+        primary_service = next((service for service in remaining_services if isinstance(service, (dict, str))), None)
+        root_service_fields = ("serviceType", "preferredVisa", "visaType", "productLine", "serviceName", "customServiceName")
+        if primary_service:
+            if isinstance(primary_service, dict):
+                updates.update({
+                    "serviceType": primary_service.get("serviceType") or primary_service.get("preferredVisa") or "",
+                    "preferredVisa": primary_service.get("preferredVisa") or primary_service.get("serviceType") or "",
+                    "visaType": primary_service.get("visaType") or primary_service.get("serviceType") or "",
+                    "productLine": primary_service.get("productLine") or "",
+                    "serviceName": primary_service.get("serviceName") or primary_service.get("customServiceName") or "",
+                    "customServiceName": primary_service.get("customServiceName") or "",
+                })
+                for field in ("leadStatus", "leadQuality", "source"):
+                    if field in primary_service:
+                        updates[field] = primary_service[field]
+                assigned_to = primary_service.get("assignTo")
+                if assigned_to and ObjectId.is_valid(str(assigned_to)):
+                    updates["ownerId"] = ObjectId(str(assigned_to))
+            else:
+                updates.update({
+                    "serviceType": primary_service,
+                    "preferredVisa": primary_service,
+                    "visaType": primary_service,
+                    "productLine": "",
+                    "serviceName": "",
+                    "customServiceName": "",
+                })
+        else:
+            updates.update({field: "" for field in root_service_fields})
+
+    db.leads.update_one({"_id": lead_oid}, {"$set": updates})
+    db.activities.insert_one({
+        "leadId": lead_oid,
+        "userId": ObjectId(str(current_user["_id"])),
+        "type": "SYSTEM",
+        "body": f"Removed TRA service for {lead.get('fullName') or 'client'}; the lead was kept.",
+        "createdAt": now,
+    })
+    return {"message": "TRA service removed; the client lead was kept.", "removedServices": removed_services}
+
 
 @router.delete("/{lead_id}")
 def delete_lead(lead_id: str, current_user=Depends(get_current_user)):
