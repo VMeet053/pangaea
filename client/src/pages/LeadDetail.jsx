@@ -2963,12 +2963,12 @@ export default function LeadDetail() {
                     {/* Text area */}
                     <textarea
                       id="note-textarea"
-                      rows={5}
+                      rows={6}
                       required
                       placeholder="Enter your notes details here..."
                       value={noteBody}
                       onChange={e => setNoteBody(e.target.value)}
-                      className="p-3 text-sm focus:outline-none w-full bg-white text-slate-800 resize-y min-h-[120px]"
+                      className="p-3 text-sm focus:outline-none w-full bg-white text-slate-800 resize-y min-h-[160px]"
                     />
                   </div>
                 </div>
