@@ -20,6 +20,43 @@ const getServiceDisplayName = (prod) => {
   return mapping[prod] || prod || 'N/A';
 };
 
+const getCountryName = productLine => {
+  const serviceName = getServiceDisplayName(productLine);
+  if (serviceName.startsWith('Student Visa - (')) return serviceName.slice('Student Visa - ('.length, -1);
+  return String(productLine || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
+};
+
+const formatServiceLabel = (service, fallback = {}) => {
+  const serviceType = String(service.serviceType || fallback.serviceType || fallback.preferredVisa || '').trim();
+  const normalizedType = ({
+    STUDENT: 'Student Visa',
+    VISITOR: 'Visitor Visa',
+    PR: 'PR Visa',
+  })[serviceType.toUpperCase()] || serviceType;
+  const productLine = service.productLine || fallback.productLine || '';
+
+  if (normalizedType.toUpperCase() === 'TRA') {
+    const body = service.skillsAssessmentBody || service.assessmentBody || fallback.skillsAssessmentBody || fallback.assessmentBody;
+    const detail = body || (productLine ? getCountryName(productLine) : '');
+    return `Skill Assessment${detail ? ` - ${detail}` : ''}`;
+  }
+  if (normalizedType === 'English Exams') {
+    const exam = service.englishExam || fallback.englishExam || productLine;
+    const country = service.englishExamCountry || fallback.englishExamCountry;
+    return `English Exams${exam ? ` - ${exam}` : ''}${country ? ` (${country})` : ''}`;
+  }
+  if (normalizedType === 'Admission') {
+    const course = service.admissionCourse || service.courseName || fallback.admissionCourse || fallback.courseName || productLine;
+    const country = service.admissionCountry || fallback.admissionCountry;
+    return `Admission${course ? ` - ${course}` : ''}${country ? ` (${country})` : ''}`;
+  }
+  if (normalizedType === 'Other') return service.customServiceName || fallback.customServiceName || (productLine && productLine !== 'OTHER' ? productLine : 'Other');
+  if (normalizedType && productLine) return `${normalizedType} - (${getCountryName(productLine)})`;
+  if (productLine === 'OTHER') return service.customServiceName || fallback.customServiceName || getServiceDisplayName(productLine);
+  if (normalizedType) return normalizedType;
+  return getServiceDisplayName(productLine);
+};
+
 const formatSource = (src) => {
   if (!src) return 'N/A';
   return src.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
@@ -28,19 +65,11 @@ const formatSource = (src) => {
 const getLeadServiceLabel = lead => {
   const services = Array.isArray(lead?.services) ? lead.services.filter(service => service && typeof service === 'object') : [];
   const labels = services.map((service, index) => {
-    const serviceType = String(service.serviceType || (index === 0 ? lead.serviceType || lead.preferredVisa : '') || '').trim().toUpperCase();
-    const productLine = service.productLine || (index === 0 ? lead.productLine : '');
-    if (serviceType === 'TRA') {
-      const detail = service.skillsAssessmentBody || productLine;
-      return `TRA${detail ? ` - ${getServiceDisplayName(detail).replace(/^(?:Application \+ )?Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
-    }
-    if (productLine === 'OTHER') return service.customServiceName || getServiceDisplayName(productLine);
-    return getServiceDisplayName(productLine);
+    return formatServiceLabel(service, index === 0 ? lead : {});
   }).filter(Boolean);
   if (!labels.length) {
-    if (isTraLead(lead)) return `TRA${lead.productLine ? ` - ${getServiceDisplayName(lead.productLine).replace(/^(?:Application \+ )?Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
-    if (lead.productLine === 'OTHER') return lead.services?.find(service => service?.customServiceName)?.customServiceName || getServiceDisplayName(lead.productLine);
-    return getServiceDisplayName(lead.productLine);
+    if (isTraLead(lead)) return formatServiceLabel({ serviceType: 'TRA' }, lead);
+    return formatServiceLabel(lead, lead);
   }
   return [...new Set(labels)].join(' + ');
 };

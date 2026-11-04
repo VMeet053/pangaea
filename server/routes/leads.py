@@ -1383,6 +1383,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
     if projection is not None:
         detail_fields = (
             "collegeName college institutionName institution providerName courseName course courseTitle programName qualification "
+            "englishExam englishExamCountry admissionCountry "
             "admissionCourse admissionStatus studentStatus offerStatus intakeDate campus campusName studyCampus location "
             "serviceFee serviceFees totalServiceFee totalServiceFees feeAmount currentVisaType visaSubclass "
             "visaSubClass visaType visa"
@@ -1548,7 +1549,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "services": [
                     {key: service[key] for key in (
                         "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
-                        "customServiceName", "admissionCourse", "courseName", "englishExam", "englishExamCountry",
+                        "customServiceName", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                     ) if key in service}
                     for service in (r_lead.get("services") or [])
                     if isinstance(service, dict)
@@ -1574,7 +1575,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "services": [
                 {key: service[key] for key in (
                     "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
-                    "customServiceName", "admissionCourse", "courseName", "englishExam", "englishExamCountry",
+                    "customServiceName", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                 ) if key in service}
                 for service in (lead.get("services") or [])
                 if isinstance(service, dict)
