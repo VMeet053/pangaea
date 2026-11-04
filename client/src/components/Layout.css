@@ -111,6 +111,13 @@
   font-size: 0.875rem;
 }
 
+.layout-user-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
 .layout-user-details {
   min-width: 0;
 }

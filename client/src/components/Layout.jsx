@@ -248,7 +248,9 @@ export default function Layout() {
           <div className="layout-user-card">
             <Link to="/profile" className="layout-user-info cursor-pointer hover:bg-slate-800/30 p-2 rounded-lg transition-colors -mx-2" onClick={() => setSidebarOpen(false)}>
               <div className="layout-user-avatar">
-                {user?.name?.charAt(0)?.toUpperCase()}
+                {user?.hasProfilePhoto ? (
+                  <img src={`/api/users/me/photo?v=${encodeURIComponent(user.profilePhotoUpdatedAt || "")}`} alt="" />
+                ) : user?.name?.charAt(0)?.toUpperCase()}
               </div>
               <div className="layout-user-details">
                 <div className="layout-user-name hover:text-sky-400 transition-colors">

@@ -6,8 +6,9 @@ Users route — scoped by role:
 """
 import base64
 import binascii
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from bson import ObjectId
 from utils.db import db
 from middleware.auth import get_current_user
@@ -55,6 +56,7 @@ def _serialize(user: dict, include_profile_photo: bool = False) -> dict:
     user.pop("totpSecret", None)
     if not include_profile_photo:
         user.pop("profilePhoto", None)
+        user.pop("profilePhotoUpdatedAt", None)
     if user.get("branchId"):
         user["branchId"] = str(user["branchId"])
     if user.get("createdBy"):
@@ -78,6 +80,7 @@ def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_
 
     if data.profilePhoto is not None:
         update_data["profilePhoto"] = _validate_profile_photo(data.profilePhoto) or None
+        update_data["profilePhotoUpdatedAt"] = datetime.now(timezone.utc)
 
     if data.password:
         if not data.oldPassword:
@@ -109,6 +112,32 @@ def get_my_profile(current_user=Depends(get_current_user)):
         branch = db.branches.find_one({"_id": ObjectId(user["branchId"])})
         user["branchName"] = branch["name"] if branch else "Unknown"
     return user
+
+
+@router.get("/me/photo")
+def get_my_profile_photo(current_user=Depends(get_current_user)):
+    photo = current_user.get("profilePhoto")
+    if not photo:
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+
+    header, separator, encoded = photo.partition(",")
+    content_types = {
+        "data:image/png;base64": "image/png",
+        "data:image/jpeg;base64": "image/jpeg",
+        "data:image/webp;base64": "image/webp",
+    }
+    content_type = content_types.get(header)
+    if not separator or not content_type:
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+    if not image:
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+
+    return Response(content=image, media_type=content_type, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("")

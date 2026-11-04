@@ -544,4 +544,6 @@ def get_me(current_user=Depends(get_current_user)):
         "branchId": str(current_user["branchId"]) if current_user.get("branchId") else None,
         "totpEnabled": current_user.get("totpEnabled", False),
         "isActive": current_user.get("isActive", True),
+        "hasProfilePhoto": bool(current_user.get("profilePhoto")),
+        "profilePhotoUpdatedAt": current_user.get("profilePhotoUpdatedAt"),
     }

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
+import { useAuth } from '../lib/AuthContext';
 import { User, Mail, Shield, Building2, Globe, Clock, Calendar, QrCode, ShieldCheck, Camera } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function Profile() {
+  const { checkAuth } = useAuth();
   const [profileData, setProfileData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -153,6 +155,7 @@ export default function Profile() {
       if (profileUpdated || pwdUpdated) {
         setMessage({ type: 'success', text: 'Profile updated successfully!' });
         await fetchProfile();
+        if (profileUpdated) await checkAuth();
       }
 
       setProfilePhotoDraft(null);
