@@ -399,20 +399,47 @@ def get_eoi_record(record_id: str, current_user=Depends(get_current_user)):
     return _serialize_record(record, include_details=True)
 
 
+def _delete_gridfs_file(file_id):
+    if not file_id:
+        return
+    try:
+        gridfs.GridFS(db).delete(file_id if isinstance(file_id, ObjectId) else ObjectId(str(file_id)))
+    except (gridfs.errors.NoFile, InvalidId, TypeError, ValueError, KeyError):
+        pass
+
+
 @router.delete("/records/{record_id}")
 def delete_eoi_record(record_id: str, current_user=Depends(get_current_user)):
     record = _find_record(record_id, current_user)
+    source_pdf_ids = [record["_id"], str(record["_id"])]
+    tracking_records = list(db.eoiTracking.find({"sourcePdfId": {"$in": source_pdf_ids}}))
+    tracking_ids = [item["_id"] for item in tracking_records]
+    tracking_id_values = tracking_ids + [str(item_id) for item_id in tracking_ids]
+    linked_alerts = list(db.eoiTrackingAlerts.find({"eoiId": {"$in": tracking_id_values}}, {"_id": 1})) if tracking_ids else []
+    alert_ids = [item["_id"] for item in linked_alerts]
+    alert_id_values = alert_ids + [str(item_id) for item_id in alert_ids]
+
+    for tracking_record in tracking_records:
+        for evidence in tracking_record.get("evidence") or []:
+            _delete_gridfs_file(evidence.get("id"))
+
+    if tracking_ids:
+        db.eoiNotificationLog.delete_many({"$or": [
+            {"eoiId": {"$in": tracking_id_values}},
+            {"alertId": {"$in": alert_id_values}},
+        ]})
+        db.eoiTrackingAlerts.delete_many({"eoiId": {"$in": tracking_id_values}})
+        db.eoiTracking.delete_many({"_id": {"$in": tracking_ids}})
+
+    db.eoiCalculationHistory.delete_many({"$or": [
+        {"sourcePdfId": {"$in": source_pdf_ids}},
+        {"eoiId": {"$in": tracking_id_values}},
+    ]})
     db.eoiRecords.delete_one({"_id": record["_id"]})
-    try:
-        gridfs.GridFS(db).delete(record["gridFsId"])
-    except (gridfs.errors.NoFile, KeyError):
-        pass
+    _delete_gridfs_file(record.get("gridFsId"))
     points_pdf = record.get("pointsPdf") or {}
     if points_pdf.get("gridFsId"):
-        try:
-            gridfs.GridFS(db).delete(points_pdf["gridFsId"])
-        except (gridfs.errors.NoFile, KeyError):
-            pass
+        _delete_gridfs_file(points_pdf["gridFsId"])
     return {"message": "EOI record deleted"}
 
 
