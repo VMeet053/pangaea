@@ -2984,7 +2984,7 @@ export default function LeadDetail() {
                       placeholder="Enter your notes details here..."
                       value={noteBody}
                       onChange={e => setNoteBody(e.target.value)}
-                      className="p-3 text-sm focus:outline-none w-full bg-white text-slate-800 resize-y min-h-[160px]"
+                      className="h-[66vh] min-h-[360px] max-h-[620px] p-3 text-sm focus:outline-none w-full bg-white text-slate-800 resize-y"
                     />
                   </div>
                 </div>
