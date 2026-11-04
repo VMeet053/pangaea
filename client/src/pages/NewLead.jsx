@@ -1,9 +1,9 @@
 import RejectedCountries from '../components/RejectedCountries';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
-import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload } from 'lucide-react';
+import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload, ChevronDown } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 const parseErrorDetail = (detail) => {
@@ -20,6 +20,74 @@ const parseErrorDetail = (detail) => {
   }
   return String(detail);
 };
+
+function AddressAutocomplete({ id, ariaLabel, value, options, onChange, onBlur, placeholder, className, loading = false }) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const filteredOptions = [...new Set((options || []).map(option => String(option || '').trim()).filter(Boolean))]
+    .filter(option => option.toLocaleLowerCase().includes(String(value || '').trim().toLocaleLowerCase()));
+
+  const chooseOption = option => {
+    onChange(option);
+    setOpen(false);
+    setActiveIndex(-1);
+  };
+
+  const handleKeyDown = event => {
+    if (event.key === 'ArrowDown' && filteredOptions.length) {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex(current => current < filteredOptions.length - 1 ? current + 1 : 0);
+    } else if (event.key === 'ArrowUp' && filteredOptions.length) {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex(current => current > 0 ? current - 1 : filteredOptions.length - 1);
+    } else if (event.key === 'Enter' && open && filteredOptions.length) {
+      event.preventDefault();
+      chooseOption(filteredOptions[activeIndex >= 0 ? activeIndex : 0]);
+    } else if (event.key === 'Escape') {
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  };
+
+  return <div className="relative">
+    <input
+      id={id}
+      aria-label={ariaLabel}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={open}
+      aria-controls={`${id}-options`}
+      aria-activedescendant={open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
+      autoComplete="off"
+      value={value || ''}
+      onChange={event => { onChange(event.target.value); setOpen(true); setActiveIndex(-1); }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => { setOpen(false); onBlur?.(value || ''); }}
+      onKeyDown={handleKeyDown}
+      placeholder={placeholder}
+      className={`${className} pr-9`}
+    />
+    <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" />
+    {open && <div id={`${id}-options`} role="listbox" className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+      {loading ? <p className="px-3 py-2 text-xs text-slate-500">Loading suggestions…</p>
+        : filteredOptions.length ? filteredOptions.map((option, index) => <button
+          type="button"
+          key={option}
+          id={`${id}-option-${index}`}
+          role="option"
+          aria-selected={index === activeIndex}
+          onMouseDown={event => event.preventDefault()}
+          onMouseEnter={() => setActiveIndex(index)}
+          onClick={() => chooseOption(option)}
+          className={`block w-full px-3 py-2 text-left text-sm ${index === activeIndex ? 'bg-sky-50 text-sky-900' : 'text-slate-700 hover:bg-slate-50'}`}
+        >{option}</button>)
+          : <p className="px-3 py-2 text-xs text-slate-500">No matching suggestions. You can still type a custom value.</p>}
+    </div>}
+  </div>;
+}
+
 export default function NewLead() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -41,6 +109,10 @@ export default function NewLead() {
   const [addressCities, setAddressCities] = useState({});
   const [loadingStates, setLoadingStates] = useState({});
   const [loadingCities, setLoadingCities] = useState({});
+  const stateRequestIds = useRef({});
+  const stateRequestSequence = useRef(0);
+  const cityRequestIds = useRef({});
+  const cityRequestSequence = useRef(0);
 
   const defaultService = {
     serviceType: '',
@@ -357,6 +429,10 @@ export default function NewLead() {
         }
         return next;
       });
+      stateRequestIds.current = {};
+      cityRequestIds.current = {};
+      setLoadingStates({});
+      setLoadingCities({});
     }
   };
 
@@ -364,52 +440,44 @@ export default function NewLead() {
     let newAddresses = [...formData.addresses];
 
     if (field === 'country') {
+      const stateRequestId = ++stateRequestSequence.current;
+      stateRequestIds.current[index] = stateRequestId;
+      cityRequestIds.current[index] = ++cityRequestSequence.current;
       newAddresses[index] = {
         ...newAddresses[index],
         country: value,
         state: '',
         city: ''
       };
+      setFormData({ ...formData, addresses: newAddresses });
       setAddressCities(prev => ({ ...prev, [index]: [] }));
+      setAddressStates(prev => ({ ...prev, [index]: [] }));
+      setErrors(prev => ({ ...prev, [`addresses_${index}_country`]: null, [`addresses_${index}_state`]: null, [`addresses_${index}_city`]: null }));
 
       if (value) {
         setLoadingStates(prev => ({ ...prev, [index]: true }));
         try {
           const res = await axios.post('/api/meta/states', { country: value });
-          setAddressStates(prev => ({ ...prev, [index]: res.data.states || [] }));
+          setAddressStates(prev => stateRequestIds.current[index] === stateRequestId ? { ...prev, [index]: res.data.states || [] } : prev);
         } catch (err) {
           console.error("Error fetching states", err);
-          setAddressStates(prev => ({ ...prev, [index]: [] }));
+          setAddressStates(prev => stateRequestIds.current[index] === stateRequestId ? { ...prev, [index]: [] } : prev);
         } finally {
-          setLoadingStates(prev => ({ ...prev, [index]: false }));
+          setLoadingStates(prev => stateRequestIds.current[index] === stateRequestId ? { ...prev, [index]: false } : prev);
         }
       } else {
         setAddressStates(prev => ({ ...prev, [index]: [] }));
+        setLoadingStates(prev => ({ ...prev, [index]: false }));
       }
+      return;
     } else if (field === 'state') {
+      cityRequestIds.current[index] = ++cityRequestSequence.current;
       newAddresses[index] = {
         ...newAddresses[index],
         state: value,
         city: ''
       };
-
-      if (value && newAddresses[index].country) {
-        setLoadingCities(prev => ({ ...prev, [index]: true }));
-        try {
-          const res = await axios.post('/api/meta/cities', {
-            country: newAddresses[index].country,
-            state: value
-          });
-          setAddressCities(prev => ({ ...prev, [index]: res.data.cities || [] }));
-        } catch (err) {
-          console.error("Error fetching cities", err);
-          setAddressCities(prev => ({ ...prev, [index]: [] }));
-        } finally {
-          setLoadingCities(prev => ({ ...prev, [index]: false }));
-        }
-      } else {
-        setAddressCities(prev => ({ ...prev, [index]: [] }));
-      }
+      setAddressCities(prev => ({ ...prev, [index]: [] }));
     } else if (field === 'isDefault' && value === true) {
       newAddresses = newAddresses.map((addr, i) => {
         if (i === index) return { ...addr, isDefault: true };
@@ -428,10 +496,7 @@ export default function NewLead() {
     if (newErrors[`addresses_${index}_${field}`]) {
       newErrors[`addresses_${index}_${field}`] = null;
     }
-    if (field === 'country') {
-      newErrors[`addresses_${index}_state`] = null;
-      newErrors[`addresses_${index}_city`] = null;
-    } else if (field === 'state') {
+    if (field === 'state') {
       newErrors[`addresses_${index}_city`] = null;
     }
 
@@ -444,6 +509,31 @@ export default function NewLead() {
     setFormData({ ...formData, services: newServices });
     if (errors[`service_${index}_${field}`]) {
       setErrors({ ...errors, [`service_${index}_${field}`]: null });
+    }
+  };
+
+  const loadCitiesForAddressState = async (index, stateValue) => {
+    const country = formData.addresses[index]?.country;
+    const state = String(stateValue || '').trim();
+    if (!country || !state) {
+      setAddressCities(prev => ({ ...prev, [index]: [] }));
+      setLoadingCities(prev => ({ ...prev, [index]: false }));
+      return;
+    }
+
+    const requestId = ++cityRequestSequence.current;
+    cityRequestIds.current[index] = requestId;
+    setLoadingCities(prev => ({ ...prev, [index]: true }));
+    try {
+      const res = await axios.post('/api/meta/cities', { country, state });
+      if (cityRequestIds.current[index] === requestId) {
+        setAddressCities(prev => ({ ...prev, [index]: res.data.cities || [] }));
+      }
+    } catch (err) {
+      console.error('Error fetching cities', err);
+      if (cityRequestIds.current[index] === requestId) setAddressCities(prev => ({ ...prev, [index]: [] }));
+    } finally {
+      if (cityRequestIds.current[index] === requestId) setLoadingCities(prev => ({ ...prev, [index]: false }));
     }
   };
 
@@ -1310,17 +1400,17 @@ export default function NewLead() {
                           {/* State Selector */}
                           <div>
                             <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">State</label>
-                            <input
-                              aria-label="state"
-                              list={'state-options-' + idx}
+                            <AddressAutocomplete
+                              id={`address-state-${idx}`}
+                              ariaLabel="State"
                               value={addr.state}
-                              onChange={e => handleAddressChange(idx, 'state', e.target.value)}
-                              placeholder="Select or type state"
+                              options={addressStates[idx] || []}
+                              loading={loadingStates[idx]}
+                              onChange={value => handleAddressChange(idx, 'state', value)}
+                              onBlur={value => loadCitiesForAddressState(idx, value)}
+                              placeholder={loadingStates[idx] ? 'Loading states…' : 'Select or type state'}
                               className={getInputClass('addresses_' + idx + '_state')}
                             />
-                            <datalist id={'state-options-' + idx}>
-                              {(addressStates[idx] || []).map(item => <option key={item} value={item} />)}
-                            </datalist>
                             {errors[`addresses_${idx}_state`] && (
                               <span className="text-[10px] text-red-500 mt-0.5 block">{errors[`addresses_${idx}_state`]}</span>
                             )}
@@ -1329,17 +1419,16 @@ export default function NewLead() {
                           {/* City/Suburb Selector */}
                           <div>
                             <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">City</label>
-                            <input
-                              aria-label="city"
-                              list={'city-options-' + idx}
+                            <AddressAutocomplete
+                              id={`address-city-${idx}`}
+                              ariaLabel="City"
                               value={addr.city}
-                              onChange={e => handleAddressChange(idx, 'city', e.target.value)}
-                              placeholder="Select or type city"
+                              options={addressCities[idx] || []}
+                              loading={loadingCities[idx]}
+                              onChange={value => handleAddressChange(idx, 'city', value)}
+                              placeholder={loadingCities[idx] ? 'Loading cities…' : 'Select or type city'}
                               className={getInputClass('addresses_' + idx + '_city')}
                             />
-                            <datalist id={'city-options-' + idx}>
-                              {(addressCities[idx] || []).map(item => <option key={item} value={item} />)}
-                            </datalist>
                             {errors[`addresses_${idx}_city`] && (
                               <span className="text-[10px] text-red-500 mt-0.5 block">{errors[`addresses_${idx}_city`]}</span>
                             )}
