@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
 import { GraduationCap, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { campusOptionsForCourse, normalizedAdmissionCampus } from '../lib/collegeCampus';
 
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
 const ADMISSION_QUALIFICATIONS = ['Doctoral Degree (PhD)', "Master's Degree (Research)", "Master's Degree", "Bachelor's Degree", 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
@@ -23,7 +24,7 @@ function firstValue(sources, keys) {
   return '';
 }
 
-function admissionRows(leads) {
+function admissionRows(leads, collegeCatalog = []) {
   const rows = leads.flatMap(lead => {
     const services = Array.isArray(lead.services) ? lead.services : [];
     let admissionServices = services.map((service, serviceIndex) => ({ service, serviceIndex }))
@@ -40,6 +41,9 @@ function admissionRows(leads) {
       const status = String(firstValue(sources, ['admissionStatus', 'studentStatus', 'offerStatus']) || '').trim();
       const intakeDate = firstValue(sources, ['intakeDate', 'intake', 'courseStartDate', 'startDate']);
       const durationMonths = firstValue(sources, ['courseDurationMonths', 'durationMonths', 'courseDuration', 'duration']);
+      const collegeName = firstValue(sources, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']);
+      const courseName = firstValue(sources, ['courseName', 'admissionCourse', 'course', 'courseTitle', 'programName', 'productLine']);
+      const currentCampus = firstValue(sources, ['campus', 'campusName', 'studyCampus', 'location']);
       return {
         key: `${lead._id}-${service._id || service.admissionCourse || index}`,
         sortDate: firstValue([service, lead], ['admissionCreatedAt', 'createdAt']),
@@ -48,11 +52,11 @@ function admissionRows(leads) {
         name: lead.fullName || [lead.firstName, lead.lastName].filter(Boolean).join(' ') || 'Unnamed student',
         phone,
         email,
-        college: firstValue(sources, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']),
-        course: firstValue(sources, ['courseName', 'admissionCourse', 'course', 'courseTitle', 'programName', 'productLine']),
+        college: collegeName,
+        course: courseName,
         qualification: firstValue(sources, ['qualification']),
         intakeDate,
-        campus: firstValue(sources, ['campus', 'campusName', 'studyCampus', 'location']),
+        campus: normalizedAdmissionCampus(collegeCatalog, collegeName, courseName, currentCampus),
         status,
         durationMonths,
         admissionServiceType: firstValue(sources, ['admissionServiceType', 'visaServiceType', 'currentVisaType']),
@@ -135,6 +139,8 @@ function admissionEditValues(row, collegeCatalog) {
   const availableCourses = (selectedCollege?.courses || []).map(course => String(course?.courseName || '').trim()).filter(Boolean);
   const savedCourse = String(row.course || '').trim();
   const courseIsInCatalog = availableCourses.some(course => course.toLocaleLowerCase() === savedCourse.toLocaleLowerCase());
+  const campusOptions = campusOptionsForCourse(selectedCollege, courseIsInCatalog ? savedCourse : '');
+  const savedCampus = normalizedAdmissionCampus(collegeCatalog, collegeName, courseIsInCatalog ? savedCourse : '', row.campus);
   return {
     fullName: row.name === 'Unnamed student' ? '' : row.name,
     phone: row.phone || '',
@@ -148,7 +154,7 @@ function admissionEditValues(row, collegeCatalog) {
     collegeName,
     courseName: courseIsInCatalog ? savedCourse : '',
     intakeDate: dateInputValue(row.intakeDate),
-    campus: row.campus || '',
+    campus: campusOptions.find(campus => campus.toLocaleLowerCase() === savedCampus.toLocaleLowerCase()) || (campusOptions.length === 1 ? campusOptions[0] : ''),
     tuitionFees: String(row.tuitionFees ?? '0'),
     materialFees: String(row.materialFees ?? '0'),
     courseDurationMonths: row.durationMonths === '' || row.durationMonths === null ? '' : String(row.durationMonths ?? ''),
@@ -164,12 +170,16 @@ function AdmissionEditModal({ row, saving, collegeCatalog, onClose, onSave }) {
   const set = (key, value) => setValues(current => ({ ...current, [key]: value }));
   const selectedCollege = collegeCatalog.find(college => college.collegeName.toLocaleLowerCase() === String(values.collegeName || '').toLocaleLowerCase());
   const courseOptions = [...new Set((selectedCollege?.courses || []).map(course => String(course?.courseName || '').trim()).filter(Boolean))];
+  const campusOptions = campusOptionsForCourse(selectedCollege, values.courseName);
   const field = (label, key, type = 'text', options = null, selectProps = {}) => <label className="block space-y-1.5 text-xs font-medium text-slate-600" key={key}>
     <span>{label}</span>
     {options ? <select required={selectProps.required} disabled={selectProps.disabled} value={values[key]} onChange={event => {
       const value = event.target.value;
-      if (key === 'collegeName') setValues(current => ({ ...current, collegeName: value, courseName: '' }));
-      else set(key, value);
+      if (key === 'collegeName') setValues(current => ({ ...current, collegeName: value, courseName: '', campus: '' }));
+      else if (key === 'courseName') {
+        const availableCampuses = campusOptionsForCourse(selectedCollege, value);
+        setValues(current => ({ ...current, courseName: value, campus: availableCampuses.length === 1 ? availableCampuses[0] : '' }));
+      } else set(key, value);
     }} className={`${inputClass()} disabled:bg-slate-50 disabled:text-slate-400`}>
       <option value="">{selectProps.placeholder || `Select ${label.toLowerCase()}`}</option>
       {options.map(option => typeof option === 'string'
@@ -204,7 +214,11 @@ function AdmissionEditModal({ row, saving, collegeCatalog, onClose, onSave }) {
             placeholder: courseOptions.length ? 'Select course' : values.collegeName ? 'No courses for this college' : 'Select a college first',
           })}
           {field('Intake', 'intakeDate', 'date')}
-          {field('Campus', 'campus')}
+          {field('Campus', 'campus', 'text', campusOptions, {
+            required: true,
+            disabled: !values.courseName,
+            placeholder: campusOptions.length ? 'Select campus' : values.courseName ? 'No campus available' : 'Select a course first',
+          })}
           {field('Tuition Fees', 'tuitionFees', 'number')}
           {field('Material Fees', 'materialFees', 'number')}
           {field('Duration (months)', 'courseDurationMonths', 'number')}
@@ -293,7 +307,7 @@ export default function Admissions() {
     }
   };
 
-  const students = useMemo(() => admissionRows(leads), [leads]);
+  const students = useMemo(() => admissionRows(leads, collegeOptions), [leads, collegeOptions]);
   const counts = useMemo(() => ({
     total: students.length,
     active: students.filter(row => statusFor(row) === 'active').length,

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { normalizedAdmissionCampus } from '../lib/collegeCampus';
 
 const TABS = ['Timeline', 'Notes', 'Overview', 'Documents', 'Fees'];
 const PAYMENT_TYPES = ['COE Payment', ...Array.from({ length: 8 }, (_, index) => `${index + 1}${index === 0 ? 'st' : index === 1 ? 'nd' : index === 2 ? 'rd' : 'th'} Instalment`)];
@@ -114,6 +115,7 @@ export default function AdmissionDetail() {
   const requestedIndex = Number.parseInt(searchParams.get('serviceIndex') ?? '-1', 10);
   const studentId = searchParams.get('studentId') || '—';
   const [lead, setLead] = useState(null);
+  const [collegeCatalog, setCollegeCatalog] = useState([]);
   const [serviceIndex, setServiceIndex] = useState(requestedIndex);
   const [activities, setActivities] = useState([]);
   const [notes, setNotes] = useState([]);
@@ -141,16 +143,18 @@ export default function AdmissionDetail() {
       if (index >= 0 && !services[index]) throw new Error('Admission record not found for this student.');
       setLead(currentLead);
       setServiceIndex(index);
-      const [activityResponse, noteResponse, documentResponse, paymentResponse] = await Promise.all([
+      const [activityResponse, noteResponse, documentResponse, paymentResponse, collegeResponse] = await Promise.all([
         axios.get(`/api/activities/lead/${leadId}`),
         axios.get(`/api/leads/${leadId}/notes`),
         axios.get(`/api/documents/lead/${leadId}`),
         index >= -1 ? axios.get(`/api/leads/${leadId}/admission-services/${index}/payments`) : Promise.resolve({ data: [] }),
+        axios.get('/api/colleges').catch(() => ({ data: [] })),
       ]);
       setActivities(activityResponse.data || []);
       setNotes(noteResponse.data || []);
       setDocuments(documentResponse.data || []);
       setPayments(paymentResponse.data || []);
+      setCollegeCatalog(Array.isArray(collegeResponse.data) ? collegeResponse.data : []);
     } catch (loadError) {
       setError(loadError.response?.data?.detail || loadError.message || 'Could not load admission profile.');
     } finally {
@@ -160,7 +164,16 @@ export default function AdmissionDetail() {
 
   useEffect(() => { loadProfile(); }, [loadProfile]);
 
-  const info = useMemo(() => admissionInfo(lead, serviceIndex), [lead, serviceIndex]);
+  const info = useMemo(() => {
+    const current = admissionInfo(lead, serviceIndex);
+    const campus = normalizedAdmissionCampus(collegeCatalog, current.college, current.course, current.campus);
+    const storedCampusParts = String(current.campus || '').split('\u00b7').map(value => value.trim()).filter(Boolean);
+    const storedCampus = storedCampusParts[storedCampusParts.length - 1] || '';
+    return {
+      ...current,
+      campus: campus || (storedCampus.toLocaleLowerCase() === String(current.college || '').toLocaleLowerCase() ? '' : storedCampus),
+    };
+  }, [lead, serviceIndex, collegeCatalog]);
   const statusLabel = useMemo(() => {
     const normalized = info.status.toLowerCase();
     if (info.endDate && info.endDate < new Date()) return 'Closed';
