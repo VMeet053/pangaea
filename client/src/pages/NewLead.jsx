@@ -43,6 +43,7 @@ export default function NewLead() {
   const [loadingCities, setLoadingCities] = useState({});
 
   const defaultService = {
+    serviceType: '',
     productLine: 'CANADA',
     customServiceName: '',
     assignTo: user?._id || '',
@@ -564,6 +565,7 @@ export default function NewLead() {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
           if (srv.productLine === 'OTHER' && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
+          if (!srv.serviceType) newErrors[`service_${idx}_serviceType`] = 'Required';
           if (!srv.productLine) newErrors[`service_${idx}_productLine`] = 'Required';
           if (!srv.assignTo) newErrors[`service_${idx}_assignTo`] = 'Required';
           if (!srv.leadStatus) newErrors[`service_${idx}_leadStatus`] = 'Required';
@@ -596,6 +598,7 @@ export default function NewLead() {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
           if (srv.productLine === 'OTHER' && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
+          if (!srv.serviceType) newErrors[`service_${idx}_serviceType`] = 'Required';
           if (!srv.productLine) newErrors[`service_${idx}_productLine`] = 'Required';
           if (!srv.assignTo) newErrors[`service_${idx}_assignTo`] = 'Required';
           if (!srv.leadStatus) newErrors[`service_${idx}_leadStatus`] = 'Required';
@@ -662,6 +665,7 @@ export default function NewLead() {
       isEmployer,
       tags: formData.tags ? formData.tags.split(',').map(t => t.trim()) : [],
       productLine: primaryService.productLine,
+      serviceType: primaryService.serviceType,
       assignTo: primaryService.assignTo,
       ownerId: primaryService.assignTo,
       leadStatus: primaryService.leadStatus,
@@ -1493,6 +1497,21 @@ export default function NewLead() {
                 </div>
 
                 <div className="pr-16 space-y-4">
+                  <div>
+                    <label className={labelClass}>*Service Type</label>
+                    <select value={srv.serviceType || ''} onChange={(e) => handleServiceChange(idx, 'serviceType', e.target.value)} className={getInputClass(`service_${idx}_serviceType`)}>
+                      <option value="">Select Service Type</option>
+                      <option value="Student Visa">Student Visa</option>
+                      <option value="Visitor Visa">Visitor Visa</option>
+                      <option value="PR Visa">PR Visa</option>
+                      <option value="Work Permit">Work Permit</option>
+                      <option value="TRA">Skill Assessment</option>
+                      <option value="English Exams">English Exams</option>
+                      <option value="Admission">Admission</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    {errors[`service_${idx}_serviceType`] && <span className="mt-1 text-xs text-red-500">{errors[`service_${idx}_serviceType`]}</span>}
+                  </div>
                   <div>
                     <label className={labelClass}>*Service</label>
                     <select value={srv.productLine} onChange={(e) => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)}>
