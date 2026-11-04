@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { AlertCircle, CheckCircle2, FileText, Loader2, Save, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, FileText, Loader2, Save, Trash2, Upload, X } from 'lucide-react';
 
 const EOI_PAGE_SIZE = 10;
 
@@ -123,6 +123,7 @@ export default function Eoi() {
   const [openingId, setOpeningId] = useState('');
   const [uploadingPointsId, setUploadingPointsId] = useState('');
   const [savingValidityDatesId, setSavingValidityDatesId] = useState('');
+  const [visibleValidityDatesId, setVisibleValidityDatesId] = useState('');
   const [deletingId, setDeletingId] = useState('');
   const [loadingRecords, setLoadingRecords] = useState(true);
   const [error, setError] = useState('');
@@ -460,17 +461,22 @@ export default function Eoi() {
 
                 <div className="mt-4 grid gap-5 border-t border-slate-100 pt-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(230px,0.85fr)]">
                   <div className="min-w-0">
-                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                       <h4 className="text-sm font-semibold text-slate-800">Validity dates</h4>
-                      <p className="text-xs text-slate-500">Reminders appear 90 days before expiry.</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs text-slate-500">Reminders appear 90 days before expiry.</p>
+                        <button type="button" onClick={event => { event.stopPropagation(); setVisibleValidityDatesId(current => current === record._id ? '' : record._id); }} aria-label={visibleValidityDatesId === record._id ? 'Hide manual validity date entries' : 'Show manual validity date entries'} aria-expanded={visibleValidityDatesId === record._id} aria-controls={`validity-dates-${record._id}`} title={visibleValidityDatesId === record._id ? 'Hide date entries' : 'Show date entries'} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-sky-200 hover:bg-sky-50 hover:text-sky-800">
+                          {visibleValidityDatesId === record._id ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                    {visibleValidityDatesId === record._id && <div id={`validity-dates-${record._id}`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                       <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">Skills assessment <span className="text-slate-400">· 2 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.skillsAssessmentDate || ''} onChange={event => updateValidityDate(record._id, 'skillsAssessmentDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
                       <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">NAATI issue date <span className="text-slate-400">· 5 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.naatiDate || ''} onChange={event => updateValidityDate(record._id, 'naatiDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
                       <button type="button" onClick={event => saveValidityDates(event, record)} disabled={savingValidityDatesId === record._id} className="inline-flex items-center justify-center gap-2 rounded-lg border border-sky-800 bg-sky-800 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-sky-900 disabled:cursor-wait disabled:opacity-60 sm:col-span-2 xl:col-span-1 xl:self-end">
                         {savingValidityDatesId === record._id ? <><Loader2 size={15} className="animate-spin" />Saving…</> : <><Save size={15} />Save dates</>}
                       </button>
-                    </div>
+                    </div>}
                   </div>
 
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 xl:border-l xl:border-slate-100 xl:pl-5">
