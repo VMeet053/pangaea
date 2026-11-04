@@ -67,6 +67,19 @@ const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() =
   || (lead?.services || []).some(service => typeof service === 'object'
     && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
 
+const formatRelatedLeadOption = relatedLead => {
+  const traService = String(relatedLead.serviceType || '').toUpperCase() === 'TRA';
+  const serviceLabel = traService ? 'TRA' : (relatedLead.serviceType || 'Service');
+  const detailLabel = traService
+    ? (relatedLead.assessmentBody || relatedLead.productLine || 'Skills Assessment')
+    : (relatedLead.preferredVisa || relatedLead.visaType || serviceLabels[relatedLead.productLine] || relatedLead.productLine || 'Service');
+  const serviceWords = new Set((String(serviceLabel).match(/[a-z0-9]+/gi) || []).map(word => word.toLowerCase()));
+  const uniqueDetail = (String(detailLabel).match(/[a-z0-9]+/gi) || [])
+    .filter(word => !serviceWords.has(word.toLowerCase()))
+    .join(' ');
+  return [serviceLabel, uniqueDetail, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
+};
+
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -1196,7 +1209,7 @@ export default function LeadDetail() {
               : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
             ).map((r) => (
               <option key={r.id} value={r.id}>
-                {`${String(r.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (r.serviceType || 'Service')} · ${String(r.serviceType || '').toUpperCase() === 'TRA' ? (r.assessmentBody || r.productLine || 'Skills Assessment') : (r.preferredVisa || r.visaType || serviceLabels[r.productLine] || r.productLine || 'Service')} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
+                {formatRelatedLeadOption(r)}
               </option>
             ))}
           </select>
