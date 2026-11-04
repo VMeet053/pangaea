@@ -351,14 +351,8 @@ function EoiPointsRecordTable({ records, selectedId, onSelect }) {
   const recordIndexByKey = new Map();
   for (const record of records) {
     const eoiNumber = String(record.eoiNumber || '').trim().replace(/\s+/g, '').toLocaleLowerCase();
-    const clientName = String(record.clientName || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-    const dateOfBirth = String(record.dateOfBirth || record.pdfSnapshot?.dateOfBirth || '').trim();
-    const hasClientIdentity = Boolean((clientName && clientName !== 'unknown client') || dateOfBirth);
-    const clientIdentity = record.leadId || (hasClientIdentity
-      ? `${clientName}|${dateOfBirth}`
-      : record.sourcePdfId || record._id);
     const key = eoiNumber
-      ? `eoi:${clientIdentity}:${eoiNumber}`
+      ? `eoi:${eoiNumber}`
       : record.sourcePdfId ? `pdf:${record.sourcePdfId}` : `record:${record._id}`;
     const existingIndex = recordIndexByKey.get(key);
     if (existingIndex === undefined) {
