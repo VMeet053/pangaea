@@ -1374,7 +1374,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         "leadNo leadCode fullName firstName lastName email emailAddresses phone phoneNumbers "
         "productLine serviceType preferredVisa serviceName customServiceName "
         "skillsAssessmentBody currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
-        "collegeName college courseName course courseTitle programName institutionName institution providerName "
+        "collegeName college courseName course courseTitle programName institutionName institution providerName qualification "
         "admissionCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
         "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress stage currentStage "
         "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
@@ -1382,7 +1382,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
     projection = {field: 1 for field in summary_fields} if view == "summary" else None
     if projection is not None:
         detail_fields = (
-            "collegeName college institutionName institution providerName courseName course courseTitle programName "
+            "collegeName college institutionName institution providerName courseName course courseTitle programName qualification "
             "admissionCourse admissionStatus studentStatus offerStatus intakeDate campus campusName studyCampus location "
             "serviceFee serviceFees totalServiceFee totalServiceFees feeAmount currentVisaType visaSubclass "
             "visaSubClass visaType visa"
@@ -1394,7 +1394,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         ]
         nested_fields.extend((
             "services.serviceType", "services.productLine", "services.skillsAssessmentBody",
-            "services.customServiceName",
+            "services.customServiceName", "services.qualification",
         ))
         projection.update({field: 1 for field in nested_fields})
     lead_documents = list(db.leads.find(query, projection).sort("createdAt", -1))
@@ -2086,7 +2086,7 @@ def update_admission_service(
         "productLine": course,
     })
     service_fields = (
-        "admissionStatus", "admissionServiceType", "collegeName", "intakeDate", "campus",
+        "admissionStatus", "admissionServiceType", "collegeName", "qualification", "intakeDate", "campus",
         "tuitionFees", "materialFees", "courseDurationMonths", "scholarship", "discount",
         "flyVisaNetFees", "collegeNetFees",
     )

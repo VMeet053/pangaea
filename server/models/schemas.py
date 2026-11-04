@@ -461,6 +461,7 @@ class AdmissionServiceUpdate(BaseModel):
     admissionServiceType: Optional[str] = None
     collegeName: Optional[str] = None
     courseName: Optional[str] = None
+    qualification: Optional[str] = None
     intakeDate: Optional[str] = None
     campus: Optional[str] = None
     tuitionFees: Optional[str] = None

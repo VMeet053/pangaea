@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { GraduationCap, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
-const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
+const ADMISSION_QUALIFICATIONS = ['Doctoral Degree (PhD)', "Master's Degree (Research)", "Master's Degree", "Bachelor's Degree", 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
 const ADMISSION_SERVICE_TYPES = ['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'Other'];
 const ADMISSION_STATUSES = [
   { value: 'Active', label: 'Active Admissions' },
@@ -50,6 +50,7 @@ function admissionRows(leads) {
         email,
         college: firstValue(sources, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']),
         course: firstValue(sources, ['courseName', 'admissionCourse', 'course', 'courseTitle', 'programName', 'productLine']),
+        qualification: firstValue(sources, ['qualification']),
         intakeDate,
         campus: firstValue(sources, ['campus', 'campusName', 'studyCampus', 'location']),
         status,
@@ -128,7 +129,12 @@ function dateInputValue(value) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function admissionEditValues(row) {
+function admissionEditValues(row, collegeCatalog) {
+  const collegeName = row.college || '';
+  const selectedCollege = collegeCatalog.find(college => college.collegeName.toLocaleLowerCase() === collegeName.toLocaleLowerCase());
+  const availableCourses = (selectedCollege?.courses || []).map(course => String(course?.courseName || '').trim()).filter(Boolean);
+  const savedCourse = String(row.course || '').trim();
+  const courseIsInCatalog = availableCourses.some(course => course.toLocaleLowerCase() === savedCourse.toLocaleLowerCase());
   return {
     fullName: row.name === 'Unnamed student' ? '' : row.name,
     phone: row.phone || '',
@@ -138,8 +144,9 @@ function admissionEditValues(row) {
     dateOfBirth: dateInputValue(row.dateOfBirth),
     currentVisaType: row.currentVisaType || '',
     visaExpiryDate: dateInputValue(row.visaExpiryDate),
-    collegeName: row.college || '',
-    courseName: row.course || '',
+    qualification: row.qualification || (courseIsInCatalog ? '' : savedCourse),
+    collegeName,
+    courseName: courseIsInCatalog ? savedCourse : '',
     intakeDate: dateInputValue(row.intakeDate),
     campus: row.campus || '',
     tuitionFees: String(row.tuitionFees ?? '0'),
@@ -152,13 +159,19 @@ function admissionEditValues(row) {
   };
 }
 
-function AdmissionEditModal({ row, saving, collegeOptions, onClose, onSave }) {
-  const [values, setValues] = useState(() => admissionEditValues(row));
+function AdmissionEditModal({ row, saving, collegeCatalog, onClose, onSave }) {
+  const [values, setValues] = useState(() => admissionEditValues(row, collegeCatalog));
   const set = (key, value) => setValues(current => ({ ...current, [key]: value }));
-  const field = (label, key, type = 'text', options = null) => <label className="block space-y-1.5 text-xs font-medium text-slate-600" key={key}>
+  const selectedCollege = collegeCatalog.find(college => college.collegeName.toLocaleLowerCase() === String(values.collegeName || '').toLocaleLowerCase());
+  const courseOptions = [...new Set((selectedCollege?.courses || []).map(course => String(course?.courseName || '').trim()).filter(Boolean))];
+  const field = (label, key, type = 'text', options = null, selectProps = {}) => <label className="block space-y-1.5 text-xs font-medium text-slate-600" key={key}>
     <span>{label}</span>
-    {options ? <select value={values[key]} onChange={event => set(key, event.target.value)} className={inputClass()}>
-      <option value="">Select {label.toLowerCase()}</option>
+    {options ? <select required={selectProps.required} disabled={selectProps.disabled} value={values[key]} onChange={event => {
+      const value = event.target.value;
+      if (key === 'collegeName') setValues(current => ({ ...current, collegeName: value, courseName: '' }));
+      else set(key, value);
+    }} className={`${inputClass()} disabled:bg-slate-50 disabled:text-slate-400`}>
+      <option value="">{selectProps.placeholder || `Select ${label.toLowerCase()}`}</option>
       {options.map(option => typeof option === 'string'
         ? <option key={option} value={option}>{option}</option>
         : <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -183,8 +196,13 @@ function AdmissionEditModal({ row, saving, collegeOptions, onClose, onSave }) {
           {field('DOB', 'dateOfBirth', 'date')}
           {field('Current Visa', 'currentVisaType', 'text', ['Student Visa', 'Visitor Visa', 'Bridging Visa', 'Work Visa', 'Other'])}
           {field('Visa Expiry Date', 'visaExpiryDate', 'date')}
-          {field('College Name', 'collegeName', 'text', collegeOptions.length ? collegeOptions : null)}
-          {field('Course Name', 'courseName', 'text', ADMISSION_COURSES)}
+          {field('Qualification', 'qualification', 'text', ADMISSION_QUALIFICATIONS)}
+          {field('College Name', 'collegeName', 'text', collegeCatalog.map(college => ({ value: college.collegeName, label: college.collegeName })), { required: true })}
+          {field('Course Name', 'courseName', 'text', courseOptions, {
+            required: true,
+            disabled: !values.collegeName,
+            placeholder: courseOptions.length ? 'Select course' : values.collegeName ? 'No courses for this college' : 'Select a college first',
+          })}
           {field('Intake', 'intakeDate', 'date')}
           {field('Campus', 'campus')}
           {field('Tuition Fees', 'tuitionFees', 'number')}
@@ -225,9 +243,13 @@ export default function Admissions() {
         axios.get('/api/colleges').catch(() => ({ data: [] })),
       ]);
       setLeads(Array.isArray(response.data) ? response.data : response.data?.leads || []);
-      setCollegeOptions([...new Set((Array.isArray(collegeResponse.data) ? collegeResponse.data : [])
-        .map(college => String(college?.collegeName || '').trim())
-        .filter(Boolean))]);
+      setCollegeOptions((Array.isArray(collegeResponse.data) ? collegeResponse.data : [])
+        .map(college => ({
+          ...college,
+          collegeName: String(college?.collegeName || '').trim(),
+          courses: Array.isArray(college?.courses) ? college.courses : [],
+        }))
+        .filter(college => college.collegeName));
     } catch (loadError) {
       setError(loadError.response?.data?.detail || 'Could not load students.');
     } finally {
@@ -332,6 +354,6 @@ export default function Admissions() {
       </div>
       <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">Showing {filteredStudents.length} of {students.length} admission students</div>
     </div>
-    {editingRow && <AdmissionEditModal row={editingRow} saving={saving} collegeOptions={collegeOptions} onClose={() => !saving && setEditingRow(null)} onSave={saveAdmission} />}
+    {editingRow && <AdmissionEditModal row={editingRow} saving={saving} collegeCatalog={collegeOptions} onClose={() => !saving && setEditingRow(null)} onSave={saveAdmission} />}
   </div>;
 }
