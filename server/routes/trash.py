@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 import gridfs
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from bson import ObjectId
 
 from middleware.auth import get_current_user
@@ -74,6 +74,24 @@ def _delete_archived_document_file(item):
         file_path.unlink()
 
 
+def _permanently_delete_trash_items(items):
+    deleted_count = 0
+    failures = 0
+    for item in items:
+        try:
+            _delete_archived_document_file(item)
+            result = db.trash.delete_one({"_id": item["_id"]})
+            deleted_count += result.deleted_count
+        except Exception:
+            failures += 1
+    if failures:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Permanently deleted {deleted_count} item(s), but {failures} could not be deleted. Refresh Trash to review the remaining items.",
+        )
+    return deleted_count
+
+
 @router.delete("")
 def permanently_empty_trash(current_user=Depends(get_current_user)):
     _require_ceo(current_user)
@@ -81,22 +99,26 @@ def permanently_empty_trash(current_user=Depends(get_current_user)):
     if not items:
         return {"message": "Trash is already empty", "deletedCount": 0}
 
-    deleted_count = 0
-    failures = []
-    for item in items:
-        try:
-            _delete_archived_document_file(item)
-            result = db.trash.delete_one({"_id": item["_id"]})
-            deleted_count += result.deleted_count
-        except Exception:
-            failures.append(item.get("label") or str(item.get("_id")))
-
-    if failures:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Permanently deleted {deleted_count} item(s), but {len(failures)} could not be deleted. Refresh Trash to review the remaining items.",
-        )
+    deleted_count = _permanently_delete_trash_items(items)
     return {"message": "Trash emptied", "deletedCount": deleted_count}
+
+
+@router.delete("/bulk")
+def permanently_delete_selected_trash_items(payload: dict = Body(...), current_user=Depends(get_current_user)):
+    _require_ceo(current_user)
+    item_ids = payload.get("itemIds")
+    if not isinstance(item_ids, list) or not item_ids:
+        raise HTTPException(status_code=400, detail="Select at least one Trash item")
+
+    object_ids = []
+    for item_id in dict.fromkeys(str(value) for value in item_ids):
+        if not ObjectId.is_valid(item_id):
+            raise HTTPException(status_code=400, detail="One or more selected Trash IDs are invalid")
+        object_ids.append(ObjectId(item_id))
+
+    items = list(db.trash.find({"_id": {"$in": object_ids}}))
+    deleted_count = _permanently_delete_trash_items(items) if items else 0
+    return {"message": "Selected Trash items permanently deleted", "deletedCount": deleted_count}
 
 
 @router.delete("/{item_id}")
@@ -111,6 +133,5 @@ def permanently_delete_item(item_id: str, current_user=Depends(get_current_user)
     if not item:
         raise HTTPException(status_code=404, detail="Trash item not found")
 
-    _delete_archived_document_file(item)
-    db.trash.delete_one({"_id": oid})
-    return {"message": "Item permanently deleted"}
+    deleted_count = _permanently_delete_trash_items([item])
+    return {"message": "Item permanently deleted", "deletedCount": deleted_count}
