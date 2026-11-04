@@ -212,6 +212,7 @@ export default function LeadDetail() {
   const [selectedAdmissionCourse, setSelectedAdmissionCourse] = useState('');
   const [admissionCountry, setAdmissionCountry] = useState('');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
+  const [workPermitType, setWorkPermitType] = useState('');
   const [serviceTraId, setServiceTraId] = useState('');
   const [serviceTraPassword, setServiceTraPassword] = useState('');
   const [serviceTraSecurityQA, setServiceTraSecurityQA] = useState([{ question: '', answer: '', custom: false }]);
@@ -516,6 +517,7 @@ export default function LeadDetail() {
         admissionCourse: serviceType === 'Admission' ? selectedAdmissionCourse : undefined,
         admissionCountry: serviceType === 'Admission' ? admissionCountry : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
+        workPermitType: serviceType === 'Work Permit' ? workPermitType.trim() : undefined,
         traId: serviceType === 'TRA' ? serviceTraId : undefined,
         traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
         traSecurityQA: serviceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
@@ -539,6 +541,7 @@ export default function LeadDetail() {
       setSelectedAdmissionCourse('');
       setAdmissionCountry('');
       setSkillsAssessmentBody('');
+      setWorkPermitType('');
       setServiceTraId('');
       setServiceTraPassword('');
       setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
@@ -3428,6 +3431,7 @@ export default function LeadDetail() {
                       setSelectedAdmissionCourse('');
                       setAdmissionCountry('');
                       setSkillsAssessmentBody('');
+                      setWorkPermitType('');
                       if (nextServiceType !== 'TRA') {
                         setServiceTraId('');
                         setServiceTraPassword('');
@@ -3550,6 +3554,16 @@ export default function LeadDetail() {
                           </option>
                         ))}
                       </select>
+                      {serviceType === 'Work Permit' && selectedService && <label className="mt-3 block text-xs font-semibold text-slate-500">
+                        Work Permit Type
+                        <input
+                          type="text"
+                          value={workPermitType}
+                          onChange={event => setWorkPermitType(event.target.value)}
+                          placeholder="Enter work permit type"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </label>}
                     </>
                   )}
                 </div>

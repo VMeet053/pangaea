@@ -50,6 +50,10 @@ const formatServiceLabel = (service, fallback = {}) => {
     const country = service.admissionCountry || fallback.admissionCountry;
     return `Admission${course ? ` - ${course}` : ''}${country ? ` (${country})` : ''}`;
   }
+  if (normalizedType === 'Work Permit') {
+    const permitType = service.workPermitType || fallback.workPermitType;
+    return `${normalizedType}${productLine ? ` - (${getCountryName(productLine)})` : ''}${permitType ? ` · ${permitType}` : ''}`;
+  }
   if (normalizedType === 'Other') return service.customServiceName || fallback.customServiceName || (productLine && productLine !== 'OTHER' ? productLine : 'Other');
   if (normalizedType && productLine) return `${normalizedType} - (${getCountryName(productLine)})`;
   if (productLine === 'OTHER') return service.customServiceName || fallback.customServiceName || getServiceDisplayName(productLine);

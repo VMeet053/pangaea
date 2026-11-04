@@ -1372,7 +1372,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
     # other CRM pages that use this endpoint.
     summary_fields = (
         "leadNo leadCode fullName firstName lastName email emailAddresses phone phoneNumbers "
-        "productLine serviceType preferredVisa serviceName customServiceName "
+        "productLine serviceType preferredVisa serviceName customServiceName workPermitType "
         "skillsAssessmentBody currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
         "collegeName college courseName course courseTitle programName institutionName institution providerName qualification "
         "admissionCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
@@ -1395,7 +1395,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         ]
         nested_fields.extend((
             "services.serviceType", "services.productLine", "services.skillsAssessmentBody",
-            "services.customServiceName", "services.qualification",
+            "services.customServiceName", "services.workPermitType", "services.qualification",
         ))
         projection.update({field: 1 for field in nested_fields})
     lead_documents = list(db.leads.find(query, projection).sort("createdAt", -1))
@@ -1549,7 +1549,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "services": [
                     {key: service[key] for key in (
                         "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
-                        "customServiceName", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
+                        "customServiceName", "workPermitType", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                     ) if key in service}
                     for service in (r_lead.get("services") or [])
                     if isinstance(service, dict)
@@ -1575,7 +1575,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "services": [
                 {key: service[key] for key in (
                     "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
-                    "customServiceName", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
+                    "customServiceName", "workPermitType", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                 ) if key in service}
                 for service in (lead.get("services") or [])
                 if isinstance(service, dict)
@@ -2765,6 +2765,8 @@ def duplicate_lead(
     }
     if req.serviceType:
         new_service["serviceType"] = req.serviceType
+    if req.serviceType == "Work Permit" and req.workPermitType:
+        new_service["workPermitType"] = req.workPermitType.strip()
     if req.serviceType == "English Exams":
         new_service["englishExam"] = req.englishExam
         new_service["englishExamCountry"] = req.englishExamCountry

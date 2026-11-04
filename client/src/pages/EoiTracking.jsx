@@ -347,11 +347,41 @@ function PointsView({ records, detail, users, saving, onSelect, onRecalculate, o
 
 
 function EoiPointsRecordTable({ records, selectedId, onSelect }) {
+  const uniqueRecords = [];
+  const recordIndexByKey = new Map();
+  for (const record of records) {
+    const eoiNumber = String(record.eoiNumber || '').trim().replace(/\s+/g, '').toLocaleLowerCase();
+    const clientName = String(record.clientName || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const dateOfBirth = String(record.dateOfBirth || record.pdfSnapshot?.dateOfBirth || '').trim();
+    const hasClientIdentity = Boolean((clientName && clientName !== 'unknown client') || dateOfBirth);
+    const clientIdentity = record.leadId || (hasClientIdentity
+      ? `${clientName}|${dateOfBirth}`
+      : record.sourcePdfId || record._id);
+    const key = eoiNumber
+      ? `eoi:${clientIdentity}:${eoiNumber}`
+      : record.sourcePdfId ? `pdf:${record.sourcePdfId}` : `record:${record._id}`;
+    const existingIndex = recordIndexByKey.get(key);
+    if (existingIndex === undefined) {
+      recordIndexByKey.set(key, uniqueRecords.length);
+      uniqueRecords.push(record);
+      continue;
+    }
+
+    const existing = uniqueRecords[existingIndex];
+    const currentIsSelected = record._id === selectedId;
+    const existingIsSelected = existing._id === selectedId;
+    const currentUpdatedAt = Date.parse(record.updatedAt || record.createdAt || '') || 0;
+    const existingUpdatedAt = Date.parse(existing.updatedAt || existing.createdAt || '') || 0;
+    if ((currentIsSelected && !existingIsSelected) || (currentIsSelected === existingIsSelected && currentUpdatedAt > existingUpdatedAt)) {
+      uniqueRecords[existingIndex] = record;
+    }
+  }
+
   return <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-    <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h3 className="font-bold text-slate-900">EOI applicants</h3><p className="mt-1 text-xs text-slate-500">Click an applicant row to open their Points & Evidence.</p></div><span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{records.length} records</span></div>
+    <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h3 className="font-bold text-slate-900">EOI applicants</h3><p className="mt-1 text-xs text-slate-500">Click an applicant row to open their Points & Evidence.</p></div><span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{uniqueRecords.length} records</span></div>
     <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-100 text-left text-sm">
       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3 font-semibold">Applicant</th><th className="px-5 py-3 font-semibold">EOI number</th><th className="px-5 py-3 font-semibold">Subclass</th><th className="px-5 py-3 font-semibold">PDF points</th><th className="px-5 py-3 font-semibold">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead>
-      <tbody className="divide-y divide-slate-100">{records.length ? records.map(record => {
+      <tbody className="divide-y divide-slate-100">{uniqueRecords.length ? uniqueRecords.map(record => {
         const pdfTotal = record.pointsPdf?.details?.totalPoints;
         const pdfSubclass = record.pointsPdf?.details?.subclass;
         const pdfPoints = pdfTotal == null ? '—' : `${pdfSubclass || (record.subclasses || []).join('/') || 'EOI'}: ${pdfTotal}`;
@@ -362,7 +392,7 @@ function EoiPointsRecordTable({ records, selectedId, onSelect }) {
           <td className="px-5 py-3.5"><div className="flex flex-wrap gap-1">{(record.subclasses || []).length ? record.subclasses.map(subclass => <span key={subclass} className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-800">{subclass}</span>) : <span className="text-slate-400">—</span>}</div></td>
           <td className="px-5 py-3.5 text-slate-700">{pdfPoints}</td>
           <td className="px-5 py-3.5"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{record.status || 'Draft'}</span></td>
-          <td className="whitespace-nowrap px-5 py-3.5 text-right"><button type="button" onClick={event => { event.stopPropagation(); onSelect(record._id); }} className="font-semibold text-sky-800 hover:text-sky-950">Open points</button></td>
+          <td className="whitespace-nowrap px-5 py-3.5 text-right"><button type="button" onClick={event => { event.stopPropagation(); onSelect(record._id); }} className="inline-flex items-center rounded-lg bg-sky-800 px-3 py-2 text-xs font-semibold text-white transition hover:bg-sky-900 focus:outline-none focus:ring-2 focus:ring-sky-300">Open points</button></td>
         </tr>;
       }) : <tr><td colSpan="6" className="px-5 py-10 text-center text-sm text-slate-500">No EOI records found.</td></tr>}</tbody>
     </table></div>

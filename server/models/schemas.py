@@ -180,6 +180,7 @@ class SecondaryApplicant(BaseModel):
 class LeadService(BaseModel):
     serviceType: Optional[str] = None
     customServiceName: Optional[str] = None
+    workPermitType: Optional[str] = None
     productLine: Optional[str] = None
     skillsAssessmentBody: Optional[str] = None
     englishExam: Optional[str] = None
@@ -241,6 +242,7 @@ class LeadCreate(BaseModel):
     leadStatus: str = "NEW"
     productLine: str = "UK"
     serviceType: Optional[str] = None
+    workPermitType: Optional[str] = None
     skillsAssessmentBody: Optional[str] = None
     traId: Optional[str] = None
     traPassword: Optional[str] = None
@@ -433,6 +435,7 @@ class LeadUpdate(BaseModel):
 class DuplicateLeadRequest(BaseModel):
     productLine: str
     serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'English Exams', 'Admission', 'Other']] = None
+    workPermitType: Optional[str] = None
     englishExam: Optional[Literal['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic']] = None
     englishExamCountry: Optional[str] = None
     admissionCourse: Optional[Literal['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year']] = None

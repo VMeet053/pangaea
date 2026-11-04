@@ -129,6 +129,7 @@ export default function NewLead() {
     serviceType: '',
     productLine: '',
     customServiceName: '',
+    workPermitType: '',
     skillsAssessmentBody: '',
     englishExam: '',
     englishExamCountry: '',
@@ -526,6 +527,7 @@ export default function NewLead() {
       service.serviceType = value;
       service.productLine = value === 'TRA' ? 'AUSTRALIA' : value === 'Other' ? 'OTHER' : '';
       service.customServiceName = '';
+      service.workPermitType = '';
       service.skillsAssessmentBody = '';
       service.englishExam = '';
       service.englishExamCountry = '';
@@ -809,6 +811,7 @@ export default function NewLead() {
       tags: formData.tags ? formData.tags.split(',').map(t => t.trim()) : [],
       productLine: primaryService.productLine,
       serviceType: primaryService.serviceType,
+      workPermitType: primaryService.workPermitType || undefined,
       skillsAssessmentBody: primaryService.skillsAssessmentBody || formData.skillsAssessmentBody,
       assignTo: primaryService.assignTo,
       ownerId: primaryService.assignTo,
@@ -1692,6 +1695,10 @@ export default function NewLead() {
                         {serviceCountryOptions(countriesList).map(country => <option key={country.code} value={countryProductLine(country)}>{srv.serviceType ? `${srv.serviceType} - (${country.name})` : country.name}</option>)}
                       </select>
                     )}
+                    {srv.serviceType === 'Work Permit' && srv.productLine && <label className="mt-3 block text-xs font-semibold text-slate-600">
+                      Work Permit Type
+                      <input type="text" value={srv.workPermitType || ''} onChange={e => handleServiceChange(idx, 'workPermitType', e.target.value)} placeholder="Enter work permit type" className={getInputClass(`service_${idx}_workPermitType`)} />
+                    </label>}
                     {['skillsAssessmentBody', 'englishExam', 'englishExamCountry', 'admissionCourse', 'admissionCountry', 'productLine', 'customServiceName'].map(field => errors[`service_${idx}_${field}`] && (
                       <p key={field} className="mt-1 text-xs text-red-500">{errors[`service_${idx}_${field}`]}</p>
                     ))}
