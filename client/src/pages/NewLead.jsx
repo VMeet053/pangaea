@@ -1516,11 +1516,11 @@ export default function NewLead() {
                     <label className={labelClass}>*Service</label>
                     <select value={srv.productLine} onChange={(e) => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)}>
                       <option value="">Select Service</option>
-                      <option value="CANADA">Application + Student Visa - (Canada)</option>
-                      <option value="USA">Application + Student Visa - (USA)</option>
-                      <option value="UK">Application + Student Visa - (UK)</option>
-                      <option value="EUROPE">Application + Student Visa - (Europe)</option>
-                      <option value="AUSTRALIA">Application + Student Visa - (Australia)</option>
+                      <option value="CANADA">Student Visa - (Canada)</option>
+                      <option value="USA">Student Visa - (USA)</option>
+                      <option value="UK">Student Visa - (UK)</option>
+                      <option value="EUROPE">Student Visa - (Europe)</option>
+                      <option value="AUSTRALIA">Student Visa - (Australia)</option>
                       <option value="OTHER">Other</option>
                     </select>
                     {srv.productLine === 'OTHER' && <div className="mt-3">

@@ -10,11 +10,11 @@ import { createPortal } from 'react-dom';
 
 const getServiceDisplayName = (prod) => {
   const mapping = {
-    CANADA: 'Application + Student Visa - (Canada)',
-    USA: 'Application + Student Visa - (USA)',
-    UK: 'Application + Student Visa - (UK)',
-    EUROPE: 'Work Permit Europe',
-    AUSTRALIA: 'Application + Student Visa - (Australia)',
+    CANADA: 'Student Visa - (Canada)',
+    USA: 'Student Visa - (USA)',
+    UK: 'Student Visa - (UK)',
+    EUROPE: 'Student Visa - (Europe)',
+    AUSTRALIA: 'Student Visa - (Australia)',
     OTHER: 'Other Visa Service'
   };
   return mapping[prod] || prod || 'N/A';
@@ -32,13 +32,13 @@ const getLeadServiceLabel = lead => {
     const productLine = service.productLine || (index === 0 ? lead.productLine : '');
     if (serviceType === 'TRA') {
       const detail = service.skillsAssessmentBody || productLine;
-      return `TRA${detail ? ` - ${getServiceDisplayName(detail).replace(/^Application \+ Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
+      return `TRA${detail ? ` - ${getServiceDisplayName(detail).replace(/^(?:Application \+ )?Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
     }
     if (productLine === 'OTHER') return service.customServiceName || getServiceDisplayName(productLine);
     return getServiceDisplayName(productLine);
   }).filter(Boolean);
   if (!labels.length) {
-    if (isTraLead(lead)) return `TRA${lead.productLine ? ` - ${getServiceDisplayName(lead.productLine).replace(/^Application \+ Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
+    if (isTraLead(lead)) return `TRA${lead.productLine ? ` - ${getServiceDisplayName(lead.productLine).replace(/^(?:Application \+ )?Student Visa - /, '').replace(/[()]/g, '')}` : ''}`;
     if (lead.productLine === 'OTHER') return lead.services?.find(service => service?.customServiceName)?.customServiceName || getServiceDisplayName(lead.productLine);
     return getServiceDisplayName(lead.productLine);
   }

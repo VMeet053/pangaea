@@ -8,11 +8,11 @@ import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 
 const SERVICE_OPTIONS = [
-  { value: 'CANADA', label: 'Application + Student Visa - (Canada)' },
-  { value: 'USA', label: 'Application + Student Visa - (USA)' },
-  { value: 'UK', label: 'Application + Student Visa - (UK)' },
-  { value: 'EUROPE', label: 'Application + Student Visa - (Europe)' },
-  { value: 'AUSTRALIA', label: 'Application + Student Visa - (Australia)' },
+  { value: 'CANADA', label: 'Student Visa - (Canada)' },
+  { value: 'USA', label: 'Student Visa - (USA)' },
+  { value: 'UK', label: 'Student Visa - (UK)' },
+  { value: 'EUROPE', label: 'Student Visa - (Europe)' },
+  { value: 'AUSTRALIA', label: 'Student Visa - (Australia)' },
   { value: 'OTHER', label: 'Other' },
 ];
 
@@ -20,10 +20,10 @@ const getCanonicalServiceProductLine = (value) => {
   const label = String(value || '').trim();
   if (!label) return '';
   const normalized = label.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const matchedOption = SERVICE_OPTIONS.find(option => (
-    normalized === option.value
-    || normalized === option.label.toUpperCase().replace(/[^A-Z0-9]/g, '')
-  ));
+  const matchedOption = SERVICE_OPTIONS.find(option => {
+    const optionLabel = option.label.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return normalized === option.value || normalized === optionLabel || normalized === `APPLICATION${optionLabel}`;
+  });
   return matchedOption?.value || '';
 };
 
@@ -43,7 +43,7 @@ const getServiceOptionLabel = (service) => {
     const detailLabel = SERVICE_OPTIONS.find(option => option.value === detail)?.label || detail;
     const displayDetail = String(detailLabel || '')
       .replace(/^TRA\s*[-–:]\s*/i, '')
-      .replace(/^Application \+ Student Visa - /, '')
+      .replace(/^(?:Application \+ )?Student Visa - /, '')
       .replace(/[()]/g, '');
     return `TRA${displayDetail ? ` - ${displayDetail}` : ''}`;
   }
