@@ -74,6 +74,31 @@ def _delete_archived_document_file(item):
         file_path.unlink()
 
 
+@router.delete("")
+def permanently_empty_trash(current_user=Depends(get_current_user)):
+    _require_ceo(current_user)
+    items = list(db.trash.find({}))
+    if not items:
+        return {"message": "Trash is already empty", "deletedCount": 0}
+
+    deleted_count = 0
+    failures = []
+    for item in items:
+        try:
+            _delete_archived_document_file(item)
+            result = db.trash.delete_one({"_id": item["_id"]})
+            deleted_count += result.deleted_count
+        except Exception:
+            failures.append(item.get("label") or str(item.get("_id")))
+
+    if failures:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Permanently deleted {deleted_count} item(s), but {len(failures)} could not be deleted. Refresh Trash to review the remaining items.",
+        )
+    return {"message": "Trash emptied", "deletedCount": deleted_count}
+
+
 @router.delete("/{item_id}")
 def permanently_delete_item(item_id: str, current_user=Depends(get_current_user)):
     _require_ceo(current_user)
