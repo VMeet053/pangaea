@@ -309,7 +309,7 @@ export default function Admissions() {
       </div>
     </div>
 
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{statusCards.map(card => <button type="button" key={card.id} onClick={() => setStatusFilter(current => current === card.id ? 'all' : card.id)} className={`rounded-xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${card.id === 'closed' ? 'border-amber-300 bg-amber-50/40' : card.id === 'active' ? 'border-emerald-200 bg-white' : 'border-slate-200 bg-white'}`}><p className="text-xs font-semibold uppercase tracking-wider text-slate-600">{card.title}</p><p className="mt-2 text-2xl font-bold text-slate-900">{card.count}</p><p className="mt-1 text-xs text-slate-500">{card.note}</p></button>)}</div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{statusCards.map(card => <button type="button" key={card.id} onClick={() => setStatusFilter(current => current === card.id ? 'all' : card.id)} className={`rounded-xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${card.id === 'closed' ? 'border-sky-300 bg-sky-50/40' : card.id === 'active' ? 'border-emerald-200 bg-white' : 'border-slate-200 bg-white'}`}><p className="text-xs font-semibold uppercase tracking-wider text-slate-600">{card.title}</p><p className="mt-2 text-2xl font-bold text-slate-900">{card.count}</p><p className="mt-1 text-xs text-slate-500">{card.note}</p></button>)}</div>
     <p className="text-xs text-slate-500">These four cards filter the table. Closed is counted when intake date plus course duration has passed. Offer / Active is set on the student.</p>
 
     <div className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm md:grid-cols-2 xl:grid-cols-4">

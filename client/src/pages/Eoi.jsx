@@ -375,7 +375,7 @@ export default function Eoi() {
         // EOI Tracking will import the saved dates the next time it refreshes.
       }
       setNotice(trackingSynced
-        ? `Validity dates saved for ${record.applicantName || record.fileName}. 30-day expiry reminders have been refreshed.`
+        ? `Validity dates saved for ${record.applicantName || record.fileName}. 90-day expiry reminders have been refreshed.`
         : `Validity dates saved for ${record.applicantName || record.fileName}. EOI Tracking will refresh these dates when it next opens.`);
     } catch (saveError) {
       setError(saveError.response?.data?.detail || 'Could not save the validity dates.');
@@ -420,7 +420,7 @@ export default function Eoi() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div>
             <h2 className="text-lg font-bold text-slate-900">Saved EOI PDFs</h2>
-            <p className="mt-1 max-w-3xl text-sm text-slate-500">Manage each applicant’s PDF and enter assessment and NAATI dates. Expiry reminders appear one month before.</p>
+            <p className="mt-1 max-w-3xl text-sm text-slate-500">Manage each applicant’s PDF and enter assessment and NAATI dates. Expiry reminders appear 90 days before.</p>
           </div>
           <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">{pagination.total} saved</span>
         </div>
@@ -462,7 +462,7 @@ export default function Eoi() {
                   <div className="min-w-0">
                     <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                       <h4 className="text-sm font-semibold text-slate-800">Validity dates</h4>
-                      <p className="text-xs text-slate-500">Reminders appear 30 days before expiry.</p>
+                      <p className="text-xs text-slate-500">Reminders appear 90 days before expiry.</p>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                       <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">Skills assessment <span className="text-slate-400">· 2 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.skillsAssessmentDate || ''} onChange={event => updateValidityDate(record._id, 'skillsAssessmentDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>

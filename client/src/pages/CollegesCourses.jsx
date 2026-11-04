@@ -205,7 +205,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
                 const detailsDisabled = sameCourseDetails && index > 0;
                 return <div key={index} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                   <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-slate-500">Course {index + 1}</span>{courses.length > 1 && <button type="button" onClick={() => setCourses(current => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove course ${index + 1}`} className="rounded p-1 text-red-500 hover:bg-red-50"><Trash2 size={15} /></button>}</div>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="grid items-start gap-2 sm:grid-cols-3">
                     <div className="space-y-2">
                       <select required value={course.customCourseName ? CUSTOM_COURSE : course.courseName} onChange={event => {
                         const selected = event.target.value;
@@ -370,7 +370,7 @@ export default function CollegesCourses() {
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-100"><Building2 size={20} strokeWidth={1.8} /></div>
                 <div className="min-w-0">
                   <h3 className="truncate text-base font-bold text-slate-900 sm:text-lg">{college.collegeName || 'Unnamed college'}</h3>
-                  <div className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-slate-500"><MapPin size={13} className="mt-0.5 shrink-0 text-slate-400" /><span>{[{ campus: college.collegeName, city: college.city }, ...(college.branches || []).map(campusLocation)].filter(location => location.campus).map(location => location.city ? `${location.campus} · ${location.city}` : location.campus).join(' · ') || 'No campuses added'}</span></div>
+                  <div className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-slate-500"><MapPin size={13} className="mt-0.5 shrink-0 text-slate-400" /><span>{(college.branches || []).map(campusLocation).filter(location => location.campus).map(location => { const city = location.city || college.city; return city ? location.campus + ' · ' + city : location.campus; }).join(' · ') || 'No campuses added'}</span></div>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">

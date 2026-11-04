@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { User, Mail, Shield, Building2, Globe, Clock, Calendar, QrCode, ShieldCheck } from 'lucide-react';
-import { useAuth } from '../lib/AuthContext';
+import { User, Mail, Shield, Building2, Globe, Clock, Calendar, QrCode, ShieldCheck, Camera } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function Profile() {
-  const { user: authUser } = useAuth();
   const [profileData, setProfileData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', email: '', password: '', oldPassword: '' });
+  const [profilePhotoDraft, setProfilePhotoDraft] = useState(null);
+  const [photoLoading, setPhotoLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [mfaSetup, setMfaSetup] = useState(null);
@@ -38,6 +38,40 @@ export default function Profile() {
 
   const handleEditChange = (e) => {
     setEditForm({ ...editForm, [e.target.name]: e.target.value });
+  };
+
+  const handlePhotoChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setMessage({ type: 'error', text: 'Choose a PNG, JPG, or WebP profile photo.' });
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setMessage({ type: 'error', text: 'Profile photos must be 1 MB or smaller.' });
+      event.target.value = '';
+      return;
+    }
+
+    setPhotoLoading(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const photo = typeof reader.result === 'string' ? reader.result : '';
+      if (photo) {
+        setProfilePhotoDraft(photo);
+        setMessage({ type: '', text: '' });
+      } else {
+        setMessage({ type: 'error', text: 'Could not read this image.' });
+      }
+      setPhotoLoading(false);
+    };
+    reader.onerror = () => {
+      setMessage({ type: 'error', text: 'Could not read this image.' });
+      setPhotoLoading(false);
+    };
+    reader.readAsDataURL(file);
+    event.target.value = '';
   };
 
   const handleForgotPasswordClick = async () => {
@@ -72,16 +106,21 @@ export default function Profile() {
     setMessage({ type: '', text: '' });
     try {
       const payload = {};
-      let nameUpdated = false;
+      let profileUpdated = false;
       if (editForm.name.trim() && editForm.name !== profileData.name) {
         payload.name = editForm.name.trim();
-        nameUpdated = true;
+        profileUpdated = true;
       }
 
       // Handle email update
       if (editForm.email.trim() && editForm.email !== profileData.email) {
         payload.email = editForm.email.trim();
-        nameUpdated = true; // reuse flag to trigger patch
+        profileUpdated = true; // reuse flag to trigger patch
+      }
+
+      if (profilePhotoDraft !== null) {
+        payload.profilePhoto = profilePhotoDraft;
+        profileUpdated = true;
       }
 
       let pwdUpdated = false;
@@ -106,16 +145,17 @@ export default function Profile() {
       }
 
       // Only patch /me if there's name changes, OR if there's pwd changes that are NOT via OTP.
-      const needsPatchMe = nameUpdated || (pwdUpdated && forgotPasswordState !== 'otp-verified');
+      const needsPatchMe = profileUpdated || (pwdUpdated && forgotPasswordState !== 'otp-verified');
       if (needsPatchMe) {
         await axios.patch('/api/users/me', payload);
       }
 
-      if (nameUpdated || pwdUpdated) {
+      if (profileUpdated || pwdUpdated) {
         setMessage({ type: 'success', text: 'Profile updated successfully!' });
         await fetchProfile();
       }
 
+      setProfilePhotoDraft(null);
       setIsEditing(false);
       setForgotPasswordState('none');
       setResetOtp('');
@@ -195,6 +235,7 @@ export default function Profile() {
     BRANCH_ADMIN: 'Branch Administrator',
     ADMIN: 'Administrator',
   }[profileData.role] || profileData.role;
+  const displayedProfilePhoto = profilePhotoDraft !== null ? profilePhotoDraft : profileData.profilePhoto;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -208,7 +249,7 @@ export default function Profile() {
           <p className="text-sm text-slate-500 mt-1">Manage your account and view your details.</p>
         </div>
         {!isEditing && (
-          <button onClick={() => { setIsEditing(true); setMessage({ type: '', text: '' }); }} className="bg-sky-600 hover:bg-sky-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+          <button onClick={() => { setIsEditing(true); setProfilePhotoDraft(null); setMessage({ type: '', text: '' }); }} className="bg-sky-600 hover:bg-sky-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
             Edit Profile
           </button>
         )}
@@ -268,8 +309,8 @@ export default function Profile() {
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden text-center flex flex-col items-center py-10 px-6 relative h-full">
             <div className={`absolute top-0 left-0 w-full h-24 ${roleColor} opacity-10`}></div>
 
-            <div className={`w-24 h-24 rounded-full flex items-center justify-center text-3xl font-bold shadow-md z-10 ${roleColor}`}>
-              {profileData.name?.charAt(0)?.toUpperCase()}
+            <div className={`w-24 h-24 overflow-hidden rounded-full flex items-center justify-center text-3xl font-bold shadow-md z-10 ${displayedProfilePhoto ? 'bg-white' : roleColor}`}>
+              {displayedProfilePhoto ? <img src={displayedProfilePhoto} alt={`${profileData.name} profile photo`} className="h-full w-full object-cover" /> : profileData.name?.charAt(0)?.toUpperCase()}
             </div>
 
             <h2 className="text-xl font-bold text-slate-800 mt-5">{profileData.name}</h2>
@@ -291,6 +332,14 @@ export default function Profile() {
             {isEditing ? (
               <form onSubmit={handleEditSubmit} className="space-y-6">
                 <h3 className="text-lg font-bold text-slate-800 border-b border-slate-100 pb-3">Edit Profile</h3>
+
+                <div>
+                  <label htmlFor="profile-photo" className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-700"><Camera size={16} className="text-sky-600" />Profile Photo</label>
+                  <input id="profile-photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoChange} disabled={saving || photoLoading} className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-sky-50 file:px-3 file:py-1.5 file:font-semibold file:text-sky-700" />
+                  <p className="mt-1 text-xs text-slate-500">PNG, JPG, or WebP. Maximum size 1 MB.</p>
+                  {photoLoading && <p className="mt-2 text-xs text-sky-700">Preparing photo…</p>}
+                  {profilePhotoDraft === null ? profileData.profilePhoto && <button type="button" onClick={() => setProfilePhotoDraft('')} className="mt-2 text-xs font-semibold text-red-600 hover:text-red-800">Remove current photo</button> : <button type="button" onClick={() => setProfilePhotoDraft(null)} className="mt-2 text-xs font-semibold text-slate-600 hover:text-slate-800">Undo photo change</button>}
+                </div>
 
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">Full Name</label>
@@ -338,10 +387,10 @@ export default function Profile() {
                 )}
 
                 <div className="pt-4 border-t border-slate-100 flex items-center justify-end space-x-3">
-                  <button type="button" onClick={() => { setIsEditing(false); setForgotPasswordState('none'); setResetOtp(''); }} className="px-5 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50">
+                  <button type="button" onClick={() => { setProfilePhotoDraft(null); setIsEditing(false); setForgotPasswordState('none'); setResetOtp(''); }} className="px-5 py-2 text-sm font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50">
                     Cancel
                   </button>
-                  <button type="submit" disabled={saving || (editForm.password && forgotPasswordState === 'email-sent')} className="px-5 py-2 text-sm font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50">
+                  <button type="submit" disabled={saving || photoLoading || (editForm.password && forgotPasswordState === 'email-sent')} className="px-5 py-2 text-sm font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 disabled:opacity-50">
                     {saving ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>

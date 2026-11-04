@@ -96,6 +96,7 @@ class UserProfileUpdate(BaseModel):
     email: Optional[str] = None
     oldPassword: Optional[str] = None
     password: Optional[str] = None
+    profilePhoto: Optional[str] = Field(default=None, max_length=1_400_000)
 
     @field_validator("email")
     @classmethod

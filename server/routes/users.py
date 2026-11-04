@@ -4,6 +4,9 @@ Users route — scoped by role:
   DIRECTOR     → sees Branch Admins in their country
   BRANCH_ADMIN → no access
 """
+import base64
+import binascii
+
 from fastapi import APIRouter, Depends, HTTPException
 from bson import ObjectId
 from utils.db import db
@@ -16,10 +19,42 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 from models.schemas import UserProfileUpdate
 from utils.auth_utils import hash_password, verify_password
 
-def _serialize(user: dict) -> dict:
+PROFILE_PHOTO_MAX_BYTES = 1024 * 1024
+
+
+def _validate_profile_photo(photo: str) -> str:
+    if photo == "":
+        return ""
+
+    header, separator, encoded = photo.partition(",")
+    if not separator or header not in {"data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64"}:
+        raise HTTPException(status_code=400, detail="Choose a PNG, JPG, or WebP profile photo.")
+
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=400, detail="The profile photo is not valid.")
+
+    if not image or len(image) > PROFILE_PHOTO_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="Profile photos must be 1 MB or smaller.")
+
+    valid_image = (
+        (header == "data:image/png;base64" and image.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (header == "data:image/jpeg;base64" and image.startswith(b"\xff\xd8\xff"))
+        or (header == "data:image/webp;base64" and image[:4] == b"RIFF" and image[8:12] == b"WEBP")
+    )
+    if not valid_image:
+        raise HTTPException(status_code=400, detail="The file contents do not match a PNG, JPG, or WebP image.")
+
+    return photo
+
+
+def _serialize(user: dict, include_profile_photo: bool = False) -> dict:
     user["_id"] = str(user["_id"])
     user.pop("passwordHash", None)
     user.pop("totpSecret", None)
+    if not include_profile_photo:
+        user.pop("profilePhoto", None)
     if user.get("branchId"):
         user["branchId"] = str(user["branchId"])
     if user.get("createdBy"):
@@ -40,6 +75,9 @@ def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_
         if existing:
             raise HTTPException(status_code=400, detail="This email is already in use by another account.")
         update_data["email"] = data.email
+
+    if data.profilePhoto is not None:
+        update_data["profilePhoto"] = _validate_profile_photo(data.profilePhoto) or None
 
     if data.password:
         if not data.oldPassword:
@@ -66,7 +104,7 @@ def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_
 def get_my_profile(current_user=Depends(get_current_user)):
     """Returns the profile information for the currently logged in user."""
     user = dict(current_user)
-    user = _serialize(user)
+    user = _serialize(user, include_profile_photo=True)
     if user.get("branchId"):
         branch = db.branches.find_one({"_id": ObjectId(user["branchId"])})
         user["branchName"] = branch["name"] if branch else "Unknown"
