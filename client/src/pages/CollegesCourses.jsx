@@ -152,7 +152,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
         materialFees: course.materialFees.trim(),
         durationMonths: course.durationMonths.trim(),
         scholarshipFees: course.scholarshipFees.trim(),
-        city: campusCity(course.campus),
+        city: String(course.city || '').trim(),
         currency: course.currency || 'AUD',
       })),
     });
@@ -226,11 +226,11 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
                     <FeeInput value={course.materialFees} onChange={event => updateCourse(index, 'materialFees', event.target.value)} placeholder="Material" ariaLabel={{ label: `Material fees for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
                     <input type="number" min="0" step="1" value={course.durationMonths} onChange={event => updateCourse(index, 'durationMonths', event.target.value)} placeholder="Duration (months)" aria-label={`Duration for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass} />
                     <FeeInput value={course.scholarshipFees} onChange={event => updateCourse(index, 'scholarshipFees', event.target.value)} placeholder="Scholarship fees" ariaLabel={{ label: `Scholarship fees for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
-                    <select required value={course.campus} onChange={event => updateCourse(index, 'campus', event.target.value)} aria-label={`Campus for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass}>
+                    <select required value={course.campus} onChange={event => { const campus = event.target.value; updateCourse(index, 'campus', campus); updateCourse(index, 'city', campusCity(campus)); }} aria-label={`Campus for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass}>
                       <option value="">Campus</option>
                       {campuses.map(location => <option key={location.campus} value={location.campus}>{location.campus}</option>)}
                     </select>
-                    <input value={campusCity(course.campus)} readOnly aria-label={`City for course ${index + 1}`} placeholder="City" className={`${fieldClass} bg-slate-50 text-slate-600`} />
+                    <input value={course.city || ''} onChange={event => updateCourse(index, 'city', event.target.value)} aria-label={`City for course ${index + 1}`} disabled={detailsDisabled} placeholder="City" className={fieldClass} />
                   </div>
                 </div>;
               })}
