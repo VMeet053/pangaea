@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Edit2, UploadCloud } from 'lucide-react';
+import { ArrowLeft, Check, Edit2, Plus, Trash2, UploadCloud } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
-import { isTraAssessmentBody } from '../lib/traOptions';
+import { isTraAssessmentBody, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 
 const stages = [
   { code: 'PREP', title: 'Preparation', description: 'Documents and eligibility review', factors: ['Required documents collected', 'Documents reviewed'] },
@@ -34,6 +34,11 @@ const getAssessmentBody = lead => {
     return body && !isTraAssessmentBody(body);
   });
   return row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment || 'Skill Assessment';
+};
+const isGenericAssessmentRow = row => {
+  const body = row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment;
+  const type = String(row?.serviceType || row?.preferredVisa || '').toLowerCase();
+  return (body && !isTraAssessmentBody(body)) || (!body && type.includes('skill assessment'));
 };
 const getCourse = lead => {
   const sources = [lead, ...(lead?.services || []).filter(service => service && typeof service === 'object')];
@@ -70,6 +75,8 @@ export default function SkillAssessmentDetail() {
   const [uploadingCategory, setUploadingCategory] = useState('');
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [credentialDraft, setCredentialDraft] = useState({ body: '', traId: '', traPassword: '', traSecurityQA: [{ question: '', answer: '', custom: false }] });
+  const [savingCredentials, setSavingCredentials] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -84,12 +91,28 @@ export default function SkillAssessmentDetail() {
         axios.get(`/api/activities/lead/${id}`),
       ]);
       const fetchedLead = leadResponse.data;
-      const hasSkillAssessment = getAssessmentRows(fetchedLead).some(row => {
-        const body = row.skillsAssessmentBody || row.assessmentBody || row.mainAssessment;
-        const type = String(row.serviceType || row.preferredVisa || '').toLowerCase();
-        return body ? !isTraAssessmentBody(body) : type.includes('skill assessment');
-      });
+      const hasSkillAssessment = getAssessmentRows(fetchedLead).some(isGenericAssessmentRow);
       if (!hasSkillAssessment) throw new Error('This lead does not have a Skill Assessment service.');
+      const body = getAssessmentBody(fetchedLead);
+      const serviceRows = (fetchedLead.services || []).filter(service => service && typeof service === 'object');
+      const credentialRow = serviceRows.find(row => isGenericAssessmentRow(row)
+        && (!row.skillsAssessmentBody || (row.skillsAssessmentBody || row.assessmentBody || row.mainAssessment) === body))
+        || (isGenericAssessmentRow(fetchedLead) ? fetchedLead : null);
+      const rootCredentialsBelongToBody = (fetchedLead.skillsAssessmentBody || fetchedLead.assessmentBody || fetchedLead.mainAssessment) === body
+        && !isTraAssessmentBody(fetchedLead.skillsAssessmentBody || fetchedLead.assessmentBody || fetchedLead.mainAssessment);
+      const securityQA = Array.isArray(credentialRow?.traSecurityQA) && credentialRow.traSecurityQA.length
+        ? credentialRow.traSecurityQA
+        : [{
+          question: credentialRow?.traSecurityQuestion || (rootCredentialsBelongToBody ? fetchedLead.traSecurityQuestion : '') || '',
+          answer: credentialRow?.traSecurityAnswer || (rootCredentialsBelongToBody ? fetchedLead.traSecurityAnswer : '') || '',
+          custom: false,
+        }];
+      setCredentialDraft({
+        body,
+        traId: credentialRow?.traId || (rootCredentialsBelongToBody ? fetchedLead.traId : '') || '',
+        traPassword: credentialRow?.traPassword || (rootCredentialsBelongToBody ? fetchedLead.traPassword : '') || '',
+        traSecurityQA: securityQA.map(item => ({ ...item, custom: Boolean(item.custom || (item.question && !TRA_SECURITY_QUESTIONS.includes(item.question))) })),
+      });
       const fetchedProgress = normalizeProgress(fetchedLead.skillAssessmentProgress);
       setLead(fetchedLead);
       setProgress(fetchedProgress);
@@ -109,6 +132,64 @@ export default function SkillAssessmentDetail() {
   };
 
   useEffect(() => { loadData(); }, [id]);
+
+  const updateCredentialQuestion = (index, changes) => setCredentialDraft(current => ({
+    ...current,
+    traSecurityQA: current.traSecurityQA.map((item, itemIndex) => itemIndex === index ? { ...item, ...changes } : item),
+  }));
+
+  const saveCredentials = async event => {
+    event.preventDefault();
+    if (!canEditLeads || savingCredentials) return;
+    const credentials = {
+      traId: credentialDraft.traId,
+      traPassword: credentialDraft.traPassword,
+      traSecurityQA: (credentialDraft.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer),
+    };
+    const firstQA = credentials.traSecurityQA[0] || {};
+    const matchingServiceIndex = (lead.services || []).findIndex(service => {
+      if (!service || typeof service !== 'object' || !isGenericAssessmentRow(service)) return false;
+      const serviceBody = service.skillsAssessmentBody || service.assessmentBody || service.mainAssessment;
+      return !serviceBody || serviceBody === credentialDraft.body;
+    });
+    const rootBody = lead.skillsAssessmentBody || lead.assessmentBody || lead.mainAssessment;
+    const rootType = String(lead.serviceType || lead.preferredVisa || '').toLowerCase();
+    const rootMatches = rootBody
+      ? Boolean(!isTraAssessmentBody(rootBody) && rootBody === credentialDraft.body)
+      : rootType.includes('skill assessment');
+    const updates = {};
+    if (matchingServiceIndex >= 0) {
+      updates.services = lead.services.map((service, index) => index === matchingServiceIndex ? {
+        ...service,
+        ...credentials,
+        traSecurityQuestion: firstQA.question || '',
+        traSecurityAnswer: firstQA.answer || '',
+      } : service);
+    }
+    if (rootMatches) {
+      Object.assign(updates, credentials, {
+        traSecurityQuestion: firstQA.question || '',
+        traSecurityAnswer: firstQA.answer || '',
+      });
+    }
+    setSavingCredentials(true);
+    setNotice('');
+    try {
+      await axios.patch(`/api/leads/${id}`, updates);
+      setLead(current => ({
+        ...current,
+        ...(rootMatches ? updates : {}),
+        ...(updates.services ? { services: updates.services } : {}),
+      }));
+      setNotice('Skill Assessment login details saved.');
+      const activityResponse = await axios.get(`/api/activities/lead/${id}`);
+      setActivities(activityResponse.data || []);
+    } catch (error) {
+      setNotice(error.response?.data?.detail || 'Could not save Skill Assessment login details.');
+    } finally {
+      setSavingCredentials(false);
+    }
+  };
 
   const activeStageIndex = stages.findIndex(stage => !stageIsComplete(progress, stage));
   const currentStageIndex = activeStageIndex < 0 ? stages.length - 1 : activeStageIndex;
@@ -243,6 +324,33 @@ export default function SkillAssessmentDetail() {
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Program / Course</p><p className="mt-1 text-sm font-medium text-slate-900">{getCourse(lead) || '-'}</p></div>
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Lead ID</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.leadCode || '-'}</p></div>
       </div>
+      <form onSubmit={saveCredentials} className="mt-6 border-t border-slate-200 pt-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="font-semibold text-slate-900">Assessment Login Details</h3><p className="mt-1 text-sm text-slate-500">Store the ID, password and security answers for {credentialDraft.body || 'this assessment body'}.</p></div>
+          {canEditLeads && <button type="submit" disabled={savingCredentials} className="rounded-lg bg-sky-800 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-900 disabled:opacity-50">{savingCredentials ? 'Saving...' : 'Save details'}</button>}
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <label className="text-sm font-medium text-slate-700">Assessment ID<input type="text" value={credentialDraft.traId} disabled={!canEditLeads} onChange={event => setCredentialDraft(current => ({ ...current, traId: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 disabled:bg-slate-50" autoComplete="off" /></label>
+          <label className="text-sm font-medium text-slate-700">Assessment Password<input type="password" value={credentialDraft.traPassword} disabled={!canEditLeads} onChange={event => setCredentialDraft(current => ({ ...current, traPassword: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 disabled:bg-slate-50" autoComplete="new-password" /></label>
+          <div className="space-y-3 md:col-span-2">
+            <p className="text-sm font-medium text-slate-700">Security Question &amp; Answer</p>
+            {credentialDraft.traSecurityQA.map((row, index) => <div key={index} className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
+              <div>
+                <select disabled={!canEditLeads} value={row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question)) ? 'Other' : row.question} onChange={event => {
+                  const value = event.target.value;
+                  updateCredentialQuestion(index, value === 'Other'
+                    ? { question: TRA_SECURITY_QUESTIONS.includes(row.question) ? '' : row.question, custom: true }
+                    : { question: value, custom: false });
+                }} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 disabled:bg-slate-50"><option value="">Select Security Question</option>{TRA_SECURITY_QUESTIONS.map(question => <option key={question} value={question}>{question}</option>)}<option value="Other">Write my own question...</option></select>
+                {(row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question))) && <input type="text" value={row.question || ''} disabled={!canEditLeads} onChange={event => updateCredentialQuestion(index, { question: event.target.value, custom: true })} placeholder="Type your security question" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2.5 disabled:bg-slate-50" />}
+              </div>
+              <input type="text" aria-label="Security answer" value={row.answer || ''} disabled={!canEditLeads} onChange={event => updateCredentialQuestion(index, { answer: event.target.value })} placeholder="Security answer" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 disabled:bg-slate-50" />
+              {canEditLeads && credentialDraft.traSecurityQA.length > 1 && <button type="button" onClick={() => setCredentialDraft(current => ({ ...current, traSecurityQA: current.traSecurityQA.filter((_, rowIndex) => rowIndex !== index) }))} className="mb-1 rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50" aria-label="Remove security question"><Trash2 className="h-4 w-4" /></button>}
+            </div>)}
+            {canEditLeads && <button type="button" onClick={() => setCredentialDraft(current => ({ ...current, traSecurityQA: [...current.traSecurityQA, { question: '', answer: '', custom: false }] }))} className="inline-flex items-center gap-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-semibold text-sky-800 hover:bg-sky-50"><Plus className="h-4 w-4" /> Add security Q&amp;A</button>}
+          </div>
+        </div>
+      </form>
     </section>
 
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

@@ -134,6 +134,11 @@ export default function EditLead() {
     leadQuality: '',
     source: '',
     comments: '',
+    traId: '',
+    traPassword: '',
+    traSecurityQuestion: '',
+    traSecurityAnswer: '',
+    traSecurityQA: [],
   };
 
   const [formData, setFormData] = useState({
@@ -233,9 +238,6 @@ export default function EditLead() {
         ].map(country => [country.code, country])).values()];
         
         const lead = leadRes.data;
-        const loadedSecurityQA = Array.isArray(lead.traSecurityQA) && lead.traSecurityQA.length
-          ? lead.traSecurityQA
-          : [{ question: lead.traSecurityQuestion || '', answer: lead.traSecurityAnswer || '', custom: Boolean(lead.traSecurityQuestion && !TRA_SECURITY_QUESTIONS.includes(lead.traSecurityQuestion)) }];
         setLeadCode(lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`);
  
         // Parse fullName into first/last
@@ -345,7 +347,7 @@ export default function EditLead() {
             || (isPrimaryService ? lead.englishExam : '')
             || (serviceType === 'English Exams' ? serviceRow.productLine : '');
           const productLine = serviceType === 'TRA'
-            ? 'AUSTRALIA'
+            ? isTraAssessmentBody(skillsAssessmentBody) ? 'AUSTRALIA' : normalizeCountryServiceValue(legacyProductLine, availableCountries)
             : serviceType === 'Admission'
               ? admissionCourse || legacyProductLine
               : serviceType === 'English Exams'
@@ -378,6 +380,17 @@ export default function EditLead() {
             comments: serviceRow.comments || (isPrimaryService ? lead.notes || lead.comments || '' : ''),
           };
         });
+        const rootAssessmentBody = lead.skillsAssessmentBody || loadedServices[0]?.skillsAssessmentBody || '';
+        const rootAssessmentService = loadedServices.find(service => service.skillsAssessmentBody === rootAssessmentBody);
+        const loadedSecurityQA = Array.isArray(lead.traSecurityQA) && lead.traSecurityQA.length
+          ? lead.traSecurityQA
+          : Array.isArray(rootAssessmentService?.traSecurityQA) && rootAssessmentService.traSecurityQA.length
+            ? rootAssessmentService.traSecurityQA
+            : [{
+              question: lead.traSecurityQuestion || rootAssessmentService?.traSecurityQuestion || '',
+              answer: lead.traSecurityAnswer || rootAssessmentService?.traSecurityAnswer || '',
+              custom: Boolean((lead.traSecurityQuestion || rootAssessmentService?.traSecurityQuestion) && !TRA_SECURITY_QUESTIONS.includes(lead.traSecurityQuestion || rootAssessmentService?.traSecurityQuestion)),
+            }];
 
         // Parse secondary applicants list with fallback to legacy flat fields
         let loadedSecondaryApplicants = lead.secondaryApplicants || [];
@@ -398,6 +411,10 @@ export default function EditLead() {
         setFormData(prev => ({
           ...prev,
           ...lead,
+          traId: lead.traId || rootAssessmentService?.traId || '',
+          traPassword: lead.traPassword || rootAssessmentService?.traPassword || '',
+          traSecurityQuestion: lead.traSecurityQuestion || rootAssessmentService?.traSecurityQuestion || '',
+          traSecurityAnswer: lead.traSecurityAnswer || rootAssessmentService?.traSecurityAnswer || '',
           traSecurityQA: loadedSecurityQA,
           firstName,
           lastName,
@@ -406,6 +423,7 @@ export default function EditLead() {
           addresses: loadedAddresses,
           tags: Array.isArray(lead.tags) ? lead.tags.join(', ') : (lead.tags || ''),
           branchId: lead.branchId || '',
+          skillsAssessmentBody: lead.skillsAssessmentBody || loadedServices[0]?.skillsAssessmentBody || '',
           services: loadedServices,
           secondaryApplicants: loadedSecondaryApplicants
         }));
@@ -659,7 +677,7 @@ export default function EditLead() {
     newServices[index] = {
       ...newServices[index],
       serviceType,
-      productLine: serviceType === 'TRA' ? 'AUSTRALIA' : serviceType === 'Other' ? 'OTHER' : '',
+      productLine: serviceType === 'Other' ? 'OTHER' : '',
       workPermitType: '',
       skillsAssessmentBody: '',
       admissionCourse: '',
@@ -680,7 +698,7 @@ export default function EditLead() {
   const handleServiceDetailChange = (index, field, value) => {
     const current = formData.services[index];
     const updates = { [field]: value };
-    if (field === 'skillsAssessmentBody') updates.productLine = 'AUSTRALIA';
+    if (field === 'skillsAssessmentBody') updates.productLine = isTraAssessmentBody(value) ? 'AUSTRALIA' : '';
     if (field === 'englishExam') updates.productLine = value;
     if (field === 'admissionCourse') {
       updates.productLine = value;
@@ -692,6 +710,7 @@ export default function EditLead() {
       services: formData.services.map((service, serviceIndex) => (
         serviceIndex === index ? { ...current, ...updates } : service
       )),
+      ...(field === 'skillsAssessmentBody' && index === 0 ? { skillsAssessmentBody: value } : {}),
     });
     setErrors(errors => ({
       ...errors,
@@ -811,6 +830,7 @@ export default function EditLead() {
       formData.services.forEach((srv, idx) => {
         if (!srv.serviceType) newErrors['service_' + idx + '_serviceType'] = 'Required';
         if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors['service_' + idx + '_skillsAssessmentBody'] = 'Select a Skills Assessment Body';
+        else if (srv.serviceType === 'TRA' && !isTraAssessmentBody(srv.skillsAssessmentBody) && !srv.productLine) newErrors['service_' + idx + '_productLine'] = 'Select a country';
         if (srv.serviceType === 'English Exams') {
           if (!srv.englishExam) newErrors['service_' + idx + '_englishExam'] = 'Select an English exam';
           if (!srv.englishExamCountry) newErrors['service_' + idx + '_englishExamCountry'] = 'Select a country';
@@ -867,14 +887,24 @@ export default function EditLead() {
     setLoading(true);
     setGlobalError('');
 
-    const services = formData.services.map(service => (
-      service.serviceType === 'TRA'
-        ? { ...service, serviceType: getAssessmentServiceType(service.skillsAssessmentBody) }
-        : service
-    ));
+    const services = formData.services.map(service => {
+      if (service.serviceType !== 'TRA') return service;
+      const hasCredentials = Boolean(service.skillsAssessmentBody && service.skillsAssessmentBody === formData.skillsAssessmentBody);
+      return {
+        ...service,
+        productLine: isTraAssessmentBody(service.skillsAssessmentBody) ? 'AUSTRALIA' : service.productLine,
+        serviceType: getAssessmentServiceType(service.skillsAssessmentBody),
+        ...(hasCredentials ? {
+          traId: formData.traId,
+          traPassword: formData.traPassword,
+          traSecurityQA: (formData.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer),
+          traSecurityQuestion: formData.traSecurityQuestion,
+          traSecurityAnswer: formData.traSecurityAnswer,
+        } : {}),
+      };
+    });
     const primaryService = services[0];
-    const hasTraAssessment = services.some(service => isTraAssessmentBody(service.skillsAssessmentBody))
-      || isTraAssessmentBody(formData.skillsAssessmentBody);
+    const hasAssessmentCredentials = Boolean(formData.skillsAssessmentBody);
 
     const prefPhone = formData.phoneNumbers.find(p => p.isPreferred) || formData.phoneNumbers[0];
     const prefEmail = formData.emailAddresses.find(e => e.isPreferred) || formData.emailAddresses[0];
@@ -882,13 +912,13 @@ export default function EditLead() {
     const payload = {
       ...formData,
       services,
-      traSecurityQA: hasTraAssessment
+      traSecurityQA: hasAssessmentCredentials
         ? (formData.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer)
         : [],
-      traId: hasTraAssessment ? formData.traId : '',
-      traPassword: hasTraAssessment ? formData.traPassword : '',
-      traSecurityQuestion: hasTraAssessment ? formData.traSecurityQuestion : '',
-      traSecurityAnswer: hasTraAssessment ? formData.traSecurityAnswer : '',
+      traId: hasAssessmentCredentials ? formData.traId : '',
+      traPassword: hasAssessmentCredentials ? formData.traPassword : '',
+      traSecurityQuestion: hasAssessmentCredentials ? formData.traSecurityQuestion : '',
+      traSecurityAnswer: hasAssessmentCredentials ? formData.traSecurityAnswer : '',
       fullName: `${formData.firstName} ${formData.lastName}`.trim(),
       phone: prefPhone && prefPhone.contactNumber ? `${prefPhone.contactCode} ${prefPhone.contactNumber}`.trim() : '',
       email: prefEmail ? prefEmail.emailAddress.trim() : '',
@@ -1086,7 +1116,7 @@ export default function EditLead() {
                   <option value="TRA">Skill Assessment</option>
                 </select>
               </div>
-              {formData.preferredVisa === 'TRA' && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
+              {(formData.preferredVisa === 'TRA' || formData.skillsAssessmentBody) && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="md:col-span-2">
                     <label className={labelClass}>Skills Assessment Body</label>
@@ -1096,9 +1126,9 @@ export default function EditLead() {
                     </select>
                     {errors.skillsAssessmentBody && <p className="mt-1 text-xs text-red-600">{errors.skillsAssessmentBody}</p>}
                   </div>
-                  {isTraAssessmentBody(formData.skillsAssessmentBody) && <>
-                  <div><label className={labelClass}>ID</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
-                  <div><label className={labelClass}>Pass</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
+                  {formData.skillsAssessmentBody && <>
+                  <div><label className={labelClass}>{isTraAssessmentBody(formData.skillsAssessmentBody) ? 'TRA ID' : 'Assessment ID'}</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
+                  <div><label className={labelClass}>{isTraAssessmentBody(formData.skillsAssessmentBody) ? 'TRA Password' : 'Assessment Password'}</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
                   <div className="md:col-span-2 space-y-3">{(formData.traSecurityQA || []).map((row, index) => <div key={index} className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
                     <div><label className={labelClass}>Security Question</label><select value={row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question)) ? 'Other' : row.question} onChange={event => updateTraSecurityQA(index, event.target.value === 'Other' ? { question: TRA_SECURITY_QUESTIONS.includes(row.question) ? '' : row.question, custom: true } : { question: event.target.value, custom: false })} className={getInputClass(`traSecurityQA_${index}_question`)}><option value="">Select Security Question</option>{TRA_SECURITY_QUESTIONS.map(question => <option key={question} value={question}>{question}</option>)}<option value="Other">Write my own question…</option></select>{(row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question))) && <input type="text" value={row.question} onChange={event => updateTraSecurityQA(index, { question: event.target.value, custom: true })} placeholder="Type your security question" className={`${getInputClass(`traSecurityQA_${index}_custom`)} mt-2`} />}</div>
                     <div><label className={labelClass}>Security Answer</label><input type="text" value={row.answer || ''} onChange={event => updateTraSecurityQA(index, { answer: event.target.value })} className={getInputClass(`traSecurityQA_${index}_answer`)} /></div>
@@ -1638,6 +1668,13 @@ export default function EditLead() {
                         {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                       </select>
                       {errors['service_' + idx + '_skillsAssessmentBody'] && <p className="text-xs text-red-500">{errors['service_' + idx + '_skillsAssessmentBody']}</p>}
+                      {srv.skillsAssessmentBody && !isTraAssessmentBody(srv.skillsAssessmentBody) && <label className={`${labelClass} mt-3 block`}>*Country
+                        <select value={srv.productLine || ''} onChange={e => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass('service_' + idx + '_productLine')}>
+                          <option value="">Select Country</option>
+                          {serviceCountryOptions.map(country => <option key={country.value} value={country.value}>{country.label}</option>)}
+                        </select>
+                        {errors['service_' + idx + '_productLine'] && <p className="mt-1 text-xs text-red-500">{errors['service_' + idx + '_productLine']}</p>}
+                      </label>}
                     </div>}
 
                     {srv.serviceType === 'English Exams' && <div className="mt-3 space-y-3">

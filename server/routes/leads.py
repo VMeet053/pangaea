@@ -2933,7 +2933,7 @@ def duplicate_lead(
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
     if requested_type in {"TRA", "Skill Assessment"}:
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
-    if requested_type == "TRA":
+    if requested_type in {"TRA", "Skill Assessment"}:
         security_qa = req.traSecurityQA or []
         first_security_qa = next((item for item in security_qa if item.get("question") or item.get("answer")), {})
         credentials = {

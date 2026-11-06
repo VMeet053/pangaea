@@ -449,21 +449,25 @@ export default function LeadDetail() {
   const getServiceOptions = (search = serviceSearch) => {
     if (!serviceType) return [];
     if (serviceType === 'TRA') {
-      const option = { value: 'AUSTRALIA', label: 'Australia', code: 'AU' };
-      return `${option.label} ${option.value} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()) ? [option] : [];
+      if (!skillsAssessmentBody) return [];
+      if (isTraAssessmentBody(skillsAssessmentBody)) {
+        const option = { value: 'AUSTRALIA', label: 'Australia', code: 'AU' };
+        return `${option.label} ${option.value} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()) ? [option] : [];
+      }
     }
     if (serviceType === 'Other') return [];
     const countryMap = new Map(defaultCountries.map(country => [country.code, country]));
     countriesList.forEach(country => countryMap.set(country.code, country));
-    const legacyValues = { US: 'USA', GB: 'UK' };
+    const legacyValues = { US: 'USA', GB: 'UK', EU: 'EUROPE' };
+    const assessmentLabel = serviceType === 'TRA' ? (skillsAssessmentBody || 'Skill Assessment') : serviceType;
     const options = [...countryMap.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(country => ({
         value: legacyValues[country.code] || country.name.toUpperCase(),
-        label: `${country.name} ${serviceType}`,
+        label: `${country.name} ${assessmentLabel}`,
         code: country.code,
       }));
-    options.push({ value: 'EUROPE', label: `Europe ${serviceType}`, code: 'EU' });
+    if (!countryMap.has('EU')) options.push({ value: 'EUROPE', label: `Europe ${assessmentLabel}`, code: 'EU' });
     if (serviceType === 'Other') options.push({ value: 'OTHER', label: 'Other Visa Service', code: '' });
     const query = search.trim().toLowerCase();
     return options.filter(option =>
@@ -526,9 +530,9 @@ export default function LeadDetail() {
         admissionCountry: serviceType === 'Admission' ? admissionCountry : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         workPermitType: serviceType === 'Work Permit' ? workPermitType.trim() : undefined,
-        traId: persistedServiceType === 'TRA' ? serviceTraId : undefined,
-        traPassword: persistedServiceType === 'TRA' ? serviceTraPassword : undefined,
-        traSecurityQA: persistedServiceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
+        traId: serviceType === 'TRA' ? serviceTraId : undefined,
+        traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
+        traSecurityQA: serviceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -538,7 +542,8 @@ export default function LeadDetail() {
 
       await axios.post(`/api/leads/${id}/duplicate`, payload);
       await fetchData();
-      navigate(`/leads/${id}?serviceType=${persistedServiceType === 'TRA' ? 'TRA' : 'GENERAL'}`);
+      if (persistedServiceType === 'Skill Assessment') navigate(`/skill-assessment/${id}`);
+      else navigate(`/leads/${id}?serviceType=${persistedServiceType === 'TRA' ? 'TRA' : 'GENERAL'}`);
       alert('Service added to the existing lead successfully!');
 
       setShowAddServiceDrawer(false);
@@ -3469,7 +3474,14 @@ export default function LeadDetail() {
                   </label>
                   <select
                     value={skillsAssessmentBody}
-                    onChange={event => setSkillsAssessmentBody(event.target.value)}
+                    onChange={event => {
+                      setSkillsAssessmentBody(event.target.value);
+                      setSelectedService('');
+                      setServiceSearch('');
+                      setServiceTraId('');
+                      setServiceTraPassword('');
+                      setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
                     required
                   >
@@ -3478,10 +3490,10 @@ export default function LeadDetail() {
                   </select>
                 </div>}
 
-                {serviceType === 'TRA' && isTraAssessmentBody(skillsAssessmentBody) && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
+                {serviceType === 'TRA' && skillsAssessmentBody && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label className="block text-xs font-semibold text-slate-600">Username / ID<input type="text" value={serviceTraId} onChange={event => setServiceTraId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="off" /></label>
-                    <label className="block text-xs font-semibold text-slate-600">Password<input type="password" value={serviceTraPassword} onChange={event => setServiceTraPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="new-password" /></label>
+                    <label className="block text-xs font-semibold text-slate-600">{isTraAssessmentBody(skillsAssessmentBody) ? 'Username / TRA ID' : 'Assessment ID'}<input type="text" value={serviceTraId} onChange={event => setServiceTraId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="off" /></label>
+                    <label className="block text-xs font-semibold text-slate-600">{isTraAssessmentBody(skillsAssessmentBody) ? 'TRA Password' : 'Assessment Password'}<input type="password" value={serviceTraPassword} onChange={event => setServiceTraPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="new-password" /></label>
                   </div>
                   <div className="space-y-3">
                     <p className="text-xs font-semibold text-slate-600">Security Question &amp; Answer</p>
@@ -3555,7 +3567,7 @@ export default function LeadDetail() {
                         className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white disabled:bg-slate-50 disabled:text-slate-400"
                         required
                       >
-                        <option value="">{getServiceOptions().length ? 'Select Service' : 'No countries found'}</option>
+                        <option value="">{serviceType === 'TRA' && !skillsAssessmentBody ? 'Select an assessment body first' : getServiceOptions().length ? (serviceType === 'TRA' ? 'Select Country' : 'Select Service') : 'No countries found'}</option>
                         {getServiceOptions().map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}

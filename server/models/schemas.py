@@ -183,6 +183,11 @@ class LeadService(BaseModel):
     workPermitType: Optional[str] = None
     productLine: Optional[str] = None
     skillsAssessmentBody: Optional[str] = None
+    traId: Optional[str] = None
+    traPassword: Optional[str] = None
+    traSecurityQuestion: Optional[str] = None
+    traSecurityAnswer: Optional[str] = None
+    traSecurityQA: Optional[List[dict]] = None
     englishExam: Optional[str] = None
     englishExamCountry: Optional[str] = None
     admissionCourse: Optional[str] = None
