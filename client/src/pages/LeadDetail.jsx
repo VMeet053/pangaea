@@ -13,7 +13,7 @@ import FollowUpModal from '../components/FollowUpModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
-import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
+import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
 
 const format = (date, formatStr) => {
   if (!date) return '';
@@ -63,12 +63,14 @@ const emptyTraProgress = () => ({
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
 });
-const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
-  || (lead?.services || []).some(service => typeof service === 'object'
-    && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
+const isTraService = service => isTraAssessmentBody(
+  service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment
+);
+const isTraLead = lead => isTraService(lead)
+  || (lead?.services || []).some(service => typeof service === 'object' && isTraService(service));
 
 const formatRelatedLeadOption = relatedLead => {
-  const traService = String(relatedLead.serviceType || '').toUpperCase() === 'TRA';
+  const traService = isTraLead(relatedLead);
   const serviceLabel = traService ? 'TRA' : (relatedLead.serviceType || 'Service');
   const detailLabel = traService
     ? (relatedLead.assessmentBody || relatedLead.productLine || 'Skills Assessment')
@@ -89,9 +91,9 @@ export default function LeadDetail() {
 
 
   const [lead, setLead] = useState(null);
-  const rootIsTraLead = String(lead?.serviceType || lead?.preferredVisa || lead?.visaType || '').trim().toUpperCase() === 'TRA';
+  const rootIsTraLead = isTraService(lead);
   const hasTraService = isTraLead(lead);
-  const showTraWorkspace = serviceView === 'TRA' || (!serviceView && rootIsTraLead);
+  const showTraWorkspace = (serviceView === 'TRA' && hasTraService) || (!serviceView && rootIsTraLead);
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -479,6 +481,7 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
+    const persistedServiceType = serviceType === 'TRA' ? getAssessmentServiceType(skillsAssessmentBody) : serviceType;
     const productLine = serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim();
     const missingServiceCountry = serviceType === 'English Exams' ? !englishExamCountry : serviceType === 'Admission' && !admissionCountry;
     if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || missingServiceCountry) {
@@ -488,7 +491,11 @@ export default function LeadDetail() {
 
     try {
       const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`, {
-        params: { serviceType, productLine }
+        params: {
+          serviceType: persistedServiceType,
+          productLine,
+          skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : '',
+        }
       });
 
       if (checkRes.data?.serviceExists) {
@@ -509,18 +516,19 @@ export default function LeadDetail() {
 
   const executeDuplication = async () => {
     try {
+      const persistedServiceType = serviceType === 'TRA' ? getAssessmentServiceType(skillsAssessmentBody) : serviceType;
       const payload = {
         productLine: serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim(),
-        serviceType,
+        serviceType: persistedServiceType,
         englishExam: serviceType === 'English Exams' ? selectedEnglishExam : undefined,
         englishExamCountry: serviceType === 'English Exams' ? englishExamCountry : undefined,
         admissionCourse: serviceType === 'Admission' ? selectedAdmissionCourse : undefined,
         admissionCountry: serviceType === 'Admission' ? admissionCountry : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         workPermitType: serviceType === 'Work Permit' ? workPermitType.trim() : undefined,
-        traId: serviceType === 'TRA' ? serviceTraId : undefined,
-        traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
-        traSecurityQA: serviceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
+        traId: persistedServiceType === 'TRA' ? serviceTraId : undefined,
+        traPassword: persistedServiceType === 'TRA' ? serviceTraPassword : undefined,
+        traSecurityQA: persistedServiceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,
@@ -530,7 +538,7 @@ export default function LeadDetail() {
 
       await axios.post(`/api/leads/${id}/duplicate`, payload);
       await fetchData();
-      navigate(`/leads/${id}?serviceType=${serviceType?.toUpperCase() === 'TRA' ? 'TRA' : 'GENERAL'}`);
+      navigate(`/leads/${id}?serviceType=${persistedServiceType === 'TRA' ? 'TRA' : 'GENERAL'}`);
       alert('Service added to the existing lead successfully!');
 
       setShowAddServiceDrawer(false);
@@ -3470,7 +3478,7 @@ export default function LeadDetail() {
                   </select>
                 </div>}
 
-                {serviceType === 'TRA' && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
+                {serviceType === 'TRA' && isTraAssessmentBody(skillsAssessmentBody) && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="block text-xs font-semibold text-slate-600">Username / ID<input type="text" value={serviceTraId} onChange={event => setServiceTraId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="off" /></label>
                     <label className="block text-xs font-semibold text-slate-600">Password<input type="password" value={serviceTraPassword} onChange={event => setServiceTraPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="new-password" /></label>

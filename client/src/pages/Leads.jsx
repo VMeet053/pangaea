@@ -7,6 +7,7 @@ import { useAuth } from '../lib/AuthContext';
 import FollowUpModal from '../components/FollowUpModal';
 import { formatLeadCreatedAt } from '../lib/leadTime';
 import { createPortal } from 'react-dom';
+import { isTraAssessmentBody } from '../lib/traOptions';
 
 const getServiceDisplayName = (prod) => {
   const mapping = {
@@ -78,9 +79,9 @@ const getLeadServiceLabel = lead => {
   return [...new Set(labels)].join(' + ');
 };
 
-const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
+const isTraLead = lead => isTraAssessmentBody(lead?.skillsAssessmentBody || lead?.assessmentBody)
   || (lead?.services || []).some(service => typeof service === 'object'
-    && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
+    && isTraAssessmentBody(service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment));
 
 function AssignedUserAvatar({ lead }) {
   const [photoLoaded, setPhotoLoaded] = React.useState(false);
@@ -218,7 +219,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
           <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading Skill Assessment clients…</td></tr> : error ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No Skill Assessment clients found.</td></tr> : leads.map(lead => {
+          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</td></tr> : error ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</td></tr> : leads.map(lead => {
             const visa = getTraValue(lead, ['currentVisaType', 'visaSubclass', 'visaSubClass', 'visaType', 'visa']);
             const expiryDate = lead.visaExpiryDate ? new Date(lead.visaExpiryDate) : null;
             const expiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? format(expiryDate, 'dd MMM yyyy') : '';
@@ -455,12 +456,12 @@ export default function Leads() {
     <div className="space-y-4">
       {/* Breadcrumb */}
       <div className="text-sm text-slate-500">
-        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">{traOnly ? 'SKILL ASSESSMENT' : 'LEAD LIST'}</span>
+        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">{traOnly ? 'TRA CLIENTS' : 'LEAD LIST'}</span>
       </div>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        {traOnly ? <h1 className="text-lg font-bold text-slate-800">Skill Assessment</h1> : <div className="flex items-center space-x-6">
+        {traOnly ? <h1 className="text-lg font-bold text-slate-800">TRA Clients</h1> : <div className="flex items-center space-x-6">
           <button
             onClick={() => { setActiveTab('all'); setCurrentPage(1); }}
             className={`flex items-center space-x-2 pb-1 border-b-2 transition-colors ${activeTab === 'all' ? 'border-sky-600 text-sky-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}

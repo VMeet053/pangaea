@@ -986,7 +986,7 @@ from utils.lead_transfer import transfer_update
 from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLeadTransferRequest, DuplicateLeadRequest, AdmissionServiceUpdate, AdmissionPaymentCreate
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
-from utils.tra_activity import is_tra_lead, log_tra_activity
+from utils.tra_activity import get_assessment_service_type, is_tra_assessment_body, is_tra_lead, log_tra_activity, normalize_assessment_body
 from utils.trash import archive_record
 import io
 from fastapi.responses import StreamingResponse
@@ -1246,9 +1246,22 @@ def _same_lead_identity(candidate: dict, identity: dict) -> bool:
     return not has_contact_identity and bool(identity["name"] and identity["name"] == candidate_values["name"])
 
 
-def _lead_has_service(lead: dict, service_type: str, product_line: str) -> bool:
-    if service_type.casefold() == "tra":
-        return is_tra_lead(lead)
+def _lead_has_service(lead: dict, service_type: str, product_line: str, skills_assessment_body: str = "") -> bool:
+    if service_type.casefold() in {"tra", "skill assessment"}:
+        wanted_body = normalize_assessment_body(skills_assessment_body)
+        if not wanted_body:
+            return False
+        wanted_type = get_assessment_service_type(skills_assessment_body).casefold()
+        if wanted_type != service_type.casefold():
+            return False
+        rows = [lead, *(lead.get("services") or [])]
+        return any(
+            isinstance(row, dict)
+            and normalize_assessment_body(
+                row.get("skillsAssessmentBody") or row.get("assessmentBody") or row.get("mainAssessment")
+            ) == wanted_body
+            for row in rows
+        )
     wanted_type = service_type.strip().casefold()
     wanted_line = product_line.strip().casefold()
     rows = [lead, *(lead.get("services") or [])]
@@ -1262,7 +1275,7 @@ def _lead_has_service(lead: dict, service_type: str, product_line: str) -> bool:
     return False
 
 
-def _find_duplicate_service_lead(lead: dict, service_type: str, product_line: str, exclude_id=None):
+def _find_duplicate_service_lead(lead: dict, service_type: str, product_line: str, skills_assessment_body: str = "", exclude_id=None):
     identity = _lead_identity_values(lead)
     query = _lead_identity_query(identity)
     if not query:
@@ -1270,7 +1283,7 @@ def _find_duplicate_service_lead(lead: dict, service_type: str, product_line: st
     for candidate in db.leads.find(query):
         if exclude_id and str(candidate.get("_id")) == str(exclude_id):
             continue
-        if _same_lead_identity(candidate, identity) and _lead_has_service(candidate, service_type, product_line):
+        if _same_lead_identity(candidate, identity) and _lead_has_service(candidate, service_type, product_line, skills_assessment_body):
             return candidate
     return None
 
@@ -2336,28 +2349,33 @@ def update_lead(
 
 # ─── Remove TRA service without deleting the client lead ──────────────────────
 
-def _is_tra_service_type(value):
-    normalized = str(value or "").strip().casefold()
-    return normalized in {"tra", "skill assessment", "skills assessment"} or normalized.startswith("tra -")
+def _assessment_body_from_row(service):
+    if isinstance(service, str):
+        return service
+    if not isinstance(service, dict):
+        return ""
+    return service.get("skillsAssessmentBody") or service.get("assessmentBody") or service.get("mainAssessment") or ""
 
 
 def _is_tra_service_row(service):
+    return is_tra_assessment_body(_assessment_body_from_row(service))
+
+
+def _is_skill_assessment_service_row(service):
     if isinstance(service, str):
-        return _is_tra_service_type(service)
+        return False
+    body = _assessment_body_from_row(service)
+    if body:
+        return not is_tra_assessment_body(body)
     if not isinstance(service, dict):
         return False
-    if any(_is_tra_service_type(service.get(field)) for field in ("serviceType", "preferredVisa", "visaType")):
-        return True
-    product_line = str(service.get("productLine") or "").strip().casefold()
-    return product_line == "tra" or product_line.startswith("tra -") or bool(
-        service.get("skillsAssessmentBody") or service.get("assessmentBody") or service.get("mainAssessment")
-    )
+    service_type = str(service.get("serviceType") or service.get("preferredVisa") or "").strip().casefold()
+    return service_type in {"skill assessment", "skills assessment"}
 
 
-@router.delete("/{lead_id}/services/tra")
-def remove_tra_service(lead_id: str, current_user=Depends(get_current_user)):
+def _remove_assessment_services(lead_id, current_user, is_target_service, service_label, clear_tra_data=False):
     if current_user.get("role") != "CEO":
-        raise HTTPException(status_code=403, detail="Only the CEO can remove a TRA service")
+        raise HTTPException(status_code=403, detail=f"Only the CEO can remove a {service_label} service")
     try:
         lead_oid = ObjectId(lead_id)
     except Exception:
@@ -2368,37 +2386,31 @@ def remove_tra_service(lead_id: str, current_user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Lead not found")
 
     services = list(lead.get("services") or [])
-    remaining_services = [service for service in services if not _is_tra_service_row(service)]
+    remaining_services = [service for service in services if not is_target_service(service)]
     removed_services = len(services) - len(remaining_services)
-    root_service_is_tra = any(
-        _is_tra_service_type(lead.get(field))
-        for field in ("serviceType", "preferredVisa", "visaType", "productLine")
-    )
+    root_service_is_target = is_target_service(lead)
     tra_fields = (
         "skillsAssessmentBody", "assessmentBody", "mainAssessment", "traId", "traPassword",
         "traSecurityQuestion", "traSecurityAnswer", "traSecurityQA", "traProgress", "traDetails",
         "username", "password", "securityQuestion", "securityAnswer",
     )
-    has_tra_details = any(
-        lead.get(field) not in (None, "", [], {})
-        for field in tra_fields
-        if field not in {"username", "password", "securityQuestion", "securityAnswer"}
-    )
-    if not removed_services and not root_service_is_tra and not has_tra_details:
-        raise HTTPException(status_code=404, detail="TRA service not found")
-    removed_services = max(removed_services, int(root_service_is_tra))
+    if not removed_services and not root_service_is_target:
+        raise HTTPException(status_code=404, detail=f"{service_label} service not found")
 
     now = datetime.now(timezone.utc)
-    updates = {field: None for field in tra_fields}
-    updates.update({"traSecurityQA": [], "traProgress": {}, "traDetails": {}, "updatedAt": now})
+    updates = {"updatedAt": now}
+    if clear_tra_data:
+        updates.update({field: None for field in tra_fields})
+        updates.update({"traSecurityQA": [], "traProgress": {}, "traDetails": {}})
     if isinstance(lead.get("services"), list):
         updates["services"] = remaining_services
 
-    if root_service_is_tra:
+    if root_service_is_target:
         primary_service = next((service for service in remaining_services if isinstance(service, (dict, str))), None)
         root_service_fields = ("serviceType", "preferredVisa", "visaType", "productLine", "serviceName", "customServiceName")
         if primary_service:
             if isinstance(primary_service, dict):
+                body = _assessment_body_from_row(primary_service)
                 updates.update({
                     "serviceType": primary_service.get("serviceType") or primary_service.get("preferredVisa") or "",
                     "preferredVisa": primary_service.get("preferredVisa") or primary_service.get("serviceType") or "",
@@ -2406,6 +2418,7 @@ def remove_tra_service(lead_id: str, current_user=Depends(get_current_user)):
                     "productLine": primary_service.get("productLine") or "",
                     "serviceName": primary_service.get("serviceName") or primary_service.get("customServiceName") or "",
                     "customServiceName": primary_service.get("customServiceName") or "",
+                    "skillsAssessmentBody": body,
                 })
                 for field in ("leadStatus", "leadQuality", "source"):
                     if field in primary_service:
@@ -2421,19 +2434,31 @@ def remove_tra_service(lead_id: str, current_user=Depends(get_current_user)):
                     "productLine": "",
                     "serviceName": "",
                     "customServiceName": "",
+                    "skillsAssessmentBody": "",
                 })
         else:
             updates.update({field: "" for field in root_service_fields})
+            updates["skillsAssessmentBody"] = ""
 
     db.leads.update_one({"_id": lead_oid}, {"$set": updates})
     db.activities.insert_one({
         "leadId": lead_oid,
         "userId": ObjectId(str(current_user["_id"])),
         "type": "SYSTEM",
-        "body": f"Removed TRA service for {lead.get('fullName') or 'client'}; the lead was kept.",
+        "body": f"Removed {service_label} service for {lead.get('fullName') or 'client'}; the lead was kept.",
         "createdAt": now,
     })
-    return {"message": "TRA service removed; the client lead was kept.", "removedServices": removed_services}
+    return {"message": f"{service_label} service removed; the client lead was kept.", "removedServices": removed_services}
+
+
+@router.delete("/{lead_id}/services/tra")
+def remove_tra_service(lead_id: str, current_user=Depends(get_current_user)):
+    return _remove_assessment_services(lead_id, current_user, _is_tra_service_row, "TRA", clear_tra_data=True)
+
+
+@router.delete("/{lead_id}/services/skill-assessment")
+def remove_skill_assessment_service(lead_id: str, current_user=Depends(get_current_user)):
+    return _remove_assessment_services(lead_id, current_user, _is_skill_assessment_service_row, "Skill Assessment")
 
 
 @router.delete("/{lead_id}")
@@ -2730,8 +2755,11 @@ def check_duplicate_lead(
     lead_id: str,
     serviceType: str = "",
     productLine: str = "",
+    skillsAssessmentBody: str = "",
     current_user=Depends(get_current_user)
 ):
+    if skillsAssessmentBody and serviceType.strip().casefold() in {"tra", "skill assessment"}:
+        serviceType = get_assessment_service_type(skillsAssessmentBody)
     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -2778,16 +2806,19 @@ def check_duplicate_lead(
     results = []
     service_exists = False
     for d in duplicates:
-        same_service = (
-            str(d.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
-            and str(d.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
-        )
-        service_rows = d.get("services") or []
-        same_service = same_service or any(
-            str(service.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
-            and str(service.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
-            for service in service_rows if isinstance(service, dict)
-        )
+        if serviceType.strip().casefold() in {"tra", "skill assessment"}:
+            same_service = _lead_has_service(d, serviceType, productLine, skillsAssessmentBody)
+        else:
+            same_service = (
+                str(d.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
+                and str(d.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
+            )
+            service_rows = d.get("services") or []
+            same_service = same_service or any(
+                str(service.get("serviceType") or "").strip().casefold() == serviceType.strip().casefold()
+                and str(service.get("productLine") or "").strip().casefold() == productLine.strip().casefold()
+                for service in service_rows if isinstance(service, dict)
+            )
         if same_service and serviceType and productLine:
             service_exists = True
         branch_name = "Unknown"
@@ -2826,6 +2857,10 @@ def duplicate_lead(
         raise HTTPException(status_code=404, detail="Lead not found")
 
     requested_type = req.serviceType or ""
+    if requested_type.casefold() in {"tra", "skill assessment"}:
+        if not req.skillsAssessmentBody:
+            raise HTTPException(status_code=400, detail="Choose a Skills Assessment Body.")
+        requested_type = get_assessment_service_type(req.skillsAssessmentBody)
     requested_product_line = req.englishExam if requested_type == "English Exams" else req.admissionCourse if requested_type == "Admission" else req.productLine
     if requested_type == "English Exams" and not requested_product_line:
         raise HTTPException(status_code=400, detail="Choose an English exam.")
@@ -2835,7 +2870,7 @@ def duplicate_lead(
         raise HTTPException(status_code=400, detail="Choose an admission course.")
     if requested_type == "Admission" and not req.admissionCountry:
         raise HTTPException(status_code=400, detail="Choose a country.")
-    if _find_duplicate_service_lead(lead, requested_type, requested_product_line):
+    if _find_duplicate_service_lead(lead, requested_type, requested_product_line, req.skillsAssessmentBody):
         raise _duplicate_service_error(requested_type, requested_product_line)
 
     now = datetime.now(timezone.utc)
@@ -2863,21 +2898,23 @@ def duplicate_lead(
         "source": lead.get("source", "WEBSITE"),
         "comments": req.comments or ""
     }
-    if req.serviceType:
-        new_service["serviceType"] = req.serviceType
-    if req.serviceType == "Work Permit" and req.workPermitType:
+    if requested_type:
+        new_service["serviceType"] = requested_type
+    if requested_type == "Work Permit" and req.workPermitType:
         new_service["workPermitType"] = req.workPermitType.strip()
-    if req.serviceType == "English Exams":
+    if requested_type == "English Exams":
         new_service["englishExam"] = req.englishExam
         new_service["englishExamCountry"] = req.englishExamCountry
-    if req.serviceType == "Admission":
+    if requested_type == "Admission":
         new_service["admissionCourse"] = req.admissionCourse
         new_service["admissionCountry"] = req.admissionCountry
         new_service["admissionCreatedAt"] = now
         new_service["admissionStatus"] = "Active"
     if req.skillsAssessmentBody:
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
-    if req.serviceType == "TRA":
+    if requested_type in {"TRA", "Skill Assessment"}:
+        new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
+    if requested_type == "TRA":
         security_qa = req.traSecurityQA or []
         first_security_qa = next((item for item in security_qa if item.get("question") or item.get("answer")), {})
         credentials = {
@@ -2891,7 +2928,7 @@ def duplicate_lead(
 
     services.append(new_service)
     updates = {"services": services, "updatedAt": now}
-    if req.serviceType == "TRA":
+    if requested_type == "TRA":
         updates.update(credentials)
         updates["skillsAssessmentBody"] = req.skillsAssessmentBody
     db.leads.update_one({"_id": lead["_id"]}, {"$set": updates})
@@ -2904,7 +2941,7 @@ def duplicate_lead(
         "leadId": ObjectId(lead_id),
         "userId": ObjectId(current_user["_id"]),
         "type": "SYSTEM",
-        "body": f"Added {req.serviceType or 'service'} service for {requested_product_line} to this lead.",
+        "body": f"Added {requested_type or 'service'} service for {requested_product_line} to this lead.",
         "createdAt": now
     })
 

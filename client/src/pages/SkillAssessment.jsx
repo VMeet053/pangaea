@@ -3,15 +3,25 @@ import axios from 'axios';
 import { Link } from 'react-router-dom';
 import { Award, BookOpen, CalendarDays, Mail, Plus, RefreshCw, Search, UserRound, Users } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { isTraAssessmentBody } from '../lib/traOptions';
 
-const isSkillAssessmentType = value => {
-  const normalized = String(value || '').trim().toUpperCase();
-  return normalized === 'TRA' || normalized.includes('SKILL ASSESSMENT');
+const getAssessmentRows = lead => [
+  {
+    serviceType: lead?.serviceType || lead?.preferredVisa,
+    skillsAssessmentBody: lead?.skillsAssessmentBody || lead?.assessmentBody,
+  },
+  ...(lead?.services || []).filter(service => typeof service === 'object'),
+];
+
+const isSkillAssessmentLead = lead => {
+  const rows = getAssessmentRows(lead);
+  return rows.some(service => {
+    const serviceType = String(service?.serviceType || service?.preferredVisa || '').trim().toLowerCase();
+    const body = service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment;
+    if (body) return !isTraAssessmentBody(body);
+    return serviceType.includes('skill assessment');
+  });
 };
-
-const isSkillAssessmentLead = lead => isSkillAssessmentType(lead?.serviceType || lead?.preferredVisa)
-  || (lead?.services || []).some(service => typeof service === 'object'
-    && isSkillAssessmentType(service?.serviceType || service?.preferredVisa));
 
 const getAssessmentValue = (lead, keys) => {
   const sources = [lead, ...(lead?.services || []).filter(service => typeof service === 'object'), lead?.traDetails];
@@ -24,7 +34,14 @@ const getAssessmentValue = (lead, keys) => {
   return '';
 };
 
-const getAssessmentBody = lead => getAssessmentValue(lead, ['skillsAssessmentBody', 'assessmentBody', 'mainAssessment']) || 'Not selected';
+const getAssessmentBody = lead => {
+  const service = getAssessmentRows(lead).find(row => {
+    const body = row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment;
+    return body && !isTraAssessmentBody(body);
+  });
+  return service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment
+    || 'Not selected';
+};
 
 const getAssessmentStatus = lead => {
   const stageValues = Object.values(lead?.traProgress?.stages || {}).flatMap(stage => Object.values(stage || {}));
@@ -119,7 +136,7 @@ export default function SkillAssessment() {
     if (!window.confirm('Remove only the Skill Assessment service for ' + (lead.fullName || 'this client') + '? The client lead will remain.')) return;
     setRemovingId(lead._id);
     try {
-      await axios.delete('/api/leads/' + lead._id + '/services/tra');
+      await axios.delete('/api/leads/' + lead._id + '/services/skill-assessment');
       await fetchSkillAssessmentLeads();
     } catch (requestError) {
       window.alert(requestError.response?.data?.detail || 'Could not remove the Skill Assessment service.');
@@ -212,7 +229,7 @@ export default function SkillAssessment() {
                   const assignee = lead.ownerName || lead.assignToName || 'Unassigned';
                   return <tr key={lead._id} className="hover:bg-sky-50/50">
                     <td className="px-4 py-4">
-                      <Link to={'/leads/' + lead._id + '?serviceType=TRA'} className="font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
+                      <Link to={'/leads/' + lead._id + '?serviceType=GENERAL'} className="font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
                       <div className="mt-1 text-xs text-slate-500">{lead.leadCode || ''}</div>
                       <div className="text-xs text-slate-500">{lead.email || lead.phone || ''}</div>
                     </td>
@@ -223,7 +240,7 @@ export default function SkillAssessment() {
                     <td className="px-4 py-4 text-sm text-slate-700"><span className="inline-flex items-center gap-2"><UserRound className="h-4 w-4 text-slate-400" />{assignee}</span></td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap gap-2">
-                        <Link to={'/leads/' + lead._id + '?serviceType=TRA'} className="rounded-md border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">Open</Link>
+                        <Link to={'/leads/' + lead._id + '?serviceType=GENERAL'} className="rounded-md border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">Open</Link>
                         <Link to={'/leads/' + lead._id + '/edit'} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</Link>
                         <button type="button" onClick={() => handleSendEmail(lead)} disabled={sendingEmailId === lead._id} aria-label="Send email" className="rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><Mail className="h-4 w-4" /></button>
                         {isCEO && <button type="button" onClick={() => handleRemoveAssessment(lead)} disabled={removingId === lead._id} className="rounded-md border border-red-200 px-2 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{removingId === lead._id ? 'Removing…' : 'Remove'}</button>}

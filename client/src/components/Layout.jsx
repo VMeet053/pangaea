@@ -71,6 +71,12 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
+      name: 'TRA',
+      path: '/leads?serviceType=TRA',
+      icon: Award,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
       name: 'EOI',
       path: '/eoi',
       icon: FileText,
@@ -203,13 +209,15 @@ export default function Layout() {
             const Icon = item.icon;
             const isEoiRoute = location.pathname.startsWith('/eoi');
             const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
-            const isActive = item.name === 'Skill Assessment'
-              ? isTraRoute || location.pathname === '/skill-assessment'
-              : item.name === 'EOI'
-                ? isEoiRoute
-              : item.name === 'Leads'
-                ? location.pathname.startsWith('/leads') && !isTraRoute
-                : location.pathname.startsWith(item.path);
+            const isActive = item.name === 'TRA'
+              ? isTraRoute
+              : item.name === 'Skill Assessment'
+                ? location.pathname === '/skill-assessment'
+                : item.name === 'EOI'
+                  ? isEoiRoute
+                  : item.name === 'Leads'
+                    ? location.pathname.startsWith('/leads') && !isTraRoute
+                    : location.pathname.startsWith(item.path);
             if (item.name === 'EOI') {
               return <div key={item.name}>
                 <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
