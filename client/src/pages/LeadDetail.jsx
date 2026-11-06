@@ -69,17 +69,59 @@ const isTraService = service => isTraAssessmentBody(
 const isTraLead = lead => isTraService(lead)
   || (lead?.services || []).some(service => typeof service === 'object' && isTraService(service));
 
+const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLead => {
+  const serviceRows = (relatedLead.services || []).filter(service => service && (typeof service === 'object' || typeof service === 'string'));
+  const rows = serviceRows.length ? serviceRows : [relatedLead];
+  return rows.map((service, serviceIndex) => {
+    const serviceRow = typeof service === 'string' ? { serviceType: service } : service;
+    const isPrimaryService = serviceIndex === 0;
+    const merged = {
+      ...relatedLead,
+      ...serviceRow,
+      id: relatedLead.id,
+      serviceType: serviceRow.serviceType || serviceRow.preferredVisa || (isPrimaryService ? relatedLead.serviceType || relatedLead.preferredVisa : '') || '',
+      preferredVisa: serviceRow.preferredVisa || (isPrimaryService ? relatedLead.preferredVisa : '') || '',
+      productLine: serviceRow.productLine || (isPrimaryService ? relatedLead.productLine : '') || '',
+      skillsAssessmentBody: serviceRow.skillsAssessmentBody || serviceRow.assessmentBody || serviceRow.mainAssessment
+        || (isPrimaryService ? relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment : '') || '',
+      admissionCourse: serviceRow.admissionCourse || serviceRow.courseName || (isPrimaryService ? relatedLead.admissionCourse || relatedLead.courseName : '') || '',
+      englishExam: serviceRow.englishExam || (isPrimaryService ? relatedLead.englishExam : '') || '',
+      englishExamCountry: serviceRow.englishExamCountry || (isPrimaryService ? relatedLead.englishExamCountry : '') || '',
+      admissionCountry: serviceRow.admissionCountry || (isPrimaryService ? relatedLead.admissionCountry : '') || '',
+      workPermitType: serviceRow.workPermitType || (isPrimaryService ? relatedLead.workPermitType : '') || '',
+      serviceIndex,
+      optionKey: `${relatedLead.id}:${serviceIndex}`,
+    };
+    return merged;
+  });
+});
+
 const formatRelatedLeadOption = relatedLead => {
-  const traService = isTraLead(relatedLead);
-  const serviceLabel = traService ? 'TRA' : (relatedLead.serviceType || 'Service');
-  const detailLabel = traService
-    ? (relatedLead.assessmentBody || relatedLead.productLine || 'Skills Assessment')
-    : (relatedLead.preferredVisa || relatedLead.visaType || serviceLabels[relatedLead.productLine] || relatedLead.productLine || 'Service');
-  const serviceWords = new Set((String(serviceLabel).match(/[a-z0-9]+/gi) || []).map(word => word.toLowerCase()));
-  const uniqueDetail = (String(detailLabel).match(/[a-z0-9]+/gi) || [])
-    .filter(word => !serviceWords.has(word.toLowerCase()))
-    .join(' ');
-  return [serviceLabel, uniqueDetail, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
+  const serviceType = String(relatedLead.serviceType || relatedLead.preferredVisa || '').trim();
+  const normalizedServiceType = ({ STUDENT: 'Student Visa', VISITOR: 'Visitor Visa', PR: 'PR Visa' })[serviceType.toUpperCase()] || serviceType;
+  const body = relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment || '';
+  const traService = isTraAssessmentBody(body) || serviceType.toUpperCase() === 'TRA';
+  const country = String(relatedLead.productLine || '').toUpperCase();
+  const countryName = ({ CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia' })[country]
+    || String(relatedLead.productLine || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
+  const label = traService ? 'TRA' : normalizedServiceType === 'Other' ? relatedLead.customServiceName || 'Other' : normalizedServiceType || 'Service';
+  const details = [];
+
+  if (traService || normalizedServiceType.toLowerCase().includes('skill assessment')) {
+    const bodyLabel = traService ? body.replace(/^TRA\s*[-–:]\s*/i, '').trim() : body;
+    if (bodyLabel) details.push(bodyLabel);
+    if (countryName && countryName !== bodyLabel) details.push(countryName);
+  } else if (normalizedServiceType === 'Admission') {
+    if (relatedLead.admissionCourse) details.push(relatedLead.admissionCourse);
+    if (relatedLead.admissionCountry) details.push(relatedLead.admissionCountry);
+  } else if (normalizedServiceType === 'English Exams') {
+    if (relatedLead.englishExam) details.push(relatedLead.englishExam);
+    if (relatedLead.englishExamCountry) details.push(relatedLead.englishExamCountry);
+  } else if (normalizedServiceType !== 'Other' && countryName) {
+    details.push(countryName);
+  }
+  if (normalizedServiceType === 'Work Permit' && relatedLead.workPermitType) details.push(relatedLead.workPermitType);
+  return [label, ...details, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
 };
 
 export default function LeadDetail() {
@@ -94,6 +136,16 @@ export default function LeadDetail() {
   const rootIsTraLead = isTraService(lead);
   const hasTraService = isTraLead(lead);
   const showTraWorkspace = (serviceView === 'TRA' && hasTraService) || (!serviceView && rootIsTraLead);
+  const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
+  const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
+  const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
+  const selectedRelatedService = relatedServiceOptions.find(option => option.id === id && (
+    Number.isInteger(requestedServiceIndex)
+      ? option.serviceIndex === requestedServiceIndex
+      : serviceView === 'TRA'
+        ? isTraAssessmentBody(option.skillsAssessmentBody) || String(option.serviceType).toUpperCase() === 'TRA'
+        : option.serviceIndex === 0
+  )) || relatedServiceOptions.find(option => option.id === id);
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -1216,16 +1268,23 @@ export default function LeadDetail() {
 
         <div className="max-w-full self-end md:self-center">
           <select
-            value={id}
-            onChange={(e) => navigate(`/leads/${e.target.value}`)}
+            aria-label="Select a client service"
+            value={selectedRelatedService?.optionKey || ''}
+            onChange={event => {
+              const option = relatedServiceOptions.find(item => item.optionKey === event.target.value);
+              if (!option) return;
+              const serviceType = String(option.serviceType || option.preferredVisa || '').toLowerCase();
+              const isTra = isTraAssessmentBody(option.skillsAssessmentBody) || serviceType === 'tra';
+              const isSkillAssessment = serviceType.includes('skill assessment') || (option.skillsAssessmentBody && !isTra);
+              if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&serviceIndex=${option.serviceIndex}`);
+              else if (isSkillAssessment) navigate(`/skill-assessment/${option.id}?serviceIndex=${option.serviceIndex}`);
+              else navigate(`/leads/${option.id}?serviceType=GENERAL&serviceIndex=${option.serviceIndex}`);
+            }}
             className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
-            {(lead.relatedLeads && lead.relatedLeads.length > 0
-              ? lead.relatedLeads
-              : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
-            ).map((r) => (
-              <option key={r.id} value={r.id}>
-                {formatRelatedLeadOption(r)}
+            {relatedServiceOptions.map(option => (
+              <option key={option.optionKey} value={option.optionKey}>
+                {formatRelatedLeadOption(option)}
               </option>
             ))}
           </select>

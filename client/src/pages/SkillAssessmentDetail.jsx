@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, Edit2, Plus, Trash2, UploadCloud } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { countries as defaultCountries } from '../lib/countries';
 import { isTraAssessmentBody, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
 
 const stages = [
@@ -28,20 +29,38 @@ const getAssessmentRows = lead => [
   { serviceType: lead?.serviceType || lead?.preferredVisa, skillsAssessmentBody: lead?.skillsAssessmentBody || lead?.assessmentBody || lead?.mainAssessment },
   ...(lead?.services || []).filter(service => service && typeof service === 'object'),
 ];
-const getAssessmentBody = lead => {
+const getAssessmentBody = (lead, serviceIndex = -1) => {
+  const selectedService = lead?.services?.[serviceIndex];
+  const selectedBody = selectedService?.skillsAssessmentBody || selectedService?.assessmentBody || selectedService?.mainAssessment;
+  if (selectedBody && !isTraAssessmentBody(selectedBody)) return selectedBody;
   const row = getAssessmentRows(lead).find(service => {
     const body = service.skillsAssessmentBody || service.assessmentBody || service.mainAssessment;
     return body && !isTraAssessmentBody(body);
   });
   return row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment || 'Skill Assessment';
 };
+const getAssessmentCountry = (lead, serviceIndex = -1) => {
+  const selectedService = lead?.services?.[serviceIndex];
+  const row = selectedService && isGenericAssessmentRow(selectedService)
+    ? selectedService
+    : getAssessmentRows(lead).find(isGenericAssessmentRow);
+  const value = String(row?.productLine || '').trim();
+  if (!value) return '';
+  const normalized = value.toUpperCase();
+  if (normalized === 'USA') return 'United States';
+  if (normalized === 'UK') return 'United Kingdom';
+  if (normalized === 'AUSTRALIA') return 'Australia';
+  if (normalized === 'EUROPE') return 'Europe';
+  return defaultCountries.find(country => country.code === normalized || country.name.toUpperCase() === normalized)?.name || value;
+};
 const isGenericAssessmentRow = row => {
   const body = row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment;
   const type = String(row?.serviceType || row?.preferredVisa || '').toLowerCase();
   return (body && !isTraAssessmentBody(body)) || (!body && type.includes('skill assessment'));
 };
-const getCourse = lead => {
-  const sources = [lead, ...(lead?.services || []).filter(service => service && typeof service === 'object')];
+const getCourse = (lead, serviceIndex = -1) => {
+  const selectedService = lead?.services?.[serviceIndex];
+  const sources = [selectedService, lead, ...(lead?.services || []).filter(service => service && typeof service === 'object')].filter(Boolean);
   for (const source of sources) {
     const value = source.programName || source.courseName || source.course || source.jobTitle || source.occupation;
     if (value) return value;
@@ -57,6 +76,9 @@ const getStatus = progress => {
 
 export default function SkillAssessmentDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
+  const serviceIndex = Number.isInteger(requestedServiceIndex) ? requestedServiceIndex : -1;
   const navigate = useNavigate();
   const { canEditLeads } = useAuth();
   const [lead, setLead] = useState(null);
@@ -93,9 +115,11 @@ export default function SkillAssessmentDetail() {
       const fetchedLead = leadResponse.data;
       const hasSkillAssessment = getAssessmentRows(fetchedLead).some(isGenericAssessmentRow);
       if (!hasSkillAssessment) throw new Error('This lead does not have a Skill Assessment service.');
-      const body = getAssessmentBody(fetchedLead);
+      const selectedService = fetchedLead.services?.[serviceIndex];
+      const selectedServiceIsGeneric = isGenericAssessmentRow(selectedService);
+      const body = getAssessmentBody(fetchedLead, serviceIndex);
       const serviceRows = (fetchedLead.services || []).filter(service => service && typeof service === 'object');
-      const credentialRow = serviceRows.find(row => isGenericAssessmentRow(row)
+      const credentialRow = (selectedServiceIsGeneric ? selectedService : null) || serviceRows.find(row => isGenericAssessmentRow(row)
         && (!row.skillsAssessmentBody || (row.skillsAssessmentBody || row.assessmentBody || row.mainAssessment) === body))
         || (isGenericAssessmentRow(fetchedLead) ? fetchedLead : null);
       const rootCredentialsBelongToBody = (fetchedLead.skillsAssessmentBody || fetchedLead.assessmentBody || fetchedLead.mainAssessment) === body
@@ -131,7 +155,7 @@ export default function SkillAssessmentDetail() {
     }
   };
 
-  useEffect(() => { loadData(); }, [id]);
+  useEffect(() => { loadData(); }, [id, serviceIndex]);
 
   const updateCredentialQuestion = (index, changes) => setCredentialDraft(current => ({
     ...current,
@@ -147,7 +171,11 @@ export default function SkillAssessmentDetail() {
       traSecurityQA: (credentialDraft.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer),
     };
     const firstQA = credentials.traSecurityQA[0] || {};
-    const matchingServiceIndex = (lead.services || []).findIndex(service => {
+    const selectedService = lead.services?.[serviceIndex];
+    const selectedServiceMatches = isGenericAssessmentRow(selectedService)
+      && (!(selectedService.skillsAssessmentBody || selectedService.assessmentBody || selectedService.mainAssessment)
+        || (selectedService.skillsAssessmentBody || selectedService.assessmentBody || selectedService.mainAssessment) === credentialDraft.body);
+    const matchingServiceIndex = selectedServiceMatches ? serviceIndex : (lead.services || []).findIndex(service => {
       if (!service || typeof service !== 'object' || !isGenericAssessmentRow(service)) return false;
       const serviceBody = service.skillsAssessmentBody || service.assessmentBody || service.mainAssessment;
       return !serviceBody || serviceBody === credentialDraft.body;
@@ -318,10 +346,11 @@ export default function SkillAssessmentDetail() {
       {canEditLeads && <div className="mb-4 flex justify-end"><Link to={`/leads/${id}/edit`} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm hover:bg-sky-50"><Edit2 className="h-4 w-4" /> Edit Lead</Link></div>}
       <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Client</p><p className="mt-1 text-sm font-semibold text-slate-900">{lead.fullName || 'Unnamed client'}</p></div>
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Assessment Body</p><p className="mt-1 text-sm font-medium text-slate-900">{getAssessmentBody(lead)}</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Assessment Body</p><p className="mt-1 text-sm font-medium text-slate-900">{getAssessmentBody(lead, serviceIndex)}</p></div>
+        {getAssessmentCountry(lead, serviceIndex) && <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Country</p><p className="mt-1 text-sm font-medium text-slate-900">{getAssessmentCountry(lead, serviceIndex)}</p></div>}
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Mobile</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '-'}</p></div>
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.email || lead.emailAddresses?.find(item => item.isPreferred)?.emailAddress || '-'}</p></div>
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Program / Course</p><p className="mt-1 text-sm font-medium text-slate-900">{getCourse(lead) || '-'}</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Program / Course</p><p className="mt-1 text-sm font-medium text-slate-900">{getCourse(lead, serviceIndex) || '-'}</p></div>
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Lead ID</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.leadCode || '-'}</p></div>
       </div>
       <form onSubmit={saveCredentials} className="mt-6 border-t border-slate-200 pt-5">
@@ -385,7 +414,7 @@ export default function SkillAssessmentDetail() {
             <div className="flex items-start gap-3"><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold text-white ${selectedStageComplete ? 'bg-emerald-600' : 'bg-amber-500'}`}>{selectedStageComplete ? <Check className="h-4 w-4" /> : selectedStageIndex + 1}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold text-slate-900">{allStagesComplete ? 'Skill Assessment complete' : selectedStage.title}</h2><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${selectedStageComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{allStagesComplete ? 'COMPLETED' : selectedStageComplete ? 'SUBMITTED' : 'IN PROGRESS'}</span></div><p className="mt-1 text-sm text-slate-600">{allStagesComplete ? 'All assessment stages are complete.' : selectedStage.description}</p></div></div>
           </section>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 p-1">
-            <div><h2 className="px-3 py-3 text-xl font-semibold text-slate-900">Step {selectedStageIndex + 1} - {selectedStage.title}</h2><p className="px-3 pb-2 text-sm text-slate-500">{getAssessmentBody(lead)}</p><p className="px-3 pb-3 text-sm text-slate-600">{selectedStageComplete ? 'This step is complete. You can still review or edit its saved factors.' : `${selectedStage.factors.length} factors in this step — update each one below or use Quick update.`}</p></div>
+            <div><h2 className="px-3 py-3 text-xl font-semibold text-slate-900">Step {selectedStageIndex + 1} - {selectedStage.title}</h2><p className="px-3 pb-2 text-sm text-slate-500">{getAssessmentBody(lead, serviceIndex)}{getAssessmentCountry(lead, serviceIndex) ? ` · ${getAssessmentCountry(lead, serviceIndex)}` : ''}</p><p className="px-3 pb-3 text-sm text-slate-600">{selectedStageComplete ? 'This step is complete. You can still review or edit its saved factors.' : `${selectedStage.factors.length} factors in this step - update each one below or use Quick update.`}</p></div>
             <div className="flex gap-2 px-3 pb-3"><button type="button" disabled={selectedStageIndex === 0} onClick={() => setSelectedStageCode(stages[selectedStageIndex - 1].code)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">← Step Back</button>{currentStageIndex >= 0 && selectedStageIndex < currentStageIndex && <button type="button" onClick={() => setSelectedStageCode(stages[currentStageIndex].code)} className="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-900">Go to Current Step →</button>}</div>
           </div>
           <div className="max-h-[65vh] space-y-3 overflow-y-auto p-2">{selectedStage.factors.map((factor, index) => {
