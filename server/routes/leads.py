@@ -1389,7 +1389,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         "skillsAssessmentBody currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
         "collegeName college courseName course courseTitle programName institutionName institution providerName qualification "
         "admissionCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
-        "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress stage currentStage "
+        "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress skillAssessmentProgress stage currentStage "
         "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
     ).split()
     projection = {field: 1 for field in summary_fields} if view == "summary" else None
@@ -2332,9 +2332,26 @@ def update_lead(
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Lead not found")
 
-    if is_tra_lead({**lead, **update_dict}):
+    if "skillAssessmentProgress" in update_dict:
+        assessment_sources = [lead, *(lead.get("services") or [])]
+        has_non_tra_assessment = any(
+            isinstance(source, dict)
+            and (body := source.get("skillsAssessmentBody") or source.get("assessmentBody") or source.get("mainAssessment"))
+            and not is_tra_assessment_body(body)
+            for source in assessment_sources
+        )
+        if has_non_tra_assessment:
+            db.activities.insert_one({
+                "leadId": ObjectId(lead_id),
+                "userId": ObjectId(str(current_user["_id"])),
+                "type": "SKILL_ASSESSMENT",
+                "body": f"Skill Assessment progress updated for {lead.get('fullName') or 'client'}.",
+                "createdAt": datetime.now(timezone.utc),
+            })
+
+    if is_tra_lead({**lead, **update_dict}) and any(field != "skillAssessmentProgress" for field in update_dict if field != "updatedAt"):
         name = (update_dict.get("fullName") or lead.get("fullName") or "TRA client").strip()
-        changed_fields = [key for key in update_dict if key != "updatedAt"]
+        changed_fields = [key for key in update_dict if key not in {"updatedAt", "skillAssessmentProgress"}]
         if changed_fields:
             if "traProgress" in changed_fields:
                 message = f"TRA progress updated: {name}"
@@ -2402,6 +2419,8 @@ def _remove_assessment_services(lead_id, current_user, is_target_service, servic
     if clear_tra_data:
         updates.update({field: None for field in tra_fields})
         updates.update({"traSecurityQA": [], "traProgress": {}, "traDetails": {}})
+    if service_label == "Skill Assessment":
+        updates["skillAssessmentProgress"] = {}
     if isinstance(lead.get("services"), list):
         updates["services"] = remaining_services
 

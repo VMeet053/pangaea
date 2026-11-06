@@ -30,6 +30,7 @@ import Admissions from './pages/Admissions';
 import AdmissionDetail from './pages/AdmissionDetail';
 import CollegesCourses from './pages/CollegesCourses';
 import SkillAssessment from './pages/SkillAssessment';
+import SkillAssessmentDetail from './pages/SkillAssessmentDetail';
 
 function App() {
   return (
@@ -48,6 +49,7 @@ function App() {
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
               <Route path="/skill-assessment" element={<SkillAssessment />} />
+              <Route path="/skill-assessment/:id" element={<SkillAssessmentDetail />} />
               <Route path="/admissions" element={<Admissions />} />
               <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />

@@ -212,7 +212,7 @@ export default function Layout() {
             const isActive = item.name === 'TRA'
               ? isTraRoute
               : item.name === 'Skill Assessment'
-                ? location.pathname === '/skill-assessment'
+                ? location.pathname === '/skill-assessment' || location.pathname.startsWith('/skill-assessment/')
                 : item.name === 'EOI'
                   ? isEoiRoute
                   : item.name === 'Leads'

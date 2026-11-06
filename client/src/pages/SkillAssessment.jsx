@@ -44,10 +44,10 @@ const getAssessmentBody = lead => {
 };
 
 const getAssessmentStatus = lead => {
-  const stageValues = Object.values(lead?.traProgress?.stages || {}).flatMap(stage => Object.values(stage || {}));
-  const completedCount = stageValues.filter(item => ['Completed', 'Not Applicable'].includes(item?.status)).length;
-  if (stageValues.length && completedCount === stageValues.length) return 'Completed';
-  if (completedCount || lead?.traProgress?.currentStage) return 'In Progress';
+  const progress = lead?.skillAssessmentProgress || {};
+  const stageValues = Object.values(progress.stages || {}).flatMap(stage => Object.values(stage || {}));
+  if (stageValues.length && stageValues.every(item => ['Completed', 'Not Applicable'].includes(item?.status))) return 'Completed';
+  if (stageValues.some(item => item?.status && item.status !== 'Pending') || progress.currentStage) return 'In Progress';
   return 'Not Started';
 };
 
@@ -229,7 +229,7 @@ export default function SkillAssessment() {
                   const assignee = lead.ownerName || lead.assignToName || 'Unassigned';
                   return <tr key={lead._id} className="hover:bg-sky-50/50">
                     <td className="px-4 py-4">
-                      <Link to={'/leads/' + lead._id + '?serviceType=GENERAL'} className="font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
+                      <Link to={'/skill-assessment/' + lead._id} className="font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
                       <div className="mt-1 text-xs text-slate-500">{lead.leadCode || ''}</div>
                       <div className="text-xs text-slate-500">{lead.email || lead.phone || ''}</div>
                     </td>
@@ -240,7 +240,7 @@ export default function SkillAssessment() {
                     <td className="px-4 py-4 text-sm text-slate-700"><span className="inline-flex items-center gap-2"><UserRound className="h-4 w-4 text-slate-400" />{assignee}</span></td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap gap-2">
-                        <Link to={'/leads/' + lead._id + '?serviceType=GENERAL'} className="rounded-md border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">Open</Link>
+                        <Link to={'/skill-assessment/' + lead._id} className="rounded-md border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">Open</Link>
                         <Link to={'/leads/' + lead._id + '/edit'} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</Link>
                         <button type="button" onClick={() => handleSendEmail(lead)} disabled={sendingEmailId === lead._id} aria-label="Send email" className="rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><Mail className="h-4 w-4" /></button>
                         {isCEO && <button type="button" onClick={() => handleRemoveAssessment(lead)} disabled={removingId === lead._id} className="rounded-md border border-red-200 px-2 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{removingId === lead._id ? 'Removing…' : 'Remove'}</button>}

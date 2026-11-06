@@ -334,6 +334,7 @@ class LeadCreate(BaseModel):
     secondaryApplicants: Optional[List[SecondaryApplicant]] = []
     services: Optional[List[LeadService]] = []
     traProgress: Optional[dict] = None
+    skillAssessmentProgress: Optional[dict] = None
     model_config = {"extra": "ignore"}
 
 class LeadUpdate(BaseModel):
@@ -350,6 +351,7 @@ class LeadUpdate(BaseModel):
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
     traSecurityQA: Optional[List[dict]] = None
+    skillAssessmentProgress: Optional[dict] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: Optional[str] = None
