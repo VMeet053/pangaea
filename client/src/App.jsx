@@ -29,6 +29,7 @@ import EoiTracking from './pages/EoiTracking';
 import Admissions from './pages/Admissions';
 import AdmissionDetail from './pages/AdmissionDetail';
 import CollegesCourses from './pages/CollegesCourses';
+import SkillAssessment from './pages/SkillAssessment';
 
 function App() {
   return (
@@ -46,7 +47,7 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
-              <Route path="/skill-assessment" element={<Leads />} />
+              <Route path="/skill-assessment" element={<SkillAssessment />} />
               <Route path="/admissions" element={<Admissions />} />
               <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />

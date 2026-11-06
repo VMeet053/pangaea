@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Trash2, MoreVertical, Users, User, Download, Phone, Mail, Calendar, ChevronLeft, ChevronRight, Edit, FileText, ArrowRightLeft, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuth } from '../lib/AuthContext';
@@ -250,11 +250,9 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
 }
 
 export default function Leads() {
-  const location = useLocation();
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
-  const traOnly = location.pathname === '/skill-assessment'
-    || searchParams.get('serviceType')?.toUpperCase() === 'TRA';
+  const traOnly = searchParams.get('serviceType')?.toUpperCase() === 'TRA';
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
