@@ -46,6 +46,7 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/skill-assessment" element={<Leads />} />
               <Route path="/admissions" element={<Admissions />} />
               <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />

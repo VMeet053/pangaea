@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Trash2, MoreVertical, Users, User, Download, Phone, Mail, Calendar, ChevronLeft, ChevronRight, Edit, FileText, ArrowRightLeft, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuth } from '../lib/AuthContext';
@@ -218,7 +218,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
           <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</td></tr> : error ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</td></tr> : leads.map(lead => {
+          {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading Skill Assessment clients…</td></tr> : error ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No Skill Assessment clients found.</td></tr> : leads.map(lead => {
             const visa = getTraValue(lead, ['currentVisaType', 'visaSubclass', 'visaSubClass', 'visaType', 'visa']);
             const expiryDate = lead.visaExpiryDate ? new Date(lead.visaExpiryDate) : null;
             const expiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? format(expiryDate, 'dd MMM yyyy') : '';
@@ -250,9 +250,11 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
 }
 
 export default function Leads() {
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const statusParam = searchParams.get('status');
-  const traOnly = searchParams.get('serviceType')?.toUpperCase() === 'TRA';
+  const traOnly = location.pathname === '/skill-assessment'
+    || searchParams.get('serviceType')?.toUpperCase() === 'TRA';
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -455,12 +457,12 @@ export default function Leads() {
     <div className="space-y-4">
       {/* Breadcrumb */}
       <div className="text-sm text-slate-500">
-        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">{traOnly ? 'TRA CLIENTS' : 'LEAD LIST'}</span>
+        <span>🏠</span> / <span>Lead</span> / <span className="font-semibold text-slate-800">{traOnly ? 'SKILL ASSESSMENT' : 'LEAD LIST'}</span>
       </div>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        {traOnly ? <h1 className="text-lg font-bold text-slate-800">TRA Clients</h1> : <div className="flex items-center space-x-6">
+        {traOnly ? <h1 className="text-lg font-bold text-slate-800">Skill Assessment</h1> : <div className="flex items-center space-x-6">
           <button
             onClick={() => { setActiveTab('all'); setCurrentPage(1); }}
             className={`flex items-center space-x-2 pb-1 border-b-2 transition-colors ${activeTab === 'all' ? 'border-sky-600 text-sky-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}

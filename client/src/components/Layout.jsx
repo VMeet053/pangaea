@@ -65,8 +65,8 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
-      name: 'TRA',
-      path: '/leads?serviceType=TRA',
+      name: 'Skill Assessment',
+      path: '/skill-assessment',
       icon: Award,
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
@@ -203,8 +203,8 @@ export default function Layout() {
             const Icon = item.icon;
             const isEoiRoute = location.pathname.startsWith('/eoi');
             const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
-            const isActive = item.name === 'TRA'
-              ? isTraRoute
+            const isActive = item.name === 'Skill Assessment'
+              ? isTraRoute || location.pathname === '/skill-assessment'
               : item.name === 'EOI'
                 ? isEoiRoute
               : item.name === 'Leads'
