@@ -1386,7 +1386,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
     summary_fields = (
         "leadNo leadCode fullName firstName lastName email emailAddresses phone phoneNumbers "
         "productLine serviceType preferredVisa serviceName customServiceName workPermitType "
-        "skillsAssessmentBody currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
+        "skillsAssessmentBody assessmentBody mainAssessment currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
         "collegeName college courseName course courseTitle programName institutionName institution providerName qualification "
         "admissionCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
         "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress skillAssessmentProgress stage currentStage "
@@ -1408,6 +1408,7 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         ]
         nested_fields.extend((
             "services.serviceType", "services.productLine", "services.skillsAssessmentBody",
+            "services.assessmentBody", "services.mainAssessment",
             "services.customServiceName", "services.workPermitType", "services.qualification",
         ))
         projection.update({field: 1 for field in nested_fields})

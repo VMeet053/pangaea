@@ -8,7 +8,7 @@ import { isTraAssessmentBody } from '../lib/traOptions';
 const getAssessmentRows = lead => [
   {
     serviceType: lead?.serviceType || lead?.preferredVisa,
-    skillsAssessmentBody: lead?.skillsAssessmentBody || lead?.assessmentBody,
+    skillsAssessmentBody: lead?.skillsAssessmentBody || lead?.assessmentBody || lead?.mainAssessment,
   },
   ...(lead?.services || []).filter(service => typeof service === 'object'),
 ];
