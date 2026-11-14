@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException,
 from fastapi.responses import Response
 
 from middleware.auth import get_current_user, get_lead_scope_query
-from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _eoi_number as _eoi_pdf_number, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope, delete_eoi_record as _delete_pdf_eoi_record
+from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _eoi_number as _eoi_pdf_number, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope
 from utils.db import db
 from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
 from utils.email_utils import send_reminder_email
@@ -1262,11 +1262,32 @@ def get_tracking_record(record_id: str, current_user=Depends(get_current_user)):
 
 @router.delete("/records/{record_id}")
 def delete_tracking_record(record_id: str, current_user=Depends(get_current_user)):
-    record = _get_record(record_id, current_user)
+    try:
+        record = _get_record(record_id, current_user)
+    except HTTPException as lookup_error:
+        if lookup_error.status_code != 404:
+            raise
+        try:
+            source_pdf_id = ObjectId(record_id)
+        except (InvalidId, TypeError, ValueError):
+            raise lookup_error
+        source_pdf = db.eoiRecords.find_one({"_id": source_pdf_id, **_pdf_scope(current_user)})
+        if not source_pdf:
+            raise lookup_error
+        trash_id = archive_eoi_record(source_pdf, "eoiRecords", current_user)
+        return {"message": "EOI record moved to Trash", "trashId": trash_id}
+
     source_pdf_id = record.get("sourcePdfId")
     if source_pdf_id:
-        # PDF-imported EOIs are one logical record across the upload and tracking collections.
-        return _delete_pdf_eoi_record(str(source_pdf_id), current_user)
+        try:
+            source_pdf_oid = ObjectId(str(source_pdf_id))
+        except (InvalidId, TypeError, ValueError):
+            source_pdf_oid = None
+        source_pdf = db.eoiRecords.find_one({"_id": source_pdf_oid, **_pdf_scope(current_user)}) if source_pdf_oid else None
+        if source_pdf:
+            trash_id = archive_eoi_record(source_pdf, "eoiRecords", current_user)
+            return {"message": "EOI record moved to Trash", "trashId": trash_id}
+        # Some imported rows have a stale sourcePdfId; keep the tracking record restorable anyway.
     trash_id = archive_eoi_record(record, "eoiTracking", current_user)
     return {"message": "EOI tracking record moved to Trash", "trashId": trash_id}
 
