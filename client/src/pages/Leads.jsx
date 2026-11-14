@@ -189,7 +189,7 @@ const getTraServiceFee = lead => {
 };
 
 function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, isCEO, handleRemoveTraService, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen, removingTraServiceId }) {
-  const headers = ['Client Name', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees', 'Actions'];
+  const headers = ['Client Name', 'Created Date', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees', 'Actions'];
   const [menuPosition, setMenuPosition] = React.useState(null);
   const menuButtonRef = React.useRef(null);
   React.useEffect(() => {
@@ -214,7 +214,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
   }, [openMenuId, isCEO]);
   return <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
     <div className="overflow-x-auto overflow-y-visible">
-      <table className="w-full min-w-[1050px] border-collapse text-left">
+      <table className="w-full min-w-[1180px] border-collapse text-left">
         <thead className="bg-slate-50">
           <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
         </thead>
@@ -226,6 +226,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
             const stage = lead.traProgress?.currentStage || lead.stage || lead.currentStage || 'PSA';
             return <tr key={lead._id} className="hover:bg-sky-50/40">
               <td className="px-5 py-4"><Link to={`/leads/${lead._id}?serviceType=TRA`} className="font-medium text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link><div className="mt-1 text-xs text-slate-500">{lead.email || ''}</div><div className="text-xs text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div></td>
+              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700"><span title={lead.createdTimeZone || 'UTC'}>{formatLeadCreatedAt(lead.createdAt, lead.createdTimeZone)}</span></td>
               <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</td>
               <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']) || '—'}</td>
               <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['courseName', 'course', 'courseTitle', 'programName']) || '—'}</td>
@@ -541,8 +542,9 @@ export default function Leads() {
 
       {/* Table */}
       {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
-        <div className="hidden xl:grid xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
+        <div className="hidden xl:grid xl:grid-cols-[minmax(100px,0.9fr)_minmax(130px,1.1fr)_minmax(165px,1.5fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
+          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Created Date</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Services</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Status</div>
@@ -564,7 +566,7 @@ export default function Leads() {
             paginatedLeads.map((lead, idx) => (
               <div
                 key={lead._id}
-                className="grid grid-cols-1 xl:grid-cols-[minmax(105px,1fr)_minmax(165px,1.6fr)_minmax(170px,1.6fr)_110px_100px_190px] px-4 py-4 hover:bg-sky-50/50 transition-colors items-start xl:items-center gap-3 xl:gap-2 border-b border-slate-100"
+                className="grid grid-cols-1 xl:grid-cols-[minmax(100px,0.9fr)_minmax(130px,1.1fr)_minmax(165px,1.5fr)_minmax(170px,1.6fr)_110px_100px_190px] px-4 py-4 hover:bg-sky-50/50 transition-colors items-start xl:items-center gap-3 xl:gap-2 border-b border-slate-100"
                 style={{ borderLeft: '3px solid #C084FC' }}
               >
                 {/* LEAD */}
@@ -575,10 +577,13 @@ export default function Leads() {
                     </span>
                     <span className="xl:hidden text-[10px] bg-slate-100 px-2 py-0.5 rounded text-slate-500 font-semibold">{formatSource(lead.source)}</span>
                   </div>
-                  <div className="text-[11px] text-slate-500 font-medium">
-                    <span title={lead.createdTimeZone || 'UTC'}>{formatLeadCreatedAt(lead.createdAt, lead.createdTimeZone)}</span>
-                  </div>
                   <div className="hidden xl:block text-[11px] text-slate-400 font-semibold">{formatSource(lead.source)}</div>
+                </div>
+
+                {/* CREATED DATE */}
+                <div className="xl:col-span-1 space-y-1">
+                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Created Date</div>
+                  <div className="text-xs text-slate-600"><span title={lead.createdTimeZone || 'UTC'}>{formatLeadCreatedAt(lead.createdAt, lead.createdTimeZone)}</span></div>
                 </div>
 
                 {/* CLIENT */}

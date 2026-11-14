@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { RotateCcw, Trash2, X, ArchiveRestore, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 
-const CATEGORIES = ['All', 'Leads', 'Finance', 'Documents', 'Appointments', 'Branches', 'Users', 'Immigration Cases'];
+const CATEGORIES = ['All', 'Leads', 'Finance', 'Documents', 'Appointments', 'Branches', 'Users', 'Immigration Cases', 'EOI'];
 
 const formatLabel = key => key.replace(/([A-Z])/g, ' $1').replace(/^./, value => value.toUpperCase());
 const displayValue = value => {

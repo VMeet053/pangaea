@@ -18,10 +18,11 @@ from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException,
 from fastapi.responses import Response
 
 from middleware.auth import get_current_user, get_lead_scope_query
-from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _delete_gridfs_file as _delete_pdf_gridfs_file, _eoi_number as _eoi_pdf_number, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope, delete_eoi_record as _delete_pdf_eoi_record
+from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _eoi_number as _eoi_pdf_number, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope, delete_eoi_record as _delete_pdf_eoi_record
 from utils.db import db
 from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
 from utils.email_utils import send_reminder_email
+from utils.trash import archive_eoi_alert, archive_eoi_record
 
 
 router = APIRouter(prefix="/api/eoi/tracking", tags=["eoi-tracking"])
@@ -1266,23 +1267,8 @@ def delete_tracking_record(record_id: str, current_user=Depends(get_current_user
     if source_pdf_id:
         # PDF-imported EOIs are one logical record across the upload and tracking collections.
         return _delete_pdf_eoi_record(str(source_pdf_id), current_user)
-
-    tracking_id_values = [record["_id"], str(record["_id"])]
-    linked_alerts = list(db.eoiTrackingAlerts.find({"eoiId": {"$in": tracking_id_values}}, {"_id": 1}))
-    alert_id_values = [item["_id"] for item in linked_alerts]
-    alert_id_values += [str(item_id) for item_id in alert_id_values]
-
-    for evidence in record.get("evidence") or []:
-        _delete_pdf_gridfs_file(evidence.get("id"))
-
-    db.eoiNotificationLog.delete_many({"$or": [
-        {"eoiId": {"$in": tracking_id_values}},
-        {"alertId": {"$in": alert_id_values}},
-    ]})
-    db.eoiTrackingAlerts.delete_many({"eoiId": {"$in": tracking_id_values}})
-    db.eoiCalculationHistory.delete_many({"eoiId": {"$in": tracking_id_values}})
-    db.eoiTracking.delete_one({"_id": record["_id"]})
-    return {"message": "EOI tracking record and its evidence, alerts and history deleted"}
+    trash_id = archive_eoi_record(record, "eoiTracking", current_user)
+    return {"message": "EOI tracking record moved to Trash", "trashId": trash_id}
 
 
 @router.put("/records/{record_id}")
@@ -1473,10 +1459,8 @@ def _get_alert(alert_id, user):
 @router.delete("/alerts/{alert_id}")
 def delete_tracking_alert(alert_id: str, current_user=Depends(get_current_user)):
     alert = _get_alert(alert_id, current_user)
-    alert_id_values = [alert["_id"], str(alert["_id"])]
-    db.eoiNotificationLog.delete_many({"alertId": {"$in": alert_id_values}})
-    db.eoiTrackingAlerts.delete_one({"_id": alert["_id"]})
-    return {"message": "EOI alert deleted"}
+    trash_id = archive_eoi_alert(alert, current_user)
+    return {"message": "EOI alert moved to Trash", "trashId": trash_id}
 
 
 def _validate_assignee(assignee_id, current_user):

@@ -302,7 +302,7 @@ export default function Eoi() {
 
   const deleteRecord = async (event, record) => {
     event.stopPropagation();
-    if (!window.confirm(`Delete ${record.fileName}? The saved PDF and its details will be permanently removed.`)) return;
+    if (!window.confirm(`Move ${record.fileName} and its EOI details to Trash? You can restore it later.`)) return;
 
     setDeletingId(record._id);
     setError('');
@@ -312,7 +312,7 @@ export default function Eoi() {
         setSelectedRecord(null);
         setFields([]);
       }
-      setNotice(`${record.fileName} was deleted.`);
+      setNotice(`${record.fileName} was moved to Trash.`);
       const nextPage = records.length === 1 && currentPage > 1 ? currentPage - 1 : currentPage;
       if (nextPage !== currentPage) setCurrentPage(nextPage);
       else await loadRecords(currentPage);

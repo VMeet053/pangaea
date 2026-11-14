@@ -4,6 +4,7 @@ from pathlib import Path
 import gridfs
 from fastapi import APIRouter, Body, Depends, HTTPException
 from bson import ObjectId
+from bson.errors import InvalidId
 
 from middleware.auth import get_current_user
 from utils.db import db
@@ -11,7 +12,7 @@ from utils.trash import restore_trash_item, serialize_trash
 
 router = APIRouter(prefix="/api/trash", tags=["trash"])
 
-CATEGORIES = {"Leads", "Finance", "Documents", "Appointments", "Branches", "Users", "Immigration Cases"}
+CATEGORIES = {"Leads", "Finance", "Documents", "Appointments", "Branches", "Users", "Immigration Cases", "EOI"}
 
 
 def _require_ceo(user):
@@ -51,27 +52,48 @@ def restore_item(item_id: str, current_user=Depends(get_current_user)):
 
 
 def _delete_archived_document_file(item):
-    if item.get("originalCollection") != "documents":
-        return
-
+    collection_name = item.get("originalCollection")
     record = item.get("recordData") or {}
-    grid_file_id = record.get("gridFsId")
-    if grid_file_id:
-        try:
-            gridfs.GridFS(db).delete(grid_file_id)
-        except gridfs.errors.NoFile:
-            pass
+    related = item.get("relatedData") or {}
 
-    stored_path = record.get("storedPath")
-    if not stored_path:
+    if collection_name == "documents":
+        grid_file_id = record.get("gridFsId")
+        if grid_file_id:
+            try:
+                gridfs.GridFS(db).delete(grid_file_id)
+            except gridfs.errors.NoFile:
+                pass
+
+        stored_path = record.get("storedPath")
+        if stored_path:
+            upload_dir = Path("/tmp/uploads" if os.environ.get("VERCEL") else Path(__file__).resolve().parents[2] / "public" / "uploads").resolve()
+            file_path = (upload_dir / str(stored_path)).resolve()
+            if upload_dir not in file_path.parents:
+                raise HTTPException(status_code=400, detail="Invalid archived document path")
+            if file_path.is_file():
+                file_path.unlink()
+
+    if collection_name not in {"eoiRecords", "eoiTracking", "eoiTrackingAlerts"} and not any(
+        name in {"eoiRecords", "eoiTracking", "eoiTrackingAlerts"} for name in related
+    ):
         return
 
-    upload_dir = Path("/tmp/uploads" if os.environ.get("VERCEL") else Path(__file__).resolve().parents[2] / "public" / "uploads").resolve()
-    file_path = (upload_dir / str(stored_path)).resolve()
-    if upload_dir not in file_path.parents:
-        raise HTTPException(status_code=400, detail="Invalid archived document path")
-    if file_path.is_file():
-        file_path.unlink()
+    documents = {collection_name: [record]}
+    for name, items in related.items():
+        documents.setdefault(name, []).extend(items)
+    file_ids = []
+    for name, items in documents.items():
+        if name == "eoiTracking":
+            file_ids.extend(evidence.get("id") for row in items for evidence in (row.get("evidence") or []))
+        elif name == "eoiRecords":
+            for row in items:
+                file_ids.append(row.get("gridFsId"))
+                file_ids.append((row.get("pointsPdf") or {}).get("gridFsId"))
+    for file_id in filter(None, file_ids):
+        try:
+            gridfs.GridFS(db).delete(file_id if isinstance(file_id, ObjectId) else ObjectId(str(file_id)))
+        except (gridfs.errors.NoFile, InvalidId, TypeError, ValueError, KeyError):
+            pass
 
 
 def _permanently_delete_trash_items(items):
