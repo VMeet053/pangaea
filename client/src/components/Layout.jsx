@@ -64,7 +64,7 @@ export default function Layout() {
         .catch(() => {});
     };
     refreshUnreadCount();
-    const interval = window.setInterval(refreshUnreadCount, 60000);
+    const interval = window.setInterval(refreshUnreadCount, 30000);
     window.addEventListener('announcements:updated', refreshUnreadCount);
     return () => {
       active = false;

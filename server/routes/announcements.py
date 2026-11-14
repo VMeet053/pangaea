@@ -71,7 +71,7 @@ def create_announcement(payload: AnnouncementCreate, current_user=Depends(get_cu
         "createdBy": ObjectId(created_by),
         "createdByName": current_user.get("name") or "Pangaea CEO",
         "createdAt": datetime.now(timezone.utc),
-        "readBy": [created_by],
+        "readBy": [],
     })
     return {"id": str(result.inserted_id)}
 
