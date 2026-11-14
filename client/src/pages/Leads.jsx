@@ -544,8 +544,8 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
-        <div className="hidden xl:grid xl:grid-cols-[minmax(75px,0.75fr)_minmax(95px,0.9fr)_minmax(140px,1.3fr)_minmax(140px,1.3fr)_minmax(90px,0.75fr)_95px_85px_160px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
+      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="rounded-xl border border-sky-100 bg-white shadow-sm">
+        <div className="hidden xl:grid xl:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] bg-amber-50 border-b border-amber-200 px-4 py-4 2xl:px-5 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Created Date</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
@@ -570,7 +570,7 @@ export default function Leads() {
             paginatedLeads.map((lead, idx) => (
               <div
                 key={lead._id}
-                className="grid grid-cols-1 xl:grid-cols-[minmax(75px,0.75fr)_minmax(95px,0.9fr)_minmax(140px,1.3fr)_minmax(140px,1.3fr)_minmax(90px,0.75fr)_95px_85px_160px] px-4 py-4 hover:bg-sky-50/50 transition-colors items-start xl:items-center gap-3 xl:gap-2 border-b border-slate-100"
+                className="grid grid-cols-1 xl:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] px-4 py-5 2xl:px-5 hover:bg-sky-50/60 transition-colors items-start xl:items-center gap-4 xl:gap-2 2xl:gap-3"
                 style={{ borderLeft: '3px solid #C084FC' }}
               >
                 {/* LEAD */}
@@ -650,7 +650,9 @@ export default function Leads() {
                 {/* SOURCE */}
                 <div className="xl:col-span-1 space-y-1 min-w-0">
                   <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Source</div>
-                  <div className="text-xs text-slate-600 font-semibold">{formatSource(lead.source)}</div>
+                  <span className="inline-flex max-w-full items-center rounded-full border border-sky-100 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">
+                    <span className="truncate">{formatSource(lead.source)}</span>
+                  </span>
                 </div>
 
                 {/* STATUS */}
@@ -762,7 +764,7 @@ export default function Leads() {
 
         {/* Pagination */}
         {!loading && filteredLeads.length > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-3 bg-slate-50 border-t border-slate-200 gap-3 rounded-b-xl">
+          <div className="flex flex-col sm:flex-row items-center justify-between px-5 py-4 bg-slate-50 border-t border-slate-200 gap-3 rounded-b-xl">
             <span className="text-sm text-slate-600">
               Showing {(currentPage - 1) * perPage + 1} to {Math.min(currentPage * perPage, filteredLeads.length)} of {filteredLeads.length} Entries
             </span>
