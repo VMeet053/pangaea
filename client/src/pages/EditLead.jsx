@@ -146,6 +146,7 @@ export default function EditLead() {
     lastName: '',
     gender: '',
     dateOfBirth: '',
+    source: '',
     visaExpiryDate: '',
     maritalStatus: '',
     passportNumber: '',
@@ -411,6 +412,7 @@ export default function EditLead() {
         setFormData(prev => ({
           ...prev,
           ...lead,
+          source: lead.source || loadedServices[0]?.source || 'WEBSITE',
           traId: lead.traId || rootAssessmentService?.traId || '',
           traPassword: lead.traPassword || rootAssessmentService?.traPassword || '',
           traSecurityQuestion: lead.traSecurityQuestion || rootAssessmentService?.traSecurityQuestion || '',
@@ -844,7 +846,6 @@ export default function EditLead() {
         if (!srv.assignTo) newErrors[`service_${idx}_assignTo`] = 'Required';
         if (!srv.leadStatus) newErrors[`service_${idx}_leadStatus`] = 'Required';
         if (!srv.leadQuality) newErrors[`service_${idx}_leadQuality`] = 'Required';
-        if (!srv.source) newErrors[`service_${idx}_source`] = 'Required';
       });
     } else if (tabIndex === 3) {
       formData.secondaryApplicants.forEach((sa, index) => {
@@ -888,10 +889,11 @@ export default function EditLead() {
     setGlobalError('');
 
     const services = formData.services.map(service => {
-      if (service.serviceType !== 'TRA') return service;
+      if (service.serviceType !== 'TRA') return { ...service, source: formData.source || service.source || '' };
       const hasCredentials = Boolean(service.skillsAssessmentBody && service.skillsAssessmentBody === formData.skillsAssessmentBody);
       return {
         ...service,
+        source: formData.source || service.source || '',
         productLine: isTraAssessmentBody(service.skillsAssessmentBody) ? 'AUSTRALIA' : service.productLine,
         serviceType: getAssessmentServiceType(service.skillsAssessmentBody),
         ...(hasCredentials ? {
@@ -930,7 +932,7 @@ export default function EditLead() {
       ownerId: primaryService.assignTo,
       leadStatus: primaryService.leadStatus,
       leadQuality: primaryService.leadQuality,
-      source: primaryService.source,
+      source: formData.source || primaryService.source || '',
       notes: primaryService.comments,
     };
 
@@ -1038,10 +1040,24 @@ export default function EditLead() {
               {errors.gender && <span className="text-xs text-red-500 mt-1 block">{errors.gender}</span>}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               <div>
                 <label className={labelClass}>Date of Birth</label>
                 <input type="date" name="dateOfBirth" value={formData.dateOfBirth} onChange={handleChange} className={getInputClass('dateOfBirth')} />
+              </div>
+              <div>
+                <label className={labelClass}>Lead Source</label>
+                <select name="source" value={formData.source} onChange={handleChange} className={getInputClass('source')}>
+                  <option value="">Select Source</option>
+                  <option value="WEBSITE">Website</option>
+                  <option value="REFERRAL">Referral</option>
+                  <option value="WALK_IN">Walk In</option>
+                  <option value="SOCIAL">Social Media</option>
+                  <option value="PAID_ADS">Paid Ads</option>
+                  <option value="OTHER">Other</option>
+                  {formData.source === 'PARTNER' && <option value="PARTNER">Partner</option>}
+                  {formData.source === 'EVENT' && <option value="EVENT">Event</option>}
+                </select>
               </div>
               <div>
                 <label className={labelClass}>Visa Expiry Date</label>
@@ -1777,18 +1793,6 @@ export default function EditLead() {
                       <option value="Hot">Hot</option>
                       <option value="Warm">Warm</option>
                       <option value="Cold">Cold</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelClass}>*Lead Source</label>
-                    <select value={srv.source} onChange={(e) => handleServiceChange(idx, 'source', e.target.value)} className={getInputClass(`service_${idx}_source`)}>
-                      <option value="">Select Source</option>
-                      <option value="WEBSITE">Website</option>
-                      <option value="WALK_IN">Walk-in</option>
-                      <option value="REFERRAL">Referral</option>
-                      <option value="PARTNER">Partner</option>
-                      <option value="SOCIAL">Social Media</option>
-                      <option value="EVENT">Event</option>
                     </select>
                   </div>
                   <div>

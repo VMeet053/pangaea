@@ -64,6 +64,7 @@ const formatServiceLabel = (service, fallback = {}) => {
 
 const formatSource = (src) => {
   if (!src) return 'N/A';
+  if (src === 'SOCIAL') return 'Social Media';
   return src.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 };
 
@@ -508,10 +509,12 @@ export default function Leads() {
             <select value={sourceFilter} onChange={e => { setSourceFilter(e.target.value); setCurrentPage(1); }} className="w-full text-sm border border-slate-200 rounded-lg py-2 px-3 focus:ring-sky-500 focus:border-sky-500">
               <option value="">View All Source</option>
               <option value="WEBSITE">Website</option>
-              <option value="WALK_IN">Walk-in</option>
               <option value="REFERRAL">Referral</option>
-              <option value="PARTNER">Partner</option>
+              <option value="WALK_IN">Walk In</option>
               <option value="SOCIAL">Social Media</option>
+              <option value="PAID_ADS">Paid Ads</option>
+              <option value="OTHER">Other</option>
+              <option value="PARTNER">Partner</option>
               <option value="EVENT">Event</option>
             </select>
           </div>
@@ -542,11 +545,12 @@ export default function Leads() {
 
       {/* Table */}
       {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="bg-white rounded-xl shadow-sm border border-sky-100">
-        <div className="hidden xl:grid xl:grid-cols-[minmax(100px,0.9fr)_minmax(130px,1.1fr)_minmax(165px,1.5fr)_minmax(170px,1.6fr)_110px_100px_190px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
+        <div className="hidden xl:grid xl:grid-cols-[minmax(75px,0.75fr)_minmax(95px,0.9fr)_minmax(140px,1.3fr)_minmax(140px,1.3fr)_minmax(90px,0.75fr)_95px_85px_160px] bg-amber-50 border-b border-amber-200 px-4 py-3 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Created Date</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Services</div>
+          <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Source</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Status</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Transfer</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider text-right">Actions</div>
@@ -566,7 +570,7 @@ export default function Leads() {
             paginatedLeads.map((lead, idx) => (
               <div
                 key={lead._id}
-                className="grid grid-cols-1 xl:grid-cols-[minmax(100px,0.9fr)_minmax(130px,1.1fr)_minmax(165px,1.5fr)_minmax(170px,1.6fr)_110px_100px_190px] px-4 py-4 hover:bg-sky-50/50 transition-colors items-start xl:items-center gap-3 xl:gap-2 border-b border-slate-100"
+                className="grid grid-cols-1 xl:grid-cols-[minmax(75px,0.75fr)_minmax(95px,0.9fr)_minmax(140px,1.3fr)_minmax(140px,1.3fr)_minmax(90px,0.75fr)_95px_85px_160px] px-4 py-4 hover:bg-sky-50/50 transition-colors items-start xl:items-center gap-3 xl:gap-2 border-b border-slate-100"
                 style={{ borderLeft: '3px solid #C084FC' }}
               >
                 {/* LEAD */}
@@ -575,9 +579,7 @@ export default function Leads() {
                     <span className="text-sm font-bold text-slate-800">
                       {lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}
                     </span>
-                    <span className="xl:hidden text-[10px] bg-slate-100 px-2 py-0.5 rounded text-slate-500 font-semibold">{formatSource(lead.source)}</span>
                   </div>
-                  <div className="hidden xl:block text-[11px] text-slate-400 font-semibold">{formatSource(lead.source)}</div>
                 </div>
 
                 {/* CREATED DATE */}
@@ -643,6 +645,12 @@ export default function Leads() {
                       <span key={service} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{service}</span>
                     ))}
                   </div>
+                </div>
+
+                {/* SOURCE */}
+                <div className="xl:col-span-1 space-y-1 min-w-0">
+                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Source</div>
+                  <div className="text-xs text-slate-600 font-semibold">{formatSource(lead.source)}</div>
                 </div>
 
                 {/* STATUS */}
