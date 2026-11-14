@@ -5,7 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -19,6 +19,7 @@ export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
   const profileMenuRef = useRef(null);
 
   useEffect(() => {
@@ -50,6 +51,27 @@ export default function Layout() {
   useEffect(() => {
     axios.post('/api/audit-logs/page-view', { path: location.pathname }).catch(() => {});
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!user?._id) {
+      setAnnouncementUnreadCount(0);
+      return undefined;
+    }
+    let active = true;
+    const refreshUnreadCount = () => {
+      axios.get('/api/announcements/unread-count')
+        .then(response => { if (active) setAnnouncementUnreadCount(Number(response.data?.count) || 0); })
+        .catch(() => {});
+    };
+    refreshUnreadCount();
+    const interval = window.setInterval(refreshUnreadCount, 60000);
+    window.addEventListener('announcements:updated', refreshUnreadCount);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('announcements:updated', refreshUnreadCount);
+    };
+  }, [user?._id]);
 
   const handleLogout = () => {
     setProfileMenuOpen(false);
@@ -155,6 +177,12 @@ export default function Layout() {
       path: '/tasks',
       icon: ClipboardList,
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
+      name: 'Announcements',
+      path: '/announcements',
+      icon: Megaphone,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Directors',
@@ -271,6 +299,11 @@ export default function Layout() {
                     padding: '1px 6px', borderRadius: '20px',
                   }}>
                     View Only
+                  </span>
+                )}
+                {item.path === '/announcements' && announcementUnreadCount > 0 && (
+                  <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold leading-none text-white" aria-label={`${announcementUnreadCount} unread announcements`}>
+                    {announcementUnreadCount > 99 ? '99+' : announcementUnreadCount}
                   </span>
                 )}
               </Link>

@@ -20,6 +20,7 @@ import Profile from './pages/Profile';
 import AgentDashboard from './pages/AgentDashboard';
 import ClientPortal from './pages/ClientPortal';
 import Tasks from './pages/Tasks';
+import Announcements from './pages/Announcements';
 import HR from './pages/HR';
 import Appointments from './pages/Appointments';
 import Trash from './pages/Trash';
@@ -65,6 +66,7 @@ function App() {
               <Route path="/agreements" element={<Agreements />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />
+              <Route path="/announcements" element={<Announcements />} />
               <Route path="/appointments" element={<Appointments />} />
 
               {/* CEO + Director only */}
