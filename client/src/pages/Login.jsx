@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { Lock, Mail, Shield, AlertCircle, KeyRound, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react';
@@ -36,6 +36,17 @@ export default function Login() {
 
     const { login, googleLogin, verifyMfa } = useAuth();
     const navigate = useNavigate();
+
+    useEffect(() => {
+        try {
+            if (window.sessionStorage.getItem('pangaea_session_expired')) {
+                window.sessionStorage.removeItem('pangaea_session_expired');
+                setError('You were signed out because this account signed in on another device.');
+            }
+        } catch {
+            // The login form remains usable when session storage is unavailable.
+        }
+    }, []);
 
     // Standard email/password login
     const handleLogin = async (e) => {

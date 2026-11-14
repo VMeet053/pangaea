@@ -31,6 +31,7 @@ import AdmissionDetail from './pages/AdmissionDetail';
 import CollegesCourses from './pages/CollegesCourses';
 import SkillAssessment from './pages/SkillAssessment';
 import SkillAssessmentDetail from './pages/SkillAssessmentDetail';
+import ExpiryPage from './pages/ExpiryPage';
 
 function App() {
   return (
@@ -48,6 +49,8 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/passport-expiry" element={<ExpiryPage kind="passport" />} />
+              <Route path="/visa-expiry" element={<ExpiryPage kind="visa" />} />
               <Route path="/skill-assessment" element={<SkillAssessment />} />
               <Route path="/skill-assessment/:id" element={<SkillAssessmentDetail />} />
               <Route path="/admissions" element={<Admissions />} />

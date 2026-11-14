@@ -8,6 +8,7 @@ Role hierarchy:
 """
 from fastapi import APIRouter, Response, Request, HTTPException, Depends, BackgroundTasks
 from bson import ObjectId
+from pymongo import ReturnDocument
 import os
 import logging
 from datetime import datetime, timezone
@@ -46,11 +47,25 @@ def _serialize_user(user: dict) -> dict:
         "tokenVersion": user.get("tokenVersion", 1),
     }
 
+def _increment_token_version_pipeline():
+    """Atomically advance session version, including legacy users without the field."""
+    return [{"$set": {
+        "tokenVersion": {"$add": [{"$ifNull": ["$tokenVersion", 1]}, 1]}
+    }}]
+
 import os as _os
 _IS_PRODUCTION = _os.environ.get("ENV", "development") == "production"
 
 def create_session(user: dict, response: Response):
-    """Create JWT session cookie and return user info."""
+    """Revoke older sessions, then create the user's only active session."""
+    user = db.users.find_one_and_update(
+        {"_id": user["_id"], "isActive": {"$ne": False}},
+        _increment_token_version_pipeline(),
+        return_document=ReturnDocument.AFTER,
+    )
+    if not user:
+        raise HTTPException(status_code=403, detail="Account has been deactivated")
+
     payload = _serialize_user(user)
     token = create_access_token(payload)
     response.set_cookie(
@@ -516,15 +531,26 @@ def logout(request: Request, response: Response):
             payload = decode_access_token(token)
             if payload and "sub" in payload:
                 user_oid = ObjectId(payload["sub"])
-                # Auto clock-out before invalidating session
-                try:
-                    auto_clock_out_user(user_oid, source="logout")
-                except Exception:
-                    pass
-                db.users.update_one(
-                    {"_id": user_oid},
-                    {"$inc": {"tokenVersion": 1}}
+                # Only the current session may revoke itself. A stale browser
+                # must not invalidate a newer login from another device.
+                active_session = db.users.find_one_and_update(
+                    {
+                        "_id": user_oid,
+                        "$expr": {
+                            "$eq": [
+                                {"$ifNull": ["$tokenVersion", 1]},
+                                payload.get("tokenVersion", 1),
+                            ]
+                        },
+                    },
+                    _increment_token_version_pipeline(),
+                    return_document=ReturnDocument.BEFORE,
                 )
+                if active_session:
+                    try:
+                        auto_clock_out_user(user_oid, source="logout")
+                    except Exception:
+                        pass
         except Exception:
             pass
     response.delete_cookie("pangaea_session")

@@ -11,6 +11,7 @@ import './Layout.css';
 import logo from "../../../public/logo/PP.png"
 import AppointmentReminder from './AppointmentReminder';
 import EoiAlertReminder from './EoiAlertReminder';
+import DocumentExpiryReminder from './DocumentExpiryReminder';
 
 export default function Layout() {
   const { user, logout, isCEO, isDirector, canEditLeads } = useAuth();
@@ -62,6 +63,18 @@ export default function Layout() {
       name: 'Admissions',
       path: '/admissions',
       icon: GraduationCap,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
+      name: 'Passport Expiry',
+      path: '/passport-expiry',
+      icon: CalendarClock,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
+      name: 'Visa Expiry',
+      path: '/visa-expiry',
+      icon: Plane,
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
@@ -302,6 +315,7 @@ export default function Layout() {
       <div className="layout-main-area">
         <AppointmentReminder />
         <EoiAlertReminder />
+        <DocumentExpiryReminder />
         {/* Top bar */}
         <header className="layout-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>

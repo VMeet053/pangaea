@@ -978,7 +978,7 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
 from bson import ObjectId
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query, get_personal_lead_query
@@ -1370,6 +1370,92 @@ async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(g
 
 
 # ─── List Leads ───────────────────────────────────────────────────────────────
+
+def _parse_document_expiry(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        for date_format in ("%d/%m/%Y", "%d-%m-%Y"):
+            try:
+                return datetime.strptime(text, date_format).date()
+            except ValueError:
+                continue
+    return None
+
+
+@router.get("/expiry-alerts/{document_type}")
+def get_expiry_alerts(document_type: str, current_user=Depends(get_current_user)):
+    """List passports or visas expiring in the next 90 days within the user's lead scope."""
+    document_type = document_type.strip().casefold()
+    if document_type not in {"passport", "visa"}:
+        raise HTTPException(status_code=404, detail="Choose passport or visa expiry alerts.")
+
+    today = datetime.now(timezone.utc).date()
+    last_day = today + timedelta(days=90)
+    projection = {
+        "fullName": 1, "firstName": 1, "lastName": 1, "leadNo": 1, "leadCode": 1,
+        "passportExpiryDate": 1, "countryOfPassport": 1, "visaExpiryDate": 1,
+        "currentVisaType": 1, "visaSubclass": 1, "visaSubClass": 1, "visaType": 1,
+        "services": 1, "admissionDetails": 1, "educationDetails": 1, "studyDetails": 1,
+    }
+    leads = db.leads.find(get_lead_scope_query(current_user), projection)
+    results = []
+
+    def add_if_expiring(lead, expiry_value, visa_type=""):
+        expiry = _parse_document_expiry(expiry_value)
+        if not expiry or expiry < today or expiry > last_day:
+            return
+        name = lead.get("fullName") or " ".join(
+            part for part in (lead.get("firstName"), lead.get("lastName")) if part
+        ) or "Unnamed client"
+        results.append({
+            "_id": str(lead["_id"]),
+            "clientName": name,
+            "leadNo": lead.get("leadNo"),
+            "leadCode": lead.get("leadCode") or "",
+            "passportCountry": lead.get("countryOfPassport") or "",
+            "expiryDate": expiry.isoformat(),
+            "daysRemaining": (expiry - today).days,
+            "visaType": visa_type,
+        })
+
+    for lead in leads:
+        if document_type == "passport":
+            add_if_expiring(lead, lead.get("passportExpiryDate"))
+            continue
+
+        seen_dates = set()
+        sources = [lead]
+        sources.extend(item for item in (lead.get("services") or []) if isinstance(item, dict))
+        sources.extend(
+            item for item in (
+                lead.get("admissionDetails"), lead.get("educationDetails"), lead.get("studyDetails")
+            ) if isinstance(item, dict)
+        )
+        for source in sources:
+            expiry_value = source.get("visaExpiryDate") or source.get("currentVisaExpiryDate")
+            expiry = _parse_document_expiry(expiry_value)
+            if not expiry or expiry in seen_dates:
+                continue
+            seen_dates.add(expiry)
+            visa_type = (
+                source.get("currentVisaType") or source.get("visaType")
+                or source.get("visaSubclass") or source.get("visaSubClass")
+                or lead.get("currentVisaType") or lead.get("visaType")
+                or lead.get("visaSubclass") or lead.get("visaSubClass") or ""
+            )
+            add_if_expiring(lead, expiry, visa_type)
+
+    results.sort(key=lambda item: (item["expiryDate"], item["clientName"].casefold(), item["_id"]))
+    return results
+
 
 @router.get("")
 def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_current_user)):
