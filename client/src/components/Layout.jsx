@@ -334,6 +334,19 @@ export default function Layout() {
               <Globe size={14} aria-hidden="true" />
               {isCEO ? 'Global Access' : user?.country || 'Unknown Country'}
             </span>
+            <Link
+              to="/announcements"
+              className="layout-announcement-trigger"
+              aria-label={announcementUnreadCount > 0 ? `Announcements, ${announcementUnreadCount} unread` : 'Announcements'}
+              title="Announcements"
+            >
+              <Megaphone size={19} aria-hidden="true" />
+              {announcementUnreadCount > 0 && (
+                <span className="layout-announcement-count" aria-hidden="true">
+                  {announcementUnreadCount > 99 ? '99+' : announcementUnreadCount}
+                </span>
+              )}
+            </Link>
             <div className="layout-profile-menu" ref={profileMenuRef}>
               <button
                 type="button"
