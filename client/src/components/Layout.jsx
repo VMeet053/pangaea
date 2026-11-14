@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
@@ -14,18 +14,47 @@ import EoiAlertReminder from './EoiAlertReminder';
 import DocumentExpiryReminder from './DocumentExpiryReminder';
 
 export default function Layout() {
-  const { user, logout, isCEO, isDirector, canEditLeads } = useAuth();
+  const { user, logout, isCEO, canEditLeads } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef(null);
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
   }, [location.pathname]);
 
   useEffect(() => {
+    setProfileMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return undefined;
+    const closeOnOutsideClick = event => {
+      if (!profileMenuRef.current?.contains(event.target)) setProfileMenuOpen(false);
+    };
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') setProfileMenuOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('touchstart', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('touchstart', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [profileMenuOpen]);
+
+  useEffect(() => {
     axios.post('/api/audit-logs/page-view', { path: location.pathname }).catch(() => {});
   }, [location.pathname]);
+
+  const handleLogout = () => {
+    setProfileMenuOpen(false);
+    logout().catch(() => {});
+  };
 
   // Build nav items based on role
   const allNavItems = [
@@ -169,24 +198,9 @@ export default function Layout() {
       icon: History,
       roles: ['CEO'],
     },
-    {
-      name: 'My Profile',
-      path: '/profile',
-      icon: User,
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
-    },
   ];
 
   const navItems = allNavItems.filter(item => item.roles.includes(user?.role));
-
-  // Role badge colour
-  const roleBadge = {
-    CEO: { bg: '#1e3a5f', color: '#bae6fd', label: 'C.E.O' },
-    DIRECTOR: { bg: '#0369a1', color: '#e0f2fe', label: 'Director' },
-    HR: { bg: '#be123c', color: '#ffe4e6', label: 'H.R. Manager' },
-    BRANCH_ADMIN: { bg: '#0e7490', color: '#cffafe', label: 'Branch Admin' },
-    ADMIN: { bg: '#0e7490', color: '#cffafe', label: 'Branch Admin' },
-  }[user?.role] || { bg: '#475569', color: '#f1f5f9', label: user?.role };
 
   return (
     <div className="layout-container">
@@ -264,51 +278,7 @@ export default function Layout() {
           })}
         </nav>
 
-        {/* User Info + Logout */}
-        <div className="layout-user-section">
-          <div className="layout-user-card">
-            <Link to="/profile" className="layout-user-info cursor-pointer hover:bg-slate-800/30 p-2 rounded-lg transition-colors -mx-2" onClick={() => setSidebarOpen(false)}>
-              <div className="layout-user-avatar">
-                {user?.hasProfilePhoto ? (
-                  <img src={`/api/users/me/photo?v=${encodeURIComponent(user.profilePhotoUpdatedAt || "")}`} alt="" />
-                ) : user?.name?.charAt(0)?.toUpperCase()}
-              </div>
-              <div className="layout-user-details">
-                <div className="layout-user-name hover:text-sky-400 transition-colors">
-                  {user?.name}
-                </div>
-                <div className="layout-user-email">
-                  {user?.email}
-                </div>
-              </div>
-            </Link>
-            {/* Role + Country badge */}
-            <div className="layout-badges">
-              <span className="layout-badge" style={{ background: roleBadge.bg, color: roleBadge.color }}>
-                <Shield size={9} />
-                {roleBadge.label}
-              </span>
-              {user?.country && (
-                <span className="layout-badge-country">
-                  🌍 {user.country}
-                </span>
-              )}
-              {isCEO && (
-                <span className="layout-badge-country">
-                  🌐 Global
-                </span>
-              )}
-            </div>
-          </div>
 
-          <button
-            onClick={logout}
-            className="layout-logout-btn"
-          >
-            <LogOut size={16} />
-            Sign Out
-          </button>
-        </div>
       </div>
 
       {/* ─── Main Area ───────────────────────────────────────────────────────── */}
@@ -327,10 +297,36 @@ export default function Layout() {
             </h2>
           </div>
           <div className="layout-header-right">
-            {/* Scope indicator */}
             <span className="layout-scope-indicator">
-              {isCEO ? '🌐 Global Access' : `🌍 ${user?.country || 'Unknown Country'}`}
+              <Globe size={14} aria-hidden="true" />
+              {isCEO ? 'Global Access' : user?.country || 'Unknown Country'}
             </span>
+            <div className="layout-profile-menu" ref={profileMenuRef}>
+              <button
+                type="button"
+                className="layout-profile-trigger"
+                aria-label="Open profile menu"
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen}
+                onClick={() => setProfileMenuOpen(open => !open)}
+              >
+                {user?.hasProfilePhoto ? (
+                  <img src={`/api/users/me/photo?v=${encodeURIComponent(user.profilePhotoUpdatedAt || '')}`} alt="" />
+                ) : <User size={19} />}
+              </button>
+              {profileMenuOpen && <div className="layout-profile-dropdown" role="menu">
+                <div className="layout-profile-heading">
+                  <span className="layout-profile-name">{user?.name || 'My account'}</span>
+                  {user?.email && <span className="layout-profile-email">{user.email}</span>}
+                </div>
+                <Link to="/profile" role="menuitem" onClick={() => setProfileMenuOpen(false)} className="layout-profile-menu-item">
+                  <User size={16} />My Profile
+                </Link>
+                <button type="button" role="menuitem" onClick={handleLogout} className="layout-profile-menu-item layout-profile-logout">
+                  <LogOut size={16} />Log Out
+                </button>
+              </div>}
+            </div>
           </div>
         </header>
 
