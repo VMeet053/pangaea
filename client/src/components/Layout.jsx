@@ -13,13 +13,16 @@ import AppointmentReminder from './AppointmentReminder';
 import EoiAlertReminder from './EoiAlertReminder';
 import DocumentExpiryReminder from './DocumentExpiryReminder';
 
+const isWindowsPlatform = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || navigator.platform || '');
+const stickyNotesUrl = isWindowsPlatform ? 'pangaea-sticky-notes:' : 'https://www.onenote.com/stickynotes';
+
 const SHORTCUTS = [
   { name: 'Outlook', url: 'https://outlook.office.com/mail/', icon: '/shortcut-icons/outlook.svg' },
   { name: 'Gmail', url: 'https://mail.google.com/', icon: '/shortcut-icons/gmail.svg' },
   { name: 'Word', url: 'https://www.office.com/launch/word', icon: '/shortcut-icons/word.svg' },
   { name: 'Excel', url: 'https://www.office.com/launch/excel', icon: '/shortcut-icons/excel.svg' },
   { name: 'PowerPoint', url: 'https://www.office.com/launch/powerpoint', icon: '/shortcut-icons/powerpoint.svg' },
-  { name: 'Sticky Notes', url: 'https://www.onenote.com/stickynotes', icon: '/shortcut-icons/sticky-notes.svg' },
+  { name: 'Sticky Notes', url: stickyNotesUrl, icon: '/shortcut-icons/sticky-notes.svg' },
   { name: 'OneDrive', url: 'https://www.office.com/launch/onedrive', icon: '/shortcut-icons/onedrive.svg' },
   { name: 'ChatGPT', url: 'https://chatgpt.com/', icon: '/shortcut-icons/chatgpt.svg' },
   { name: 'Claude AI', url: 'https://claude.ai/', icon: '/shortcut-icons/claude.svg' },
@@ -402,6 +405,10 @@ export default function Layout() {
                     </a>
                   ))}
                 </div>
+                {isWindowsPlatform && <p className="layout-shortcut-setup">
+                  Download and run this setup once to open the Sticky Notes desktop app.{' '}
+                  <a href="/shortcut-installers/Install-StickyNotesLauncher.ps1" download>Download setup</a>
+                </p>}
               </div>}
             </div>
             <Link
