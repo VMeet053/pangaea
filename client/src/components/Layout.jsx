@@ -39,7 +39,6 @@ export default function Layout() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
-  const [masterAdminUsers, setMasterAdminUsers] = useState([]);
   const shortcutsRef = useRef(null);
   const profileMenuRef = useRef(null);
   const canSeeAnnouncements = !isMasterAdmin && hasPermission('announcements', 'list');
@@ -92,26 +91,6 @@ export default function Layout() {
   useEffect(() => {
     axios.post('/api/audit-logs/page-view', { path: location.pathname }).catch(() => {});
   }, [location.pathname]);
-
-  useEffect(() => {
-    if (!isMasterAdmin) {
-      setMasterAdminUsers([]);
-      return undefined;
-    }
-
-    let active = true;
-    const loadUsers = () => axios.get('/api/access-control/users')
-      .then(response => {
-        if (active) setMasterAdminUsers(Array.isArray(response.data) ? response.data : []);
-      })
-      .catch(() => {});
-    loadUsers();
-    window.addEventListener('master-admin-users-updated', loadUsers);
-    return () => {
-      active = false;
-      window.removeEventListener('master-admin-users-updated', loadUsers);
-    };
-  }, [isMasterAdmin]);
 
   useEffect(() => {
     if (!user?._id || !canSeeAnnouncements) {
@@ -379,28 +358,16 @@ export default function Layout() {
               </div>;
             }
             if (item.masterAdminOnly) {
-              const selectedUserId = new URLSearchParams(location.search).get('userId');
+              const selectedTab = new URLSearchParams(location.search).get('tab');
               return <div key={item.name}>
-                <Link to={item.path} className={`layout-nav-link ${isActive ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
+                <Link to="/access-control?tab=roles" className={`layout-nav-link ${isActive && selectedTab !== 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
                   <Icon size={18} style={{ flexShrink: 0 }} />
                   <span>{item.name}</span>
                 </Link>
-                <div className="mx-2 mt-2 max-h-[48vh] space-y-1 overflow-y-auto border-l border-slate-500/40 pl-2" aria-label="User list">
-                  <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Users</p>
-                  {masterAdminUsers.length ? masterAdminUsers.map(person => {
-                    const selected = selectedUserId === person._id;
-                    return <Link
-                      key={person._id}
-                      to={`/access-control?userId=${encodeURIComponent(person._id)}`}
-                      onClick={() => setSidebarOpen(false)}
-                      className={`layout-nav-link ${selected ? 'active' : ''}`}
-                      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.15rem', padding: '0.5rem 0.75rem', fontSize: '0.78rem' }}
-                    >
-                      <span className="w-full truncate">{person.name || 'Unnamed user'}</span>
-                      <span className="w-full truncate text-[10px] opacity-70">{person.roleName || person.role}{person.isActive === false ? ' · Disabled' : ''}</span>
-                    </Link>;
-                  }) : <p className="px-3 py-2 text-xs text-slate-400">No users yet.</p>}
-                </div>
+                <Link to="/access-control?tab=users" className={`layout-nav-link ${selectedTab === 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)} style={{ marginLeft: '0.75rem', paddingLeft: '1.9rem', fontSize: '0.85rem' }}>
+                  <Users size={17} style={{ flexShrink: 0 }} />
+                  <span>Users</span>
+                </Link>
               </div>;
             }
             return (
