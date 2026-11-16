@@ -13,13 +13,30 @@ import AppointmentReminder from './AppointmentReminder';
 import EoiAlertReminder from './EoiAlertReminder';
 import DocumentExpiryReminder from './DocumentExpiryReminder';
 
+const SHORTCUTS = [
+  { name: 'Outlook', url: 'https://outlook.office.com/mail/', icon: '/shortcut-icons/outlook.svg' },
+  { name: 'Gmail', url: 'https://mail.google.com/', icon: '/shortcut-icons/gmail.svg' },
+  { name: 'Word', url: 'https://www.office.com/launch/word', icon: '/shortcut-icons/word.svg' },
+  { name: 'Excel', url: 'https://www.office.com/launch/excel', icon: '/shortcut-icons/excel.svg' },
+  { name: 'PowerPoint', url: 'https://www.office.com/launch/powerpoint', icon: '/shortcut-icons/powerpoint.svg' },
+  { name: 'Sticky Notes', url: 'https://outlook.office.com/mail/notes', icon: '/shortcut-icons/sticky-notes.svg' },
+  { name: 'OneDrive', url: 'https://www.office.com/launch/onedrive', icon: '/shortcut-icons/onedrive.svg' },
+  { name: 'ChatGPT', url: 'https://chatgpt.com/', icon: '/shortcut-icons/chatgpt.svg' },
+  { name: 'Claude AI', url: 'https://claude.ai/', icon: '/shortcut-icons/claude.svg' },
+  { name: 'Zoom', url: 'https://app.zoom.us/wc', icon: '/shortcut-icons/zoom.svg' },
+  { name: 'Google Meet', url: 'https://meet.google.com/', icon: '/shortcut-icons/google-meet.svg' },
+  { name: 'Teams', url: 'https://teams.microsoft.com/', icon: '/shortcut-icons/teams.svg' },
+];
+
 export default function Layout() {
   const { user, logout, isCEO, canEditLeads } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
+  const shortcutsRef = useRef(null);
   const profileMenuRef = useRef(null);
 
   useEffect(() => {
@@ -28,7 +45,26 @@ export default function Layout() {
 
   useEffect(() => {
     setProfileMenuOpen(false);
+    setShortcutsOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!shortcutsOpen) return undefined;
+    const closeOnOutsideClick = event => {
+      if (!shortcutsRef.current?.contains(event.target)) setShortcutsOpen(false);
+    };
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') setShortcutsOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('touchstart', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('touchstart', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [shortcutsOpen]);
 
   useEffect(() => {
     if (!profileMenuOpen) return undefined;
@@ -334,6 +370,40 @@ export default function Layout() {
               <Globe size={14} aria-hidden="true" />
               {isCEO ? 'Global Access' : user?.country || 'Unknown Country'}
             </span>
+            <div className="layout-shortcut-menu" ref={shortcutsRef}>
+              <button
+                type="button"
+                className="layout-shortcut-trigger"
+                aria-label="Open shortcuts"
+                title="Shortcuts"
+                aria-haspopup="menu"
+                aria-expanded={shortcutsOpen}
+                onClick={() => setShortcutsOpen(open => !open)}
+              >
+                <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" className="layout-shortcut-grid-icon">
+                  {[2, 8, 14].flatMap(y => [2, 8, 14].map(x => <rect key={`${x}-${y}`} x={x} y={y} width="4" height="4" rx="1" />))}
+                </svg>
+              </button>
+              {shortcutsOpen && <div className="layout-shortcut-dropdown" role="menu" aria-label="Shortcuts">
+                <div className="layout-shortcut-heading">Shortcuts</div>
+                <div className="layout-shortcut-grid">
+                  {SHORTCUTS.map(shortcut => (
+                    <a
+                      key={shortcut.name}
+                      href={shortcut.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      role="menuitem"
+                      className="layout-shortcut-item"
+                      onClick={() => setShortcutsOpen(false)}
+                    >
+                      <img src={shortcut.icon} className="layout-shortcut-icon" alt="" aria-hidden="true" />
+                      <span>{shortcut.name}</span>
+                    </a>
+                  ))}
+                </div>
+              </div>}
+            </div>
             <Link
               to="/announcements"
               className="layout-announcement-trigger"
