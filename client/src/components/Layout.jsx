@@ -41,7 +41,7 @@ export default function Layout() {
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
   const shortcutsRef = useRef(null);
   const profileMenuRef = useRef(null);
-  const canSeeAnnouncements = hasPermission('announcements', 'list');
+  const canSeeAnnouncements = !isMasterAdmin && hasPermission('announcements', 'list');
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
@@ -296,12 +296,14 @@ export default function Layout() {
     },
   ];
 
-  const navItems = allNavItems.filter(item => {
-    if (item.masterAdminOnly && !isMasterAdmin) return false;
-    const roleAllows = item.roles.includes(user?.role) || isMasterAdmin;
-    const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, 'list'));
-    return customRoleAllows || (roleAllows && (!item.module || isMasterAdmin || hasPermission(item.module, 'list')));
-  });
+  const navItems = isMasterAdmin
+    ? allNavItems.filter(item => item.masterAdminOnly)
+    : allNavItems.filter(item => {
+      if (item.masterAdminOnly) return false;
+      const roleAllows = item.roles.includes(user?.role);
+      const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, 'list'));
+      return customRoleAllows || (roleAllows && (!item.module || hasPermission(item.module, 'list')));
+    });
 
   return (
     <div className="layout-container">
@@ -389,9 +391,9 @@ export default function Layout() {
 
       {/* ─── Main Area ───────────────────────────────────────────────────────── */}
       <div className="layout-main-area">
-        <AppointmentReminder />
-        <EoiAlertReminder />
-        <DocumentExpiryReminder />
+        {!isMasterAdmin && <AppointmentReminder />}
+        {!isMasterAdmin && <EoiAlertReminder />}
+        {!isMasterAdmin && <DocumentExpiryReminder />}
         {/* Top bar */}
         <header className="layout-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -399,15 +401,15 @@ export default function Layout() {
               <Menu size={24} />
             </button>
             <h2 className="layout-header-title">
-              {location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
+              {isMasterAdmin && location.pathname === '/access-control' ? 'Roles & Users' : location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
             </h2>
           </div>
           <div className="layout-header-right">
-            <span className="layout-scope-indicator">
+            {!isMasterAdmin && <span className="layout-scope-indicator">
               <Globe size={14} aria-hidden="true" />
               {isCEO ? 'Global Access' : user?.country || 'Unknown Country'}
-            </span>
-            <div className="layout-shortcut-menu" ref={shortcutsRef}>
+            </span>}
+            {!isMasterAdmin && <div className="layout-shortcut-menu" ref={shortcutsRef}>
               <button
                 type="button"
                 className="layout-shortcut-trigger"
@@ -444,8 +446,8 @@ export default function Layout() {
                   <a href="/shortcut-installers/Install-StickyNotesLauncher.ps1" download>Download setup</a>
                 </p>}
               </div>}
-            </div>
-            {canSeeAnnouncements && <Link
+            </div>}
+            {!isMasterAdmin && canSeeAnnouncements && <Link
               to="/announcements"
               className="layout-announcement-trigger"
               aria-label={announcementUnreadCount > 0 ? `Announcements, ${announcementUnreadCount} unread` : 'Announcements'}

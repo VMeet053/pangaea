@@ -37,9 +37,11 @@ export const AuthProvider = ({ children }) => {
       const res = await axios.get('/api/auth/me', { withCredentials: true });
       sessionInvalidated.current = false;
       setUser(res.data);
+      return res.data;
     } catch {
       // The response interceptor handles revoked/expired sessions. Keep the
       // current UI session during temporary network or server errors.
+      return null;
     } finally {
       setLoading(false);
     }
@@ -100,15 +102,15 @@ export const AuthProvider = ({ children }) => {
     if (res.data.needsMfa) {
       return { needsMfa: true };
     }
-    await checkAuth();
-    return { success: true };
+    const user = await checkAuth();
+    return { success: true, user };
   };
 
   const googleLogin = async (credential) => {
     const response = await axios.post('/api/auth/google/login', { credential }, { withCredentials: true });
     if (response.data.needsMfa) return { needsMfa: true };
-    await checkAuth();
-    return { success: true };
+    const user = await checkAuth();
+    return { success: true, user };
   };
 
   const googleCreateAccount = async (credential, role, country, branchId) => {
@@ -125,7 +127,7 @@ export const AuthProvider = ({ children }) => {
 
   const verifyMfa = async (email, code) => {
     await axios.post('/api/auth/mfa', { email, code }, { withCredentials: true });
-    await checkAuth();
+    return await checkAuth();
   };
 
   const logout = async () => {

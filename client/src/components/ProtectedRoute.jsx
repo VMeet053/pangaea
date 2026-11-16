@@ -27,11 +27,15 @@ export function ProtectedRoute({ roles, masterAdminOnly = false, ceoOnly = false
   }
 
   const masterAdmin = isMasterAdminUser(user);
+  const normalizedPath = location.pathname.replace(/\/$/, '') || '/';
   if (masterAdminOnly && !masterAdmin) {
     return <Navigate to="/dashboard" replace />;
   }
   if (ceoOnly && (user.role !== 'CEO' || masterAdmin)) {
     return <Navigate to="/dashboard" replace />;
+  }
+  if (masterAdmin && !['/access-control', '/profile'].includes(normalizedPath)) {
+    return <Navigate to="/access-control" replace />;
   }
 
   const pageAccess = pagePermission(location.pathname, location.search);

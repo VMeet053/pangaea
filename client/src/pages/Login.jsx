@@ -59,7 +59,10 @@ export default function Login() {
                 setView('mfa');
                 setCode('');
             } else {
-                navigate('/dashboard');
+                const destination = res?.user?.systemRole === 'MASTER_ADMIN' || res?.user?.role === 'MASTER_ADMIN'
+                    ? '/access-control'
+                    : '/dashboard';
+                navigate(destination, { replace: true });
             }
         } catch (err) {
             const status = err.response?.status;
@@ -83,8 +86,11 @@ export default function Login() {
         setError('');
         setLoading(true);
         try {
-            await verifyMfa(email, code);
-            navigate('/dashboard');
+            const user = await verifyMfa(email, code);
+            const destination = user?.systemRole === 'MASTER_ADMIN' || user?.role === 'MASTER_ADMIN'
+                ? '/access-control'
+                : '/dashboard';
+            navigate(destination, { replace: true });
         } catch (err) {
             setError(parseErrorDetail(err.response?.data?.detail) || 'Verification failed.');
         } finally {

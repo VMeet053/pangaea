@@ -10,6 +10,8 @@ import './Dashboard.css';
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const isMasterAdmin = user?.systemRole === 'MASTER_ADMIN' || user?.role === 'MASTER_ADMIN';
+  const roleLabel = isMasterAdmin ? 'Master Admin' : user?.role;
   const navigate = useNavigate();
   const [tasks, setTasks] = useState([]);
   const [recentLeads, setRecentLeads] = useState([]);
@@ -72,12 +74,12 @@ export default function Dashboard() {
           <div className="dashboard-welcome-stats-section">
             <div className="dashboard-welcome-stat-pill">
               <span className="dashboard-welcome-stat-pill-label">Role</span>
-              <span className="dashboard-welcome-stat-pill-val">{user?.role}</span>
+              <span className="dashboard-welcome-stat-pill-val">{roleLabel}</span>
             </div>
             <div className="dashboard-welcome-stat-pill">
               <span className="dashboard-welcome-stat-pill-label">Access Level</span>
               <span className="dashboard-welcome-stat-pill-val">
-                {user?.role === 'CEO' ? 'Global Access' : `Scope: ${user?.country || 'Local'}`}
+                {user?.role === 'CEO' || isMasterAdmin ? 'Global Access' : `Scope: ${user?.country || 'Local'}`}
               </span>
             </div>
           </div>
@@ -333,7 +335,7 @@ export default function Dashboard() {
               </div>
               <div className="dashboard-status-item border-b">
                 <span>Current Role</span>
-                <span className="dashboard-status-role-badge">{user?.role}</span>
+                <span className="dashboard-status-role-badge">{roleLabel}</span>
               </div>
               <div className="dashboard-status-item">
                 <span>Scope Region</span>
