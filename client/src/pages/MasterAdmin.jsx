@@ -59,8 +59,8 @@ export default function MasterAdmin() {
   const availableRoles = useMemo(() => roles.filter(role => role.baseRole !== 'CEO' && role.baseRole !== 'MASTER_ADMIN'), [roles]);
   const selectedRole = availableRoles.find(role => role._id === accountForm.roleId);
   const needsBranch = !accountForm.masterAdmin && ['DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'].includes(selectedRole?.baseRole);
-  const canCreateMasterAdmin = user?.role === 'CEO' && user?.systemRole !== 'MASTER_ADMIN';
-  const canManageMasterAdmins = user?.role === 'CEO' && user?.systemRole !== 'MASTER_ADMIN';
+  const canCreateMasterAdmin = user?.systemRole === 'MASTER_ADMIN';
+  const canManageMasterAdmins = user?.systemRole === 'MASTER_ADMIN';
 
   const resetRoleForm = () => {
     setEditingRoleId('');

@@ -41,6 +41,10 @@ def is_master_admin(user: dict) -> bool:
     return user.get("role") == "CEO" or user.get("systemRole") == "MASTER_ADMIN"
 
 
+def is_separate_master_admin(user: dict) -> bool:
+    return user.get("role") == "MASTER_ADMIN" or user.get("systemRole") == "MASTER_ADMIN"
+
+
 def normalize_permissions(value) -> dict:
     """Validate and normalize a module/action permission matrix."""
     if not isinstance(value, dict):

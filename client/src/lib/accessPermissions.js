@@ -41,12 +41,16 @@ export const ACCESS_BASE_ROLES = [
 ];
 
 export function isMasterAdminUser(user) {
-  return user?.role === 'CEO' || user?.systemRole === 'MASTER_ADMIN';
+  return user?.role === 'MASTER_ADMIN' || user?.systemRole === 'MASTER_ADMIN';
+}
+
+function hasFullCrmAccess(user) {
+  return user?.role === 'CEO' || isMasterAdminUser(user);
 }
 
 export function hasPermission(user, module, action = 'list') {
   if (!user) return false;
-  if (isMasterAdminUser(user)) return true;
+  if (hasFullCrmAccess(user)) return true;
 
   // Existing accounts keep current role-based access until assigned an access role.
   if (!user.accessRoleId || !user.permissions || typeof user.permissions !== 'object') return true;

@@ -272,6 +272,7 @@ export default function Layout() {
       path: '/access-control',
       icon: ShieldCheck,
       roles: ['CEO'],
+      masterAdminOnly: true,
     },
     {
       name: 'HR Management',
@@ -296,6 +297,7 @@ export default function Layout() {
   ];
 
   const navItems = allNavItems.filter(item => {
+    if (item.masterAdminOnly && !isMasterAdmin) return false;
     const roleAllows = item.roles.includes(user?.role) || isMasterAdmin;
     const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, 'list'));
     return customRoleAllows || (roleAllows && (!item.module || isMasterAdmin || hasPermission(item.module, 'list')));

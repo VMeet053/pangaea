@@ -10,7 +10,7 @@ import { hasPermission, isMasterAdminUser, pagePermission } from '../lib/accessP
  *   <Route element={<ProtectedRoute />}>           // Any logged-in user
  *   <Route element={<ProtectedRoute roles={['CEO']} />}>  // CEO only
  */
-export function ProtectedRoute({ roles }) {
+export function ProtectedRoute({ roles, masterAdminOnly = false, ceoOnly = false }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
@@ -27,6 +27,13 @@ export function ProtectedRoute({ roles }) {
   }
 
   const masterAdmin = isMasterAdminUser(user);
+  if (masterAdminOnly && !masterAdmin) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  if (ceoOnly && (user.role !== 'CEO' || masterAdmin)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
   const pageAccess = pagePermission(location.pathname, location.search);
   const hasPageAccess = !pageAccess || hasPermission(user, pageAccess.module, pageAccess.action);
 

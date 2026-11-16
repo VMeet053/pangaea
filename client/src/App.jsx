@@ -35,6 +35,7 @@ const SkillAssessment = lazy(() => import('./pages/SkillAssessment'));
 const SkillAssessmentDetail = lazy(() => import('./pages/SkillAssessmentDetail'));
 const ExpiryPage = lazy(() => import('./pages/ExpiryPage'));
 const MasterAdmin = lazy(() => import('./pages/MasterAdmin'));
+const MasterAdminSetup = lazy(() => import('./pages/MasterAdminSetup'));
 
 function PageLoading() {
   return <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500" role="status">Loading page…</div>;
@@ -84,6 +85,11 @@ function App() {
                 <Route path="/leads/transfer" element={<LeadTransfer />} />
               </Route>
 
+              {/* CEO-only one-time setup, hidden from the sidebar and disabled after first setup */}
+              <Route element={<ProtectedRoute ceoOnly />}>
+                <Route path="/setup-admin-login" element={<MasterAdminSetup />} />
+              </Route>
+
               {/* CEO + Director + HR */}
               <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR', 'HR']} />}>
                 <Route path="/hr" element={<HR />} />
@@ -93,9 +99,13 @@ function App() {
                 <Route path="/colleges-courses" element={<CollegesCourses />} />
               </Route>
 
+              {/* Separate Master Admin login only */}
+              <Route element={<ProtectedRoute masterAdminOnly />}>
+                <Route path="/access-control" element={<MasterAdmin />} />
+              </Route>
+
               {/* CEO only */}
               <Route element={<ProtectedRoute roles={['CEO']} />}>
-                <Route path="/access-control" element={<MasterAdmin />} />
                 <Route path="/directors" element={<ManageDirectors />} />
                 <Route path="/trash" element={<Trash />} />
                 <Route path="/activity-logs" element={<AuditLogs />} />

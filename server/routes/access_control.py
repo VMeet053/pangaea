@@ -10,7 +10,7 @@ from middleware.auth import get_current_user
 from models.schemas import _validate_email
 from utils.auth_utils import hash_password
 from utils.db import db
-from utils.permissions import BASE_ROLES, is_master_admin, normalize_permissions
+from utils.permissions import BASE_ROLES, is_separate_master_admin, normalize_permissions
 
 
 router = APIRouter(prefix="/api/access-control", tags=["access-control"])
@@ -74,8 +74,17 @@ class AccessUserUpdate(BaseModel):
 
 
 def _require_master_admin(user):
-    if not is_master_admin(user):
+    if not is_separate_master_admin(user):
         raise HTTPException(status_code=403, detail="Master Admin access is required.")
+
+
+def _require_ceo_bootstrap(user):
+    if user.get("role") != "CEO" or is_separate_master_admin(user):
+        raise HTTPException(status_code=403, detail="Only the existing CEO can set up the first Master Admin login.")
+
+
+def _master_admin_exists():
+    return db.users.find_one({"$or": [{"role": "MASTER_ADMIN"}, {"systemRole": "MASTER_ADMIN"}]}, {"_id": 1}) is not None
 
 
 def _role_document(role_id: str):
@@ -121,6 +130,43 @@ def _resolve_scope(base_role, branch_id, country):
             raise HTTPException(status_code=400, detail="Branch country does not match the selected country.")
         country = branch_country or country
     return ObjectId(branch_id) if branch_id else None, country
+
+
+@router.get("/bootstrap-status")
+def master_admin_bootstrap_status(current_user=Depends(get_current_user)):
+    _require_ceo_bootstrap(current_user)
+    return {"available": not _master_admin_exists()}
+
+
+@router.post("/bootstrap-master-admin")
+def bootstrap_master_admin(payload: AccessUserCreate, current_user=Depends(get_current_user)):
+    _require_ceo_bootstrap(current_user)
+    if _master_admin_exists():
+        raise HTTPException(status_code=409, detail="A separate Master Admin login is already configured.")
+    if db.users.find_one({"email": payload.email}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    now = datetime.now(timezone.utc)
+    user = {
+        "email": payload.email,
+        "name": payload.name.strip(),
+        "passwordHash": hash_password(payload.password),
+        "googleId": None,
+        "role": "MASTER_ADMIN",
+        "systemRole": "MASTER_ADMIN",
+        "country": None,
+        "branchId": None,
+        "createdBy": current_user["_id"],
+        "emailVerifiedAt": now,
+        "isActive": True,
+        "totpEnabled": False,
+        "totpSecret": None,
+        "tokenVersion": 1,
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    result = db.users.insert_one(user)
+    return {"message": "Separate Master Admin login created.", "userId": str(result.inserted_id)}
 
 
 @router.get("/roles")
@@ -205,7 +251,7 @@ def list_access_users(current_user=Depends(get_current_user)):
             "name": user.get("name", ""),
             "email": user.get("email", ""),
             "role": user.get("role", ""),
-            "roleName": "Master Admin" if user.get("role") in {"CEO", "MASTER_ADMIN"} else user.get("accessRoleName") or user.get("role", ""),
+            "roleName": "Master Admin" if user.get("role") == "MASTER_ADMIN" else user.get("accessRoleName") or user.get("role", ""),
             "accessRoleId": str(user["accessRoleId"]) if user.get("accessRoleId") else "",
             "isActive": user.get("isActive", True),
             "country": user.get("country"),
@@ -223,8 +269,6 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
 
     now = datetime.now(timezone.utc)
     if payload.masterAdmin:
-        if current_user.get("systemRole") == "MASTER_ADMIN":
-            raise HTTPException(status_code=403, detail="Only the CEO can create another Master Admin.")
         new_user = {
             "email": payload.email,
             "name": payload.name.strip(),
@@ -289,15 +333,12 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
     if target_id == current_user["_id"]:
         raise HTTPException(status_code=400, detail="Manage your own account from Profile.")
 
-    target_is_master = target.get("role") in {"CEO", "MASTER_ADMIN"}
-    if target_is_master and current_user.get("systemRole") == "MASTER_ADMIN":
-        raise HTTPException(status_code=403, detail="Only the CEO can change a Master Admin account.")
+    if target.get("role") == "CEO":
+        raise HTTPException(status_code=403, detail="The CEO account is managed separately.")
 
     updates = {"updatedAt": datetime.now(timezone.utc)}
     unset = {}
     if payload.masterAdmin:
-        if current_user.get("systemRole") == "MASTER_ADMIN":
-            raise HTTPException(status_code=403, detail="Only the CEO can create another Master Admin.")
         updates.update({"role": "MASTER_ADMIN", "systemRole": "MASTER_ADMIN", "branchId": None, "country": None})
         for field in ("accessRoleId", "accessRoleName", "permissions"):
             unset[field] = ""
