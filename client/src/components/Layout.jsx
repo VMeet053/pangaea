@@ -19,7 +19,7 @@ const SHORTCUTS = [
   { name: 'Word', url: 'https://www.office.com/launch/word', icon: '/shortcut-icons/word.svg' },
   { name: 'Excel', url: 'https://www.office.com/launch/excel', icon: '/shortcut-icons/excel.svg' },
   { name: 'PowerPoint', url: 'https://www.office.com/launch/powerpoint', icon: '/shortcut-icons/powerpoint.svg' },
-  { name: 'Sticky Notes', url: 'https://outlook.office.com/mail/notes', icon: '/shortcut-icons/sticky-notes.svg' },
+  { name: 'Sticky Notes', url: 'https://www.onenote.com/stickynotes', icon: '/shortcut-icons/sticky-notes.svg' },
   { name: 'OneDrive', url: 'https://www.office.com/launch/onedrive', icon: '/shortcut-icons/onedrive.svg' },
   { name: 'ChatGPT', url: 'https://chatgpt.com/', icon: '/shortcut-icons/chatgpt.svg' },
   { name: 'Claude AI', url: 'https://claude.ai/', icon: '/shortcut-icons/claude.svg' },
