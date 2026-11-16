@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle, LockKeyhole, Plus, Save, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { ACCESS_BASE_ROLES, ACCESS_MODULES, PERMISSION_ACTIONS } from '../lib/accessPermissions';
 import { useAuth } from '../lib/AuthContext';
@@ -13,6 +14,7 @@ const formatRole = value => ACCESS_BASE_ROLES.find(role => role.value === value)
 
 export default function MasterAdmin() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('roles');
   const [roles, setRoles] = useState([]);
   const [users, setUsers] = useState([]);
@@ -56,6 +58,22 @@ export default function MasterAdmin() {
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  useEffect(() => {
+    const userId = searchParams.get('userId');
+    if (!userId) return;
+    const person = users.find(item => item._id === userId);
+    if (!person) return;
+    setActiveTab('users');
+    setSelectedAccountId(person._id);
+    setSelectedUser(person);
+  }, [searchParams, users]);
+
+  const closeSelectedUser = () => {
+    setSelectedUser(null);
+    setSelectedAccountId('');
+    if (searchParams.has('userId')) setSearchParams({}, { replace: true });
+  };
 
   const availableRoles = useMemo(() => roles.filter(role => role.baseRole !== 'CEO' && role.baseRole !== 'MASTER_ADMIN'), [roles]);
   const selectedRole = availableRoles.find(role => role._id === accountForm.roleId);
@@ -156,6 +174,7 @@ export default function MasterAdmin() {
       setNotice(accountForm.masterAdmin ? 'Separate Master Admin login created.' : 'Login created with the selected role permissions.');
       setAccountForm({ name: '', email: '', password: '', roleId: availableRoles[0]?._id || '', country: '', branchId: '', masterAdmin: false });
       await loadData();
+      window.dispatchEvent(new Event('master-admin-users-updated'));
     } catch (createError) {
       setError(createError.response?.data?.detail || 'Could not create this login.');
     } finally {
@@ -173,6 +192,7 @@ export default function MasterAdmin() {
       await axios.patch(`/api/access-control/users/${person._id}`, { roleId, branchId: userBranchDrafts[person._id] || undefined });
       setNotice(`${person.name || person.email} now uses ${roles.find(role => role._id === roleId)?.name || 'the selected role'}.`);
       await loadData();
+      window.dispatchEvent(new Event('master-admin-users-updated'));
     } catch (saveError) {
       setError(saveError.response?.data?.detail || 'Could not assign this role.');
     } finally {
@@ -188,6 +208,7 @@ export default function MasterAdmin() {
       await axios.patch(`/api/access-control/users/${person._id}`, { isActive: person.isActive === false });
       setNotice(`${person.name || person.email} account ${person.isActive === false ? 'activated' : 'deactivated'}.`);
       await loadData();
+      window.dispatchEvent(new Event('master-admin-users-updated'));
     } catch (saveError) {
       setError(saveError.response?.data?.detail || 'Could not update account status.');
     } finally {
@@ -307,8 +328,8 @@ export default function MasterAdmin() {
       <section role="dialog" aria-modal="true" aria-labelledby="created-login-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><h2 id="created-login-title" className="text-lg font-bold text-slate-900">Login created</h2><p className="mt-1 text-sm text-slate-500">Share these credentials securely. The password will not be shown again.</p></div><button type="button" onClick={() => setGeneratedCredentials(null)} aria-label="Close" className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">×</button></div><dl className="mt-5 space-y-3 rounded-lg bg-slate-50 p-4 text-sm"><div><dt className="text-xs font-semibold uppercase text-slate-500">Name / role</dt><dd className="mt-1 font-semibold text-slate-900">{generatedCredentials.name} · {generatedCredentials.roleName}</dd></div><div><dt className="text-xs font-semibold uppercase text-slate-500">Login ID</dt><dd className="mt-1 font-mono text-slate-900">{generatedCredentials.email}</dd></div>{generatedCredentials.userId && <div><dt className="text-xs font-semibold uppercase text-slate-500">Account ID</dt><dd className="mt-1 break-all font-mono text-slate-700">{generatedCredentials.userId}</dd></div>}<div><dt className="text-xs font-semibold uppercase text-slate-500">Initial password</dt><dd className="mt-1 font-mono text-slate-900">{generatedCredentials.password}</dd></div></dl><div className="mt-5 flex justify-end"><button type="button" onClick={() => setGeneratedCredentials(null)} className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white">Done</button></div></section>
     </div>}
 
-    {selectedUser && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) { setSelectedUser(null); setSelectedAccountId(''); } }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="user-access-title" className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"><header className="flex items-start justify-between border-b border-slate-200 px-5 py-4"><div><h2 id="user-access-title" className="text-lg font-bold text-slate-900">{selectedUser.name || 'User access'}</h2><p className="mt-1 text-sm text-slate-500">Login ID: {selectedUser.email} · {selectedUser.roleName || selectedUser.role}</p></div><button type="button" onClick={() => { setSelectedUser(null); setSelectedAccountId(''); }} aria-label="Close" className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">×</button></header><div className="overflow-auto p-5"><div className="mb-4 grid gap-3 text-sm sm:grid-cols-3"><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold uppercase text-slate-500">Account ID</p><p className="mt-1 break-all font-mono text-slate-800">{selectedUser._id}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold uppercase text-slate-500">Assigned role</p><p className="mt-1 font-semibold text-slate-800">{selectedUser.roleName || selectedUser.role}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold uppercase text-slate-500">Scope</p><p className="mt-1 font-semibold text-slate-800">{branches.find(branch => branch._id === selectedUser.branchId)?.name || selectedUser.country || 'Global'}</p></div></div><h3 className="mb-2 font-bold text-slate-900">Assigned module access</h3><div className="overflow-x-auto rounded-lg border border-slate-200"><table className="min-w-[760px] w-full border-collapse text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th className="px-4 py-3 text-left">Module / option</th>{PERMISSION_ACTIONS.map(action => <th key={action.key} className="px-2 py-3">{action.label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{ACCESS_MODULES.map(module => <tr key={module.key}><th className="px-4 py-2.5 text-left font-medium text-slate-700">{module.label}</th>{PERMISSION_ACTIONS.map(action => <td key={action.key} className="px-2 py-2.5 text-center">{selectedUser.role === 'CEO' || selectedUser.role === 'MASTER_ADMIN' || Boolean(selectedUser.permissions?.[module.key]?.[action.key]) ? <span className="font-bold text-emerald-700">✓</span> : <span className="text-slate-300">—</span>}</td>)}</tr>)}</tbody></table></div><p className="mt-3 text-xs text-slate-500">Only granted actions are available to the selected user. Passwords are stored as hashes and can’t be viewed; use Reset password to set a new one.</p></div></section>
+    {selectedUser && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) closeSelectedUser(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="user-access-title" className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"><header className="flex items-start justify-between border-b border-slate-200 px-5 py-4"><div><h2 id="user-access-title" className="text-lg font-bold text-slate-900">{selectedUser.name || 'User access'}</h2><p className="mt-1 text-sm text-slate-500">Login ID: {selectedUser.email} · {selectedUser.roleName || selectedUser.role}</p></div><button type="button" onClick={closeSelectedUser} aria-label="Close" className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">×</button></header><div className="overflow-auto p-5"><div className="mb-4 grid gap-3 text-sm sm:grid-cols-3"><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold uppercase text-slate-500">Account ID</p><p className="mt-1 break-all font-mono text-slate-800">{selectedUser._id}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold uppercase text-slate-500">Assigned role</p><p className="mt-1 font-semibold text-slate-800">{selectedUser.roleName || selectedUser.role}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold uppercase text-slate-500">Scope</p><p className="mt-1 font-semibold text-slate-800">{branches.find(branch => branch._id === selectedUser.branchId)?.name || selectedUser.country || 'Global'}</p></div></div><h3 className="mb-2 font-bold text-slate-900">Assigned module access</h3><div className="overflow-x-auto rounded-lg border border-slate-200"><table className="min-w-[760px] w-full border-collapse text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th className="px-4 py-3 text-left">Module / option</th>{PERMISSION_ACTIONS.map(action => <th key={action.key} className="px-2 py-3">{action.label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{ACCESS_MODULES.map(module => <tr key={module.key}><th className="px-4 py-2.5 text-left font-medium text-slate-700">{module.label}</th>{PERMISSION_ACTIONS.map(action => <td key={action.key} className="px-2 py-2.5 text-center">{selectedUser.role === 'CEO' || selectedUser.role === 'MASTER_ADMIN' || Boolean(selectedUser.permissions?.[module.key]?.[action.key]) ? <span className="font-bold text-emerald-700">✓</span> : <span className="text-slate-300">—</span>}</td>)}</tr>)}</tbody></table></div><p className="mt-3 text-xs text-slate-500">Only granted actions are available to the selected user. Passwords are stored as hashes and can’t be viewed; use Reset password to set a new one.</p></div></section>
     </div>}
 
     {passwordUser && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPasswordUser(null); }}><form onSubmit={resetUserPassword} role="dialog" aria-modal="true" aria-labelledby="reset-password-title" className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"><h2 id="reset-password-title" className="text-lg font-bold text-slate-900">Reset password</h2><p className="mt-1 text-sm text-slate-500">Set a new password for {passwordUser.email}. This signs out their current sessions.</p><label className="mt-4 block space-y-1.5 text-sm font-medium text-slate-700"><span>New password</span><input required type="password" minLength={8} value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password" className="w-full rounded-lg border border-slate-300 px-3 py-2.5" /><span className="text-xs font-normal text-slate-500">At least 8 characters, with an uppercase letter and a number.</span></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setPasswordUser(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button><button type="submit" disabled={busy} className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Set password</button></div></form></div>}
