@@ -988,6 +988,7 @@ from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLe
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
 from utils.tra_activity import get_assessment_service_type, is_tra_assessment_body, is_tra_lead, log_tra_activity, normalize_assessment_body
+from utils.permissions import lead_matches_module
 from utils.trash import archive_record
 import io
 from fastapi.responses import StreamingResponse
@@ -1465,14 +1466,40 @@ def get_expiry_alerts(document_type: str, current_user=Depends(get_current_user)
     return results
 
 
+def _module_candidate_query(module: str):
+    if module == "tra":
+        service_type = {"$regex": r"^tra", "$options": "i"}
+        tra_bodies = {"$in": ["TRA Trades Recognition Australia", "TRA Trades", "TRA"]}
+        return {"$or": [
+            {"serviceType": service_type}, {"preferredVisa": service_type},
+            {"services.serviceType": service_type}, {"services.preferredVisa": service_type},
+            {"skillsAssessmentBody": tra_bodies}, {"assessmentBody": tra_bodies}, {"mainAssessment": tra_bodies},
+            {"services.skillsAssessmentBody": tra_bodies}, {"services.assessmentBody": tra_bodies}, {"services.mainAssessment": tra_bodies},
+            {"traDetails.skillsAssessmentBody": tra_bodies}, {"traDetails.assessmentBody": tra_bodies}, {"traDetails.mainAssessment": tra_bodies},
+        ]}
+    if module == "skill_assessment":
+        assessment_type = {"$regex": r"skill.?assessment|^tra", "$options": "i"}
+        body_present = {"$exists": True, "$nin": [None, ""]}
+        return {"$or": [
+            {"serviceType": assessment_type}, {"preferredVisa": assessment_type},
+            {"services.serviceType": assessment_type}, {"services.preferredVisa": assessment_type},
+            {"skillsAssessmentBody": body_present}, {"assessmentBody": body_present}, {"mainAssessment": body_present},
+            {"services.skillsAssessmentBody": body_present}, {"services.assessmentBody": body_present}, {"services.mainAssessment": body_present},
+            {"traDetails.skillsAssessmentBody": body_present}, {"traDetails.assessmentBody": body_present}, {"traDetails.mainAssessment": body_present},
+        ]}
+    return None
+
+
 @router.get("")
-def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_current_user)):
+def get_leads(scope: str = "all", view: str = "full", module: str | None = None, current_user=Depends(get_current_user)):
     """Returns leads scoped to the user's role and scope parameter."""
     query = get_lead_scope_query(current_user)
     # A CEO retains oversight of a lead after assigning it to another user.
     # Do not hide transferred leads when the CEO happens to be on "My Leads".
     if scope == "my" and current_user.get("role") != "CEO":
         query = {"$and": [query, get_personal_lead_query(current_user)]}
+    if module == "admissions":
+        view = "admissions"
     if view == "admissions":
         admission_query = {"$or": [
             {"services": {"$elemMatch": {"$or": [
@@ -1489,6 +1516,9 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
             ]},
         ]}
         query = {"$and": [query, admission_query]} if query else admission_query
+    module_query = _module_candidate_query(module) if module in {"tra", "skill_assessment"} else None
+    if module_query:
+        query = {"$and": [query, module_query]} if query else module_query
 
     # The list view does not need large profile fields such as document files,
     # notes, or payment history. Keep the default response complete for the
@@ -1520,8 +1550,11 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         ]
         nested_fields.extend((
             "services.serviceType", "services.productLine", "services.skillsAssessmentBody",
+            "services.preferredVisa",
             "services.assessmentBody", "services.mainAssessment",
             "services.customServiceName", "services.workPermitType", "services.qualification",
+            "traDetails.serviceType", "traDetails.preferredVisa", "traDetails.skillsAssessmentBody",
+            "traDetails.assessmentBody", "traDetails.mainAssessment",
         ))
         projection.update({field: 1 for field in nested_fields})
     elif view == "admissions":
@@ -1543,6 +1576,8 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         for parent in ("services", "admissionDetails", "educationDetails", "studyDetails"):
             projection.update({f"{parent}.{field}": 1 for field in detail_fields})
     lead_documents = list(db.leads.find(query, projection).sort("createdAt", -1))
+    if module in {"tra", "skill_assessment"}:
+        lead_documents = [lead for lead in lead_documents if lead_matches_module(lead, module)]
     if view == "lookup":
         return [{
             "_id": str(lead["_id"]),
@@ -2553,7 +2588,7 @@ def _is_skill_assessment_service_row(service):
 
 
 def _remove_assessment_services(lead_id, current_user, is_target_service, service_label, clear_tra_data=False):
-    if current_user.get("role") != "CEO":
+    if current_user.get("role") != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail=f"Only the CEO can remove a {service_label} service")
     try:
         lead_oid = ObjectId(lead_id)
@@ -2645,7 +2680,7 @@ def remove_skill_assessment_service(lead_id: str, current_user=Depends(get_curre
 @router.delete("/{lead_id}")
 def delete_lead(lead_id: str, current_user=Depends(get_current_user)):
     """Only CEO can delete leads."""
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO can delete leads")
 
     try:
@@ -2665,7 +2700,7 @@ def delete_lead(lead_id: str, current_user=Depends(get_current_user)):
 @router.post("/transfer")
 def transfer_leads(req: LeadTransferRequest, current_user=Depends(get_current_user)):
     """Admin tool to bulk transfer leads between users."""
-    if current_user["role"] not in ("CEO", "DIRECTOR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO or Director can transfer leads")
 
     # Validate destination
@@ -2725,7 +2760,7 @@ def transfer_single_lead(
     current_user=Depends(get_current_user),
 ):
     """Transfer one lead directly from its row in the leads list."""
-    if current_user["role"] not in ("CEO", "DIRECTOR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO or Director can transfer leads")
 
     try:
@@ -2916,6 +2951,8 @@ async def create_lead_note(
 def download_note_attachment(note_id: str, current_user=Depends(get_current_user)):
     note = db.notes.find_one({"_id": ObjectId(note_id)})
     if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    if not note.get("leadId") or not db.leads.find_one({"_id": note["leadId"], **get_lead_scope_query(current_user)}, {"_id": 1}):
         raise HTTPException(status_code=404, detail="Note not found")
 
     attachment = note.get("attachment")

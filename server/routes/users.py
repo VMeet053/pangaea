@@ -230,10 +230,18 @@ def list_users(current_user=Depends(get_current_user)):
 @router.get("/directors")
 def list_directors(current_user=Depends(get_current_user)):
     """CEO only — list all Directors."""
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="CEO access required")
 
-    cursor = db.users.find({"role": "DIRECTOR"}, USER_LIST_PROJECTION).sort("createdAt", -1)
+    query = {"role": "DIRECTOR"}
+    if current_user["role"] != "CEO":
+        if current_user.get("branchId"):
+            query["branchId"] = current_user["branchId"]
+        elif current_user.get("country"):
+            query["country"] = current_user["country"]
+        else:
+            query["_id"] = current_user["_id"]
+    cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
     directors = []
     for u in cursor:
         u = _serialize(u)
@@ -251,11 +259,11 @@ def list_branch_admins(current_user=Depends(get_current_user)):
     Director → Branch Admins in their country only
     """
     role = current_user["role"]
-    if role in ("BRANCH_ADMIN", "ADMIN"):
+    if role in ("BRANCH_ADMIN", "ADMIN") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     query = {"role": {"$in": ["BRANCH_ADMIN", "ADMIN"]}}
-    if role == "DIRECTOR":
+    if role == "DIRECTOR" or (current_user.get("accessRoleId") and role != "CEO"):
         branch_id = current_user.get("branchId")
         if branch_id:
             query["branchId"] = branch_id

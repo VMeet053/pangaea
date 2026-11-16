@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { hasPermission, isMasterAdminUser } from './accessPermissions';
 
 const AuthContext = createContext(null);
 
@@ -59,17 +60,37 @@ export const AuthProvider = ({ children }) => {
         return Promise.reject(error);
       },
     );
+    const requestInterceptorId = axios.interceptors.request.use(config => {
+      const currentUrl = new URL(window.location.href);
+      const params = currentUrl.searchParams;
+      const explicitModule = params.get('module');
+      const allowedModules = new Set(['leads', 'admissions', 'skill_assessment', 'tra']);
+      let module = allowedModules.has(explicitModule) ? explicitModule : '';
+      const path = currentUrl.pathname;
+      if (!module && (path === '/admissions' || path.startsWith('/admissions/'))) module = 'admissions';
+      if (!module && (path === '/skill-assessment' || path.startsWith('/skill-assessment/'))) module = 'skill_assessment';
+      if (!module && path.startsWith('/leads') && params.get('serviceType')?.toUpperCase() === 'TRA') module = 'tra';
+
+      const requestPath = String(config.url || '').split('?')[0];
+      if (module && /^\/api\/(leads|documents|activities)(\/|$)/.test(requestPath)) {
+        config.params = { ...(config.params || {}), module };
+      }
+      return config;
+    });
 
     // A user can leave the CRM open without making requests. Periodically
     // verify the cookie so a login from another PC signs this page out too.
     const intervalId = window.setInterval(() => {
-      axios.get('/api/auth/me', { withCredentials: true }).catch((error) => {
-        if (error.response?.status === 401) expireSession();
-      });
+      axios.get('/api/auth/me', { withCredentials: true })
+        .then(response => setUser(response.data))
+        .catch((error) => {
+          if (error.response?.status === 401) expireSession();
+        });
     }, 15000);
 
     return () => {
       axios.interceptors.response.eject(interceptorId);
+      axios.interceptors.request.eject(requestInterceptorId);
       window.clearInterval(intervalId);
     };
   }, [user, resourceCache]);
@@ -118,10 +139,11 @@ export const AuthProvider = ({ children }) => {
   };
 
   const isCEO = user?.role === 'CEO';
+  const isMasterAdmin = isMasterAdminUser(user);
   const isDirector = user?.role === 'DIRECTOR';
   const isHR = user?.role === 'HR';
   const isBranchAdmin = user?.role === 'BRANCH_ADMIN' || user?.role === 'ADMIN';
-  const canEditLeads = isCEO || isDirector || isBranchAdmin;
+  const canEditLeads = user?.accessRoleId ? hasPermission(user, 'leads', 'edit') : isCEO || isDirector || isBranchAdmin;
   const canCreateAccounts = isCEO || isDirector;
   const canManageDirectors = isCEO;
   const canManageBranchAdmins = isCEO || isDirector;
@@ -140,6 +162,7 @@ export const AuthProvider = ({ children }) => {
         logout,
         checkAuth,
         isCEO,
+        isMasterAdmin,
         isDirector,
         isHR,
         isBranchAdmin,
@@ -147,6 +170,7 @@ export const AuthProvider = ({ children }) => {
         canCreateAccounts,
         canManageDirectors,
         canManageBranchAdmins,
+        hasPermission: (module, action = 'list') => hasPermission(user, module, action),
       }}
     >
       {children}

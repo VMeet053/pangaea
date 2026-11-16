@@ -84,7 +84,8 @@ export default function SkillAssessmentDetail() {
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
   const serviceIndex = Number.isInteger(requestedServiceIndex) ? requestedServiceIndex : -1;
   const navigate = useNavigate();
-  const { canEditLeads } = useAuth();
+  const { hasPermission } = useAuth();
+  const canEditLeads = hasPermission('skill_assessment', 'edit');
   const [lead, setLead] = useState(null);
   const [progress, setProgress] = useState(createEmptyProgress);
   const [draftProgress, setDraftProgress] = useState(createEmptyProgress);
@@ -351,7 +352,7 @@ export default function SkillAssessmentDetail() {
     </div>
 
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      {canEditLeads && <div className="mb-4 flex justify-end"><Link to={`/leads/${id}/edit`} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm hover:bg-sky-50"><Edit2 className="h-4 w-4" /> Edit Lead</Link></div>}
+      {canEditLeads && <div className="mb-4 flex justify-end"><Link to={`/leads/${id}/edit?module=skill_assessment`} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm hover:bg-sky-50"><Edit2 className="h-4 w-4" /> Edit Lead</Link></div>}
       <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Client</p><p className="mt-1 text-sm font-semibold text-slate-900">{lead.fullName || 'Unnamed client'}</p></div>
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Assessment Body</p><p className="mt-1 text-sm font-medium text-slate-900">{getAssessmentBody(lead, serviceIndex)}</p></div>

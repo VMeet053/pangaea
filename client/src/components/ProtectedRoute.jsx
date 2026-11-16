@@ -1,5 +1,6 @@
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
+import { hasPermission, isMasterAdminUser, pagePermission } from '../lib/accessPermissions';
 
 /**
  * ProtectedRoute — blocks unauthenticated users.
@@ -11,6 +12,7 @@ import { useAuth } from '../lib/AuthContext';
  */
 export function ProtectedRoute({ roles }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -24,7 +26,15 @@ export function ProtectedRoute({ roles }) {
     return <Navigate to="/login" replace />;
   }
 
-  if (roles && !roles.includes(user.role)) {
+  const masterAdmin = isMasterAdminUser(user);
+  const pageAccess = pagePermission(location.pathname, location.search);
+  const hasPageAccess = !pageAccess || hasPermission(user, pageAccess.module, pageAccess.action);
+
+  if (!hasPageAccess) {
+    return <Navigate to="/profile" replace />;
+  }
+
+  if (roles && !roles.includes(user.role) && !masterAdmin && !pageAccess) {
     return <Navigate to="/dashboard" replace />;
   }
 

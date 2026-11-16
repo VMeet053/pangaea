@@ -34,6 +34,7 @@ const CollegesCourses = lazy(() => import('./pages/CollegesCourses'));
 const SkillAssessment = lazy(() => import('./pages/SkillAssessment'));
 const SkillAssessmentDetail = lazy(() => import('./pages/SkillAssessmentDetail'));
 const ExpiryPage = lazy(() => import('./pages/ExpiryPage'));
+const MasterAdmin = lazy(() => import('./pages/MasterAdmin'));
 
 function PageLoading() {
   return <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500" role="status">Loading page…</div>;
@@ -94,6 +95,7 @@ function App() {
 
               {/* CEO only */}
               <Route element={<ProtectedRoute roles={['CEO']} />}>
+                <Route path="/access-control" element={<MasterAdmin />} />
                 <Route path="/directors" element={<ManageDirectors />} />
                 <Route path="/trash" element={<Trash />} />
                 <Route path="/activity-logs" element={<AuditLogs />} />

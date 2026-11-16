@@ -146,7 +146,7 @@ export default function EoiTracking() {
     setLoading(true);
     setError('');
     try {
-      const [leadResponse, userResponse] = await Promise.all([axios.get('/api/leads?view=lookup'), axios.get('/api/users')]);
+      const [leadResponse, userResponse] = await Promise.all([axios.get('/api/leads?view=lookup'), axios.get('/api/users').catch(() => ({ data: [] }))]);
       setLeads(Array.isArray(leadResponse.data) ? leadResponse.data : leadResponse.data?.leads || []);
       setUsers(Array.isArray(userResponse.data) ? userResponse.data : []);
       await Promise.all([loadSummary(), loadRecords(page)]);

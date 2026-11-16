@@ -155,7 +155,7 @@ def update_appointment(appt_id: str, data: AppointmentUpdate, current_user=Depen
 
     # Only creator or CEO/Director can edit
     is_creator = str(appt.get("createdBy")) == str(current_user["_id"])
-    is_manager = current_user["role"] in ("CEO", "DIRECTOR")
+    is_manager = current_user["role"] in ("CEO", "DIRECTOR") or bool(current_user.get("accessRoleId"))
     if not is_creator and not is_manager:
         raise HTTPException(status_code=403, detail="You can only edit your own appointments")
 
@@ -188,7 +188,7 @@ def delete_appointment(appt_id: str, current_user=Depends(get_current_user)):
     if not appt:
         raise HTTPException(status_code=404, detail="Appointment not found")
 
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO can delete appointments")
 
     archive_record("appointments", appt, "Appointments", "Appointment", current_user, appt.get("title") or appt.get("clientName") or str(appt["_id"]))

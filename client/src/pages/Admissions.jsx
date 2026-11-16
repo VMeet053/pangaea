@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
 import { GraduationCap, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { campusOptionsForCourse, normalizedAdmissionCampus } from '../lib/collegeCampus';
+import { useAuth } from '../lib/AuthContext';
 
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
 const ADMISSION_QUALIFICATIONS = ['Doctoral Degree (PhD)', "Master's Degree (Research)", "Master's Degree", "Bachelor's Degree", 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
@@ -237,6 +238,7 @@ function AdmissionEditModal({ row, saving, collegeCatalog, onClose, onSave }) {
 }
 
 export default function Admissions() {
+  const { hasPermission } = useAuth();
   const navigate = useNavigate();
   const [leads, setLeads] = useState([]);
   const [collegeOptions, setCollegeOptions] = useState([]);
@@ -341,7 +343,7 @@ export default function Admissions() {
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-2xl font-bold text-slate-900">Admission</h1><p className="mt-1 text-sm text-slate-500">Four status counts and the student list. Open a name for the full student profile.</p></div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => navigate('/leads/new')} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus size={17} />Add Student</button>
+        {hasPermission('admissions', 'entry') && <button type="button" onClick={() => navigate('/leads/new?module=admissions')} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus size={17} />Add Student</button>}
       </div>
     </div>
 

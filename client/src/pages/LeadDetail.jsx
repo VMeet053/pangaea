@@ -129,7 +129,9 @@ export default function LeadDetail() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const serviceView = searchParams.get('serviceType')?.toUpperCase() || '';
-  const { user, canEditLeads, isCEO } = useAuth();
+  const { user, isCEO, hasPermission } = useAuth();
+  const canEditLeads = hasPermission(serviceView === 'TRA' ? 'tra' : 'leads', 'edit');
+  const editModuleQuery = serviceView === 'TRA' ? '?module=tra' : '';
 
 
   const [lead, setLead] = useState(null);
@@ -651,12 +653,12 @@ export default function LeadDetail() {
     try {
       const [leadRes, casesRes, actRes, docsRes, notesRes, usersRes, invoicesRes, countriesRes] = await Promise.all([
         axios.get(`/api/leads/${id}`),
-        axios.get(`/api/cases/lead/${id}`),
+        axios.get(`/api/cases/lead/${id}`).catch(() => ({ data: [] })),
         axios.get(`/api/activities/lead/${id}`),
         axios.get(`/api/documents/lead/${id}`),
         axios.get(`/api/leads/${id}/notes`),
-        axios.get(`/api/users`),
-        axios.get(`/api/finance/invoices/lead/${id}`),
+        axios.get(`/api/users`).catch(() => ({ data: [] })),
+        axios.get(`/api/finance/invoices/lead/${id}`).catch(() => ({ data: [] })),
         axios.get('/api/meta/countries').catch(err => {
           console.error("Could not fetch countries", err);
           return { data: [] };
@@ -1293,7 +1295,7 @@ export default function LeadDetail() {
 
       {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {canEditLeads && <div className="mb-4 flex justify-end">
-          <button type="button" onClick={() => navigate(`/leads/${id}/edit`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
+          <button type="button" onClick={() => navigate(`/leads/${id}/edit${editModuleQuery}`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
             <Edit2 className="h-4 w-4" /> Edit Lead
           </button>
         </div>}
@@ -1577,7 +1579,7 @@ export default function LeadDetail() {
                 </div>
                 {canEditLeads && (
                   <button
-                    onClick={() => navigate(`/leads/${id}/edit`)}
+                    onClick={() => navigate(`/leads/${id}/edit${editModuleQuery}`)}
                     className="flex items-center text-xs font-bold text-[#6366F1] bg-indigo-50 hover:bg-indigo-100 py-1.5 px-3 rounded-lg border border-indigo-200 transition"
                   >
                     <Edit2 className="w-3.5 h-3.5 mr-1" /> Edit Info

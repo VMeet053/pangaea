@@ -54,7 +54,7 @@ export default function Appointments() {
     try {
       const endpoints = [
         axios.get('/api/appointments'),
-        axios.get('/api/users'),
+        axios.get('/api/users').catch(() => ({ data: [] })),
         axios.get('/api/leads?view=lookup')
       ];
       

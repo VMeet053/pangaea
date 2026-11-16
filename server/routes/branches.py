@@ -76,7 +76,7 @@ def create_branch(branch: BranchCreate, current_user=Depends(get_current_user)):
     Director → can only create branch in their own country
     Branch Admin → no access
     """
-    if current_user["role"] not in ("CEO", "DIRECTOR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEOs and Directors can create branches")
 
     if not branch.country:
@@ -121,7 +121,7 @@ def get_branch(branch_id: str, current_user=Depends(get_current_user)):
 @router.delete("/{branch_id}")
 def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
     """Only the CEO can delete an unused branch."""
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO can delete branches")
 
     try:
@@ -148,7 +148,7 @@ def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
 
 @router.put("/{branch_id}")
 def update_branch(branch_id: str, branch: BranchCreate, current_user=Depends(get_current_user)):
-    if current_user["role"] not in ("CEO", "DIRECTOR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEOs and Directors can edit branches")
     try:
         oid = ObjectId(branch_id)

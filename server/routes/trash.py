@@ -16,7 +16,7 @@ CATEGORIES = {"Leads", "Finance", "Documents", "Appointments", "Branches", "User
 
 
 def _require_ceo(user):
-    if user.get("role") != "CEO":
+    if user.get("role") != "CEO" and not user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only the CEO can access Trash")
 
 

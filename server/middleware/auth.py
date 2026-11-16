@@ -5,6 +5,7 @@ Also provides role-checking dependency helpers.
 from fastapi import Request, HTTPException, status, Depends
 from utils.auth_utils import decode_access_token
 from utils.db import db
+from utils.permissions import enforce_request_permission
 from bson import ObjectId
 from bson.errors import InvalidId
 
@@ -48,28 +49,40 @@ def get_current_user(request: Request):
     if not user.get("isActive", True):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")
 
+    # A separate Master Admin login retains the same platform-level powers as
+    # the CEO without changing the existing CEO account or its credentials.
+    if user.get("role") == "MASTER_ADMIN":
+        user["systemRole"] = "MASTER_ADMIN"
+        user["role"] = "CEO"
+
+    enforce_request_permission(request, user)
+
     return user
 
 
 # ─── Role-Checking Dependencies ───────────────────────────────────────────────
 
+def has_access_role(user: dict) -> bool:
+    return bool(user.get("accessRoleId"))
+
+
 def require_ceo(current_user=Depends(get_current_user)):
     """Only CEO can access this endpoint."""
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not has_access_role(current_user):
         raise HTTPException(status_code=403, detail="CEO access required")
     return current_user
 
 
 def require_ceo_or_director(current_user=Depends(get_current_user)):
     """CEO or Director can access this endpoint."""
-    if current_user["role"] not in ("CEO", "DIRECTOR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR") and not has_access_role(current_user):
         raise HTTPException(status_code=403, detail="Director or CEO access required")
     return current_user
 
 
 def require_lead_edit_permission(current_user=Depends(get_current_user)):
     """Branch Admins cannot edit leads."""
-    if current_user["role"] == "BRANCH_ADMIN":
+    if current_user["role"] == "BRANCH_ADMIN" and not has_access_role(current_user):
         raise HTTPException(status_code=403, detail="Branch Admins do not have permission to edit leads")
     return current_user
 

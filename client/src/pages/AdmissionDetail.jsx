@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { normalizedAdmissionCampus } from '../lib/collegeCampus';
+import { useAuth } from '../lib/AuthContext';
 
 const TABS = ['Timeline', 'Notes', 'Overview', 'Documents', 'Fees'];
 const PAYMENT_TYPES = ['COE Payment', ...Array.from({ length: 8 }, (_, index) => `${index + 1}${index === 0 ? 'st' : index === 1 ? 'nd' : index === 2 ? 'rd' : 'th'} Instalment`)];
@@ -111,6 +112,7 @@ function SummaryCard({ label, value, tone = 'default', note = '' }) {
 
 export default function AdmissionDetail() {
   const { leadId } = useParams();
+  const { hasPermission } = useAuth();
   const [searchParams] = useSearchParams();
   const requestedIndex = Number.parseInt(searchParams.get('serviceIndex') ?? '-1', 10);
   const studentId = searchParams.get('studentId') || '—';
@@ -307,8 +309,8 @@ export default function AdmissionDetail() {
     const rows = payments.filter(item => item.feeGroup === feeGroup).slice().sort((a, b) => String(b.paymentDate || '').localeCompare(String(a.paymentDate || '')));
     const total = rows.reduce((sum, item) => sum + moneyNumber(item.amount), 0);
     return <section key={feeGroup} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"><div><h3 className="font-semibold text-slate-900">{feeGroup === 'College' ? info.college || 'College' : displayFeeGroup(feeGroup)} fee payments</h3><p className="text-xs text-slate-500">Total: {formatMoney(total, currency)}</p></div><button type="button" onClick={() => openPayment(feeGroup)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-900"><Plus size={14} />Add payment</button></header>
-      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Type</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Method</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">By</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(payment => <tr key={payment.id || payment._id}><td className="px-4 py-3"><span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-900">{payment.paymentType}</span></td><td className="px-4 py-3">{formatDate(payment.paymentDate)}</td><td className="px-4 py-3">{payment.method}</td><td className="px-4 py-3 font-semibold">{formatMoney(payment.amount, currency)}</td><td className="px-4 py-3 text-slate-600">{payment.paidBy || '—'}</td><td className="px-4 py-3"><div className="flex justify-end gap-3"><button type="button" onClick={() => openPayment(feeGroup, payment)} className="text-xs font-semibold text-sky-700 hover:underline">Edit</button><button type="button" aria-label="Delete payment" onClick={() => removePayment(payment)} className="text-red-600 hover:text-red-800"><Trash2 size={15} /></button></div></td></tr>) : <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">No payments recorded yet.</td></tr>}</tbody></table></div>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"><div><h3 className="font-semibold text-slate-900">{feeGroup === 'College' ? info.college || 'College' : displayFeeGroup(feeGroup)} fee payments</h3><p className="text-xs text-slate-500">Total: {formatMoney(total, currency)}</p></div>{hasPermission('admissions', 'payment') && <button type="button" onClick={() => openPayment(feeGroup)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-900"><Plus size={14} />Add payment</button>}</header>
+      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Type</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Method</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">By</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(payment => <tr key={payment.id || payment._id}><td className="px-4 py-3"><span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-900">{payment.paymentType}</span></td><td className="px-4 py-3">{formatDate(payment.paymentDate)}</td><td className="px-4 py-3">{payment.method}</td><td className="px-4 py-3 font-semibold">{formatMoney(payment.amount, currency)}</td><td className="px-4 py-3 text-slate-600">{payment.paidBy || '—'}</td><td className="px-4 py-3"><div className="flex justify-end gap-3">{hasPermission('admissions', 'payment') && <button type="button" onClick={() => openPayment(feeGroup, payment)} className="text-xs font-semibold text-sky-700 hover:underline">Edit</button>}{hasPermission('admissions', 'delete') && <button type="button" aria-label="Delete payment" onClick={() => removePayment(payment)} className="text-red-600 hover:text-red-800"><Trash2 size={15} /></button>}</div></td></tr>) : <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">No payments recorded yet.</td></tr>}</tbody></table></div>
     </section>;
   };
 
@@ -322,7 +324,7 @@ export default function AdmissionDetail() {
   return <div className="mx-auto max-w-7xl space-y-4 pb-10">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><Link to="/admissions" className="mb-2 inline-flex items-center gap-2 text-sm text-slate-600 hover:text-emerald-800"><ArrowLeft size={16} />Back to Admissions</Link><h1 className="text-2xl font-bold text-slate-900">{info.name}</h1><p className="mt-1 text-sm text-slate-600">{[info.college, info.course, info.intakeDate && `Intake ${formatDate(info.intakeDate)}`].filter(Boolean).join(' · ')}</p></div>
-      <Link to={`/leads/${leadId}/edit`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={15} />Edit Profile</Link>
+      {hasPermission('admissions', 'edit') && <Link to={`/leads/${leadId}/edit?module=admissions`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={15} />Edit Profile</Link>}
     </header>
 
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}

@@ -461,7 +461,7 @@ def upload_public_document(
 
 @router.delete("/cases/{case_id}")
 def delete_immigration_case(case_id: str, current_user: dict = Depends(get_current_user)):
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO can delete immigration cases")
 
     try:

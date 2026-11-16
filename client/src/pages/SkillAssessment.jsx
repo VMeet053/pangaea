@@ -66,7 +66,7 @@ const getLeadStatusLabel = status => {
 };
 
 export default function SkillAssessment() {
-  const { isCEO } = useAuth();
+  const { hasPermission } = useAuth();
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -165,9 +165,9 @@ export default function SkillAssessment() {
         <button type="button" onClick={fetchSkillAssessmentLeads} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
           <RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} /> Refresh
         </button>
-        <Link to="/leads/new" className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800">
+        {hasPermission('skill_assessment', 'entry') && <Link to="/leads/new?module=skill_assessment" className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800">
           <Plus className="h-4 w-4" /> Add Assessment Client
-        </Link>
+        </Link>}
       </div>
     </div>
 
@@ -243,9 +243,9 @@ export default function SkillAssessment() {
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap gap-2">
                         <Link to={'/skill-assessment/' + lead._id} className="rounded-md border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">Open</Link>
-                        <Link to={'/leads/' + lead._id + '/edit'} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</Link>
-                        <button type="button" onClick={() => handleSendEmail(lead)} disabled={sendingEmailId === lead._id} aria-label="Send email" className="rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><Mail className="h-4 w-4" /></button>
-                        {isCEO && <button type="button" onClick={() => handleRemoveAssessment(lead)} disabled={removingId === lead._id} className="rounded-md border border-red-200 px-2 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{removingId === lead._id ? 'Removing…' : 'Remove'}</button>}
+                        {hasPermission('skill_assessment', 'edit') && <Link to={'/leads/' + lead._id + '/edit?module=skill_assessment'} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</Link>}
+                        {hasPermission('skill_assessment', 'reminder') && <button type="button" onClick={() => handleSendEmail(lead)} disabled={sendingEmailId === lead._id} aria-label="Send email" className="rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><Mail className="h-4 w-4" /></button>}
+                        {hasPermission('skill_assessment', 'delete') && <button type="button" onClick={() => handleRemoveAssessment(lead)} disabled={removingId === lead._id} className="rounded-md border border-red-200 px-2 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{removingId === lead._id ? 'Removing…' : 'Remove'}</button>}
                       </div>
                     </td>
                   </tr>;

@@ -55,7 +55,7 @@ def get_unread_announcement_count(current_user=Depends(get_current_user)):
 
 @router.post("")
 def create_announcement(payload: AnnouncementCreate, current_user=Depends(get_current_user)):
-    if current_user.get("role") != "CEO":
+    if current_user.get("role") != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only the CEO can create announcements.")
 
     title = payload.title.strip()
@@ -84,7 +84,7 @@ def mark_announcement_read(announcement_id: str, current_user=Depends(get_curren
     announcement = db.announcements.find_one({"_id": ObjectId(announcement_id)})
     if not announcement:
         raise HTTPException(status_code=404, detail="Announcement not found.")
-    if current_user.get("role") != "CEO" and announcement.get("targetRole") != current_user.get("role"):
+    if current_user.get("role") != "CEO" and not current_user.get("accessRoleId") and announcement.get("targetRole") != current_user.get("role"):
         raise HTTPException(status_code=404, detail="Announcement not found.")
 
     db.announcements.update_one(

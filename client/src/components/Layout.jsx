@@ -32,7 +32,7 @@ const SHORTCUTS = [
 ];
 
 export default function Layout() {
-  const { user, logout, isCEO, canEditLeads } = useAuth();
+  const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
@@ -41,6 +41,7 @@ export default function Layout() {
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
   const shortcutsRef = useRef(null);
   const profileMenuRef = useRef(null);
+  const canSeeAnnouncements = hasPermission('announcements', 'list');
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
@@ -92,7 +93,7 @@ export default function Layout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    if (!user?._id) {
+    if (!user?._id || !canSeeAnnouncements) {
       setAnnouncementUnreadCount(0);
       return undefined;
     }
@@ -110,7 +111,7 @@ export default function Layout() {
       window.clearInterval(interval);
       window.removeEventListener('announcements:updated', refreshUnreadCount);
     };
-  }, [user?._id]);
+  }, [user?._id, canSeeAnnouncements]);
 
   const handleLogout = () => {
     setProfileMenuOpen(false);
@@ -123,66 +124,77 @@ export default function Layout() {
       name: 'Dashboard',
       path: '/dashboard',
       icon: LayoutDashboard,
+      module: 'dashboard',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Immigration Pipeline',
       path: '/immigration',
       icon: Plane,
+      module: 'immigration',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Appointments',
       path: '/appointments',
       icon: CalendarClock,
+      module: 'appointments',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Client Portal',
       path: '/client-portal',
       icon: FolderCheck,
+      module: 'client_portal',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Leads',
       path: '/leads',
       icon: Users,
+      module: 'leads',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Admissions',
       path: '/admissions',
       icon: GraduationCap,
+      module: 'admissions',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Passport Expiry',
       path: '/passport-expiry',
       icon: CalendarClock,
+      module: 'passport_expiry',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Visa Expiry',
       path: '/visa-expiry',
       icon: Plane,
+      module: 'visa_expiry',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Skill Assessment',
       path: '/skill-assessment',
       icon: Award,
+      module: 'skill_assessment',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'TRA',
       path: '/leads?serviceType=TRA',
       icon: Award,
+      module: 'tra',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'EOI',
       path: '/eoi',
       icon: FileText,
+      module: 'eoi',
       children: [
         { name: 'Overview', path: '/eoi', icon: Activity },
         { name: 'EOI Records', path: '/eoi/records', icon: ClipboardList },
@@ -197,48 +209,56 @@ export default function Layout() {
       name: 'Finance',
       path: '/finance',
       icon: FileText,
+      module: 'finance',
       roles: ['CEO', 'DIRECTOR'],
     },
     {
       name: 'Colleges & Courses',
       path: '/colleges-courses',
       icon: BookOpen,
+      module: 'colleges',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Attendance',
       path: '/attendance',
       icon: Calendar,
+      module: 'attendance',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Tasks',
       path: '/tasks',
       icon: ClipboardList,
+      module: 'tasks',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Announcements',
       path: '/announcements',
       icon: Megaphone,
+      module: 'announcements',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Directors',
       path: '/directors',
       icon: Globe,
+      module: 'team',
       roles: ['CEO'],
     },
     {
       name: 'Branches',
       path: '/branches',
       icon: Building2,
+      module: 'branches',
       roles: ['CEO', 'DIRECTOR'],
     },
     {
       name: 'Branch Admins',
       path: '/branch-admins',
       icon: Shield,
+      module: 'team',
       roles: ['CEO', 'DIRECTOR'],
     },
     {
@@ -246,6 +266,12 @@ export default function Layout() {
       path: '/create-account',
       icon: UserPlus,
       roles: ['CEO', 'DIRECTOR'],
+    },
+    {
+      name: 'Master Admin',
+      path: '/access-control',
+      icon: ShieldCheck,
+      roles: ['CEO'],
     },
     {
       name: 'HR Management',
@@ -257,17 +283,23 @@ export default function Layout() {
       name: 'Trash',
       path: '/trash',
       icon: Trash2,
+      module: 'trash',
       roles: ['CEO'],
     },
     {
       name: 'Activity Logs',
       path: '/activity-logs',
       icon: History,
+      module: 'activity_logs',
       roles: ['CEO'],
     },
   ];
 
-  const navItems = allNavItems.filter(item => item.roles.includes(user?.role));
+  const navItems = allNavItems.filter(item => {
+    const roleAllows = item.roles.includes(user?.role) || isMasterAdmin;
+    const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, 'list'));
+    return customRoleAllows || (roleAllows && (!item.module || isMasterAdmin || hasPermission(item.module, 'list')));
+  });
 
   return (
     <div className="layout-container">
@@ -411,7 +443,7 @@ export default function Layout() {
                 </p>}
               </div>}
             </div>
-            <Link
+            {canSeeAnnouncements && <Link
               to="/announcements"
               className="layout-announcement-trigger"
               aria-label={announcementUnreadCount > 0 ? `Announcements, ${announcementUnreadCount} unread` : 'Announcements'}
@@ -423,7 +455,7 @@ export default function Layout() {
                   {announcementUnreadCount > 99 ? '99+' : announcementUnreadCount}
                 </span>
               )}
-            </Link>
+            </Link>}
             <div className="layout-profile-menu" ref={profileMenuRef}>
               <button
                 type="button"

@@ -569,10 +569,15 @@ def get_me(current_user=Depends(get_current_user)):
         {"_id": 1},
     ))
     return {
+        "_id": str(current_user.get("_id", "")),
         "id": str(current_user.get("_id", "")),
         "email": current_user.get("email", ""),
         "name": current_user.get("name", ""),
         "role": current_user.get("role", ""),
+        "systemRole": current_user.get("systemRole"),
+        "accessRoleId": str(current_user["accessRoleId"]) if current_user.get("accessRoleId") else None,
+        "accessRoleName": current_user.get("accessRoleName"),
+        "permissions": current_user.get("permissions"),
         "country": current_user.get("country"),
         "branchId": str(current_user["branchId"]) if current_user.get("branchId") else None,
         "totpEnabled": current_user.get("totpEnabled", False),

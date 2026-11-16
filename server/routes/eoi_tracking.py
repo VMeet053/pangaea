@@ -63,7 +63,7 @@ class TrackingPayload(dict):
 
 
 def _require_access(user):
-    if user.get("role") not in ALLOWED_ROLES:
+    if user.get("role") not in ALLOWED_ROLES and not user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="EOI tracking access required")
 
 
@@ -1560,7 +1560,7 @@ def get_tracking_rules(current_user=Depends(get_current_user)):
 @router.post("/rules")
 def create_tracking_rules(payload: dict = Body(...), current_user=Depends(get_current_user)):
     _require_access(current_user)
-    if current_user.get("role") not in {"CEO", "DIRECTOR"}:
+    if current_user.get("role") not in {"CEO", "DIRECTOR"} and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO or Director can approve EOI rule versions.")
     version = str(payload.get("version") or "").strip()
     effective_from = _as_date(payload.get("effectiveFrom"))

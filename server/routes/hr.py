@@ -113,7 +113,7 @@ def get_my_leave(current_user = Depends(get_current_user)):
 
 @router.get("/attendance")
 def list_attendance(current_user: dict = Depends(get_current_user)):
-    if current_user["role"] not in ("CEO", "DIRECTOR", "HR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR", "HR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     complete_expired_breaks()
@@ -175,7 +175,7 @@ def list_attendance(current_user: dict = Depends(get_current_user)):
 
 @router.get("/leave")
 def list_leaves(current_user: dict = Depends(get_current_user)):
-    if current_user["role"] not in ("CEO", "DIRECTOR", "HR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR", "HR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     # CEO sees ALL leave requests (including Directors)
@@ -231,7 +231,7 @@ def list_leaves(current_user: dict = Depends(get_current_user)):
 
 @router.patch("/leave/{leave_id}/status")
 def update_leave_status(leave_id: str, payload: dict, current_user: dict = Depends(get_current_user)):
-    if current_user["role"] not in ("CEO", "DIRECTOR", "HR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR", "HR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     new_status = payload.get("status")
@@ -284,7 +284,7 @@ def update_leave_status(leave_id: str, payload: dict, current_user: dict = Depen
 
 @router.patch("/attendance/{record_id}/status")
 def update_attendance_status(record_id: str, payload: dict, current_user: dict = Depends(get_current_user)):
-    if current_user["role"] not in ("CEO", "DIRECTOR", "HR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR", "HR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     new_status = payload.get("status")

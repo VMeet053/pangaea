@@ -194,7 +194,7 @@ const getTraServiceFee = lead => {
   return Number.isFinite(number) ? new Intl.NumberFormat('en-AU', { style: 'currency', currency: lead.currency || 'AUD' }).format(number) : String(amount);
 };
 
-function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, isCEO, handleRemoveTraService, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen, removingTraServiceId }) {
+function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, canEdit, canDelete, canReminder, handleRemoveTraService, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen, removingTraServiceId }) {
   const headers = ['Client Name', 'Created Date', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees', 'Actions'];
   const [menuPosition, setMenuPosition] = React.useState(null);
   const menuButtonRef = React.useRef(null);
@@ -204,7 +204,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
       const button = menuButtonRef.current;
       if (!button) return;
       const rect = button.getBoundingClientRect();
-      const menuHeight = isCEO ? 210 : 170;
+      const menuHeight = (canEdit ? 40 : 0) + (canReminder ? 80 : 0) + (canDelete ? 50 : 0) + 48;
       setMenuPosition({
         left: Math.max(8, Math.min(rect.right - 192, window.innerWidth - 200)),
         top: rect.bottom + menuHeight + 8 > window.innerHeight ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4,
@@ -217,7 +217,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [openMenuId, isCEO]);
+  }, [openMenuId, canEdit, canDelete, canReminder]);
   return <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
     <div className="overflow-x-auto overflow-y-visible">
       <table className="w-full min-w-[1180px] border-collapse text-left">
@@ -242,11 +242,10 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
               <td className="px-5 py-4 text-right"><div className="relative inline-block" onClick={event => event.stopPropagation()}>
                 <button ref={openMenuId === lead._id ? menuButtonRef : null} type="button" aria-label={`Actions for ${lead.fullName || 'lead'}`} aria-expanded={openMenuId === lead._id} onClick={() => setOpenMenuId(openMenuId === lead._id ? null : lead._id)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><MoreVertical className="h-4 w-4" /></button>
                 {openMenuId === lead._id && menuPosition && createPortal(<div style={{ position: 'fixed', left: menuPosition.left, top: menuPosition.top }} className="z-[9999] w-48 rounded-lg border border-slate-200 bg-white py-1 text-left shadow-xl" onClick={event => event.stopPropagation()}>
-                  <button type="button" onClick={() => { navigate(`/leads/${lead._id}/edit`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Edit className="mr-2 h-3.5 w-3.5 text-sky-600" />Edit Lead</button>
+                  {canEdit && <button type="button" onClick={() => { navigate(`/leads/${lead._id}/edit?module=tra`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Edit className="mr-2 h-3.5 w-3.5 text-sky-600" />Edit Lead</button>}
                   <button type="button" onClick={() => { navigate(`/leads/${lead._id}?serviceType=TRA`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><FileText className="mr-2 h-3.5 w-3.5 text-sky-600" />View Details</button>
-                  <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 disabled:opacity-50"><Mail className="mr-2 h-3.5 w-3.5 text-sky-600" />{emailSendingId === lead._id ? 'Sending email…' : 'Send Email'}</button>
-                  <button type="button" onClick={() => { setSelectedLeadId(lead._id); setFollowUpModalOpen(true); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Calendar className="mr-2 h-3.5 w-3.5 text-sky-600" />Add Follow-up</button>
-                  {isCEO && <><div className="my-1 border-t border-slate-100" /><button type="button" disabled={Boolean(removingTraServiceId)} onClick={() => handleRemoveTraService(lead)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-2 h-3.5 w-3.5" />{removingTraServiceId === lead._id ? 'Removing TRA service…' : 'Remove TRA Service'}</button></>}
+                  {canReminder && <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 disabled:opacity-50"><Mail className="mr-2 h-3.5 w-3.5 text-sky-600" />{emailSendingId === lead._id ? 'Sending email…' : 'Send Email'}</button>}
+                  {canDelete && <><div className="my-1 border-t border-slate-100" /><button type="button" disabled={Boolean(removingTraServiceId)} onClick={() => handleRemoveTraService(lead)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-2 h-3.5 w-3.5" />{removingTraServiceId === lead._id ? 'Removing TRA service…' : 'Remove TRA Service'}</button></>}
                 </div>, document.body)}
               </div></td>
             </tr>;
@@ -298,7 +297,12 @@ export default function Leads() {
     }
   };
   const perPage = 25;
-  const { user, isCEO, isDirector } = useAuth();
+  const { user, isCEO, isDirector, hasPermission } = useAuth();
+  const permissionModule = traOnly ? 'tra' : 'leads';
+  const canEditModule = hasPermission(permissionModule, 'edit');
+  const canDeleteModule = hasPermission(permissionModule, 'delete');
+  const canRemindModule = hasPermission(permissionModule, 'reminder');
+  const canCreateModule = hasPermission(permissionModule, 'entry');
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -312,7 +316,7 @@ export default function Leads() {
 
   useEffect(() => {
     fetchLeads(activeTab);
-  }, [activeTab]);
+  }, [activeTab, traOnly]);
 
   useEffect(() => {
     const handleClickOutside = () => setOpenMenuId(null);
@@ -488,9 +492,9 @@ export default function Leads() {
           <button className="p-2 border border-slate-200 rounded-lg text-slate-500 hover:bg-slate-50" title="Export">
             <Download className="w-4 h-4" />
           </button>
-          <Link to="/leads/new" className="flex items-center justify-center w-9 h-9 bg-sky-700 text-white rounded-lg hover:bg-sky-800 transition-colors" title="Add New Lead">
+          {canCreateModule && <Link to={traOnly ? '/leads/new?module=tra' : '/leads/new'} className="flex items-center justify-center w-9 h-9 bg-sky-700 text-white rounded-lg hover:bg-sky-800 transition-colors" title="Add New Lead">
             <Plus className="w-5 h-5" />
-          </Link>
+          </Link>}
         </div>
       </div>
 
@@ -549,7 +553,7 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} isCEO={isCEO} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="rounded-xl border border-sky-100 bg-white shadow-sm">
+      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} canEdit={canEditModule} canDelete={canDeleteModule} canReminder={canRemindModule} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="rounded-xl border border-sky-100 bg-white shadow-sm">
         <div className="hidden xl:grid xl:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] bg-amber-50 border-b border-amber-200 px-4 py-4 2xl:px-5 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Created Date</div>
@@ -664,6 +668,7 @@ export default function Leads() {
                 <div className="xl:col-span-1 space-y-1" onClick={(e) => e.stopPropagation()}>
                   <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status</div>
                   <div className="relative inline-block text-left">
+                    {canEditModule ? <>
                     <select
                       value={lead.leadStatus || 'NEW'}
                       onChange={(e) => handleStatusChange(lead._id, e.target.value)}
@@ -681,13 +686,14 @@ export default function Leads() {
                         <path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/>
                       </svg>
                     </div>
+                    </> : <span className="inline-flex rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">{lead.leadStatus || 'NEW'}</span>}
                   </div>
                 </div>
 
                 {/* QUICK TRANSFER */}
                 <div className="xl:col-span-1" onClick={(e) => e.stopPropagation()}>
                   <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Transfer</div>
-                  {isCEO || isDirector ? (
+                  {isCEO || isDirector || canEditModule ? (
                     <button
                       onClick={() => openQuickTransfer(lead)}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-700 transition-colors hover:bg-sky-100"
@@ -703,7 +709,7 @@ export default function Leads() {
                   <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Actions</div>
                   <div className="flex flex-nowrap items-center gap-1.5 min-w-0">
                     {/* + Add Button */}
-                    <button
+                    {canCreateModule && <button
                       onClick={() => {
                         setSelectedLeadId(lead._id);
                         setFollowUpModalOpen(true);
@@ -711,7 +717,7 @@ export default function Leads() {
                       className="inline-flex shrink-0 items-center whitespace-nowrap text-xs font-bold text-slate-700 hover:text-slate-900 border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1.5 rounded-lg shadow-sm transition-all"
                     >
                       + Add
-                    </button>
+                    </button>}
 
                     {/* Assignee photo, with initials as the fallback */}
                     <AssignedUserAvatar key={lead.ownerId || 'unassigned'} lead={lead} />
@@ -726,19 +732,19 @@ export default function Leads() {
                       </button>
                       {openMenuId === lead._id && (
                         <div className="absolute right-0 bottom-full xl:bottom-auto xl:top-full mt-1 mb-1 xl:mb-0 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-50">
-                        <button onClick={() => { navigate(`/leads/${lead._id}/edit`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
+                        {canEditModule && <button onClick={() => { navigate(`/leads/${lead._id}/edit`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
                           <Edit className="w-3.5 h-3.5 mr-2 text-sky-600" /> Edit Lead
-                        </button>
+                        </button>}
                         <button onClick={() => { navigate(`/leads/${lead._id}`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
                           <FileText className="w-3.5 h-3.5 mr-2 text-sky-600" /> View Details
                         </button>
-                        <button disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center disabled:opacity-50">
+                        {canRemindModule && <button disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center disabled:opacity-50">
                           <Mail className="w-3.5 h-3.5 mr-2 text-sky-600" /> {emailSendingId === lead._id ? 'Sending email...' : 'Send Email'}
-                        </button>
-                        <button onClick={() => { setSelectedLeadId(lead._id); setFollowUpModalOpen(true); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
+                        </button>}
+                        {canCreateModule && <button onClick={() => { setSelectedLeadId(lead._id); setFollowUpModalOpen(true); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
                           <Calendar className="w-3.5 h-3.5 mr-2 text-sky-600" /> Add Follow-up
-                        </button>
-                        {isCEO && (
+                        </button>}
+                        {canDeleteModule && (
                           <>
                             <div className="border-t border-slate-100 my-1"></div>
                             {isTraLead(lead) && <button disabled={Boolean(removingTraServiceId)} onClick={() => handleRemoveTraService(lead)} className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center disabled:opacity-50">

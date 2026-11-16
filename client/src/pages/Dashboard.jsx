@@ -26,7 +26,7 @@ export default function Dashboard() {
     const fetchDashboardData = async () => {
       try {
         const [tasksRes, metricsRes, recentLeadsRes] = await Promise.all([
-          axios.get('/api/tasks/me'),
+          axios.get('/api/tasks/me').catch(() => ({ data: [] })),
           axios.get('/api/dashboard/metrics'),
           axios.get('/api/dashboard/recent-leads')
         ]);

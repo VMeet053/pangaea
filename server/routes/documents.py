@@ -207,7 +207,7 @@ def get_lead_documents(lead_id: str, current_user = Depends(get_current_user)):
 
 @router.delete("/{doc_id}")
 def delete_document(doc_id: str, current_user = Depends(get_current_user)):
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO can delete documents")
     try:
         oid = ObjectId(doc_id)
@@ -216,6 +216,8 @@ def delete_document(doc_id: str, current_user = Depends(get_current_user)):
     doc = db.documents.find_one({"_id": oid})
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
+    if doc.get("leadId"):
+        _check_lead_access(doc["leadId"], current_user)
     lead = db.leads.find_one({"_id": doc.get("leadId")}, {"_id": 1, "preferredVisa": 1, "serviceType": 1, "visaType": 1, "skillsAssessmentBody": 1, "assessmentBody": 1, "mainAssessment": 1, "services": 1})
     if str(doc.get("category") or "").casefold().startswith("skill assessment - "):
         db.activities.insert_one({"leadId": doc.get("leadId"), "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document deleted: {doc.get('category') or 'Document'} — {doc.get('originalFileName') or doc.get('name') or 'file'}", "createdAt": datetime.now(timezone.utc)})

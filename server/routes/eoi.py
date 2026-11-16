@@ -44,7 +44,7 @@ class EoiValidityDates(BaseModel):
 
 
 def _check_access(current_user):
-    if current_user.get("role") not in {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}:
+    if current_user.get("role") not in {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"} and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="EOI access required")
 
 
