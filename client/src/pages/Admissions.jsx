@@ -253,7 +253,7 @@ export default function Admissions() {
     setError('');
     try {
       const [response, collegeResponse] = await Promise.all([
-        axios.get('/api/leads?scope=all'),
+        axios.get('/api/leads?scope=all&view=admissions'),
         axios.get('/api/colleges').catch(() => ({ data: [] })),
       ]);
       setLeads(Array.isArray(response.data) ? response.data : response.data?.leads || []);

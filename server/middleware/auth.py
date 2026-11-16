@@ -28,7 +28,13 @@ def get_current_user(request: Request):
     except (InvalidId, TypeError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user ID format in token")
 
-    user = db.users.find_one({"_id": oid})
+    # Profile photos can be large base64 strings. They are served by dedicated
+    # photo endpoints, so keep them (and authentication secrets) out of normal
+    # API requests' user lookups.
+    user = db.users.find_one(
+        {"_id": oid},
+        {"profilePhoto": 0, "passwordHash": 0, "totpSecret": 0},
+    )
 
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")

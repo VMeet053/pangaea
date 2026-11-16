@@ -1,43 +1,49 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './lib/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import Layout from './components/Layout';
-import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Leads from './pages/Leads';
-import NewLead from './pages/NewLead';
-import LeadDetail from './pages/LeadDetail';
-import EditLead from './pages/EditLead';
-import Finance from './pages/Finance';
-import Agreements from './pages/Agreements';
-import CreateAccount from './pages/CreateAccount';
-import ManageDirectors from './pages/ManageDirectors';
-import ManageBranchAdmins from './pages/ManageBranchAdmins';
-import ManageBranches from './pages/ManageBranches';
-import Attendance from './pages/Attendance';
-import LeadTransfer from './pages/LeadTransfer';
-import Profile from './pages/Profile';
-import AgentDashboard from './pages/AgentDashboard';
-import ClientPortal from './pages/ClientPortal';
-import Tasks from './pages/Tasks';
-import Announcements from './pages/Announcements';
-import HR from './pages/HR';
-import Appointments from './pages/Appointments';
-import Trash from './pages/Trash';
-import AuditLogs from './pages/AuditLogs';
-import Eoi from './pages/Eoi';
-import EoiTracking from './pages/EoiTracking';
-import Admissions from './pages/Admissions';
-import AdmissionDetail from './pages/AdmissionDetail';
-import CollegesCourses from './pages/CollegesCourses';
-import SkillAssessment from './pages/SkillAssessment';
-import SkillAssessmentDetail from './pages/SkillAssessmentDetail';
-import ExpiryPage from './pages/ExpiryPage';
+const Login = lazy(() => import('./pages/Login'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Leads = lazy(() => import('./pages/Leads'));
+const NewLead = lazy(() => import('./pages/NewLead'));
+const LeadDetail = lazy(() => import('./pages/LeadDetail'));
+const EditLead = lazy(() => import('./pages/EditLead'));
+const Finance = lazy(() => import('./pages/Finance'));
+const Agreements = lazy(() => import('./pages/Agreements'));
+const CreateAccount = lazy(() => import('./pages/CreateAccount'));
+const ManageDirectors = lazy(() => import('./pages/ManageDirectors'));
+const ManageBranchAdmins = lazy(() => import('./pages/ManageBranchAdmins'));
+const ManageBranches = lazy(() => import('./pages/ManageBranches'));
+const Attendance = lazy(() => import('./pages/Attendance'));
+const LeadTransfer = lazy(() => import('./pages/LeadTransfer'));
+const Profile = lazy(() => import('./pages/Profile'));
+const AgentDashboard = lazy(() => import('./pages/AgentDashboard'));
+const ClientPortal = lazy(() => import('./pages/ClientPortal'));
+const Tasks = lazy(() => import('./pages/Tasks'));
+const Announcements = lazy(() => import('./pages/Announcements'));
+const HR = lazy(() => import('./pages/HR'));
+const Appointments = lazy(() => import('./pages/Appointments'));
+const Trash = lazy(() => import('./pages/Trash'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs'));
+const Eoi = lazy(() => import('./pages/Eoi'));
+const EoiTracking = lazy(() => import('./pages/EoiTracking'));
+const Admissions = lazy(() => import('./pages/Admissions'));
+const AdmissionDetail = lazy(() => import('./pages/AdmissionDetail'));
+const CollegesCourses = lazy(() => import('./pages/CollegesCourses'));
+const SkillAssessment = lazy(() => import('./pages/SkillAssessment'));
+const SkillAssessmentDetail = lazy(() => import('./pages/SkillAssessmentDetail'));
+const ExpiryPage = lazy(() => import('./pages/ExpiryPage'));
+
+function PageLoading() {
+  return <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500" role="status">Loading page…</div>;
+}
 
 function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <Suspense fallback={<PageLoading />}>
         <Routes>
           {/* Public routes */}
           <Route path="/login" element={<Login />} />
@@ -105,6 +111,7 @@ function App() {
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
   );

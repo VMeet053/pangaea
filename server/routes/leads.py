@@ -1473,6 +1473,22 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
     # Do not hide transferred leads when the CEO happens to be on "My Leads".
     if scope == "my" and current_user.get("role") != "CEO":
         query = {"$and": [query, get_personal_lead_query(current_user)]}
+    if view == "admissions":
+        admission_query = {"$or": [
+            {"services": {"$elemMatch": {"$or": [
+                {"serviceType": {"$regex": "^admission$", "$options": "i"}},
+                {"admissionCourse": {"$exists": True, "$nin": [None, ""]}},
+            ]}}},
+            {"$and": [
+                {"admissionDeletedAt": {"$in": [None, "", False]}},
+                {"$or": [
+                    {"serviceType": {"$regex": "^admission$", "$options": "i"}},
+                    {"admissionCourse": {"$exists": True, "$nin": [None, ""]}},
+                    {"admissionDetails": {"$exists": True}},
+                ]},
+            ]},
+        ]}
+        query = {"$and": [query, admission_query]} if query else admission_query
 
     # The list view does not need large profile fields such as document files,
     # notes, or payment history. Keep the default response complete for the
@@ -1487,7 +1503,9 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
         "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
     ).split()
     projection = {field: 1 for field in summary_fields} if view == "summary" else None
-    if projection is not None:
+    if view == "lookup":
+        projection = {field: 1 for field in ("fullName", "country", "leadCode", "isDeleted")}
+    elif projection is not None:
         detail_fields = (
             "collegeName college institutionName institution providerName courseName course courseTitle programName qualification "
             "englishExam englishExamCountry admissionCountry "
@@ -1506,7 +1524,33 @@ def get_leads(scope: str = "all", view: str = "full", current_user=Depends(get_c
             "services.customServiceName", "services.workPermitType", "services.qualification",
         ))
         projection.update({field: 1 for field in nested_fields})
+    elif view == "admissions":
+        # Admissions only needs student/contact fields and admission-course
+        # details. Keep full lead profiles, documents, notes, and unrelated
+        # services out of this list response.
+        contact_fields = "fullName firstName lastName phone phoneNumbers email emailAddresses createdAt".split()
+        detail_fields = (
+            "serviceType admissionDeletedAt admissionCourse admissionStatus admissionServiceType "
+            "studentStatus offerStatus intakeDate intake courseStartDate startDate courseDurationMonths "
+            "durationMonths courseDuration duration collegeName college institutionName institution "
+            "providerName courseName course courseTitle programName productLine campus campusName "
+            "studyCampus location qualification admissionCreatedAt dateOfBirth dob currentVisaType "
+            "visaType visaExpiryDate currentVisaExpiryDate tuitionFees tuitionFee materialFees materialsFee "
+            "scholarship scholarshipAmount discount discountAmount flyVisaNetFees flyVisaFees "
+            "collegeNetFees netCollegeFees"
+        ).split()
+        projection = {field: 1 for field in contact_fields + detail_fields}
+        for parent in ("services", "admissionDetails", "educationDetails", "studyDetails"):
+            projection.update({f"{parent}.{field}": 1 for field in detail_fields})
     lead_documents = list(db.leads.find(query, projection).sort("createdAt", -1))
+    if view == "lookup":
+        return [{
+            "_id": str(lead["_id"]),
+            "fullName": lead.get("fullName"),
+            "country": lead.get("country"),
+            "leadCode": lead.get("leadCode"),
+            "isDeleted": lead.get("isDeleted"),
+        } for lead in lead_documents]
 
     # Resolve owners and branches in batches rather than issuing two queries
     # per lead. Accept both ObjectId and string references from legacy records.

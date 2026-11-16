@@ -22,6 +22,7 @@ from models.schemas import UserProfileUpdate
 from utils.auth_utils import hash_password, verify_password
 
 PROFILE_PHOTO_MAX_BYTES = 1024 * 1024
+USER_LIST_PROJECTION = {"profilePhoto": 0, "passwordHash": 0, "totpSecret": 0}
 
 
 def _validate_profile_photo(photo: str) -> str:
@@ -108,6 +109,9 @@ def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_
 def get_my_profile(current_user=Depends(get_current_user)):
     """Returns the profile information for the currently logged in user."""
     user = dict(current_user)
+    photo_fields = db.users.find_one({"_id": current_user["_id"]}, {"profilePhoto": 1}) or {}
+    if photo_fields.get("profilePhoto"):
+        user["profilePhoto"] = photo_fields["profilePhoto"]
     user = _serialize(user, include_profile_photo=True)
     if user.get("branchId"):
         branch = db.branches.find_one({"_id": ObjectId(user["branchId"])})
@@ -117,7 +121,8 @@ def get_my_profile(current_user=Depends(get_current_user)):
 
 @router.get("/me/photo")
 def get_my_profile_photo(current_user=Depends(get_current_user)):
-    photo = current_user.get("profilePhoto")
+    user = db.users.find_one({"_id": current_user["_id"]}, {"profilePhoto": 1})
+    photo = user.get("profilePhoto") if user else None
     if not photo:
         raise HTTPException(status_code=404, detail="Profile photo not found.")
 
@@ -184,91 +189,42 @@ def list_users(current_user=Depends(get_current_user)):
     Branch Admin → 403
     """
     role = current_user["role"]
+    branch_id = current_user.get("branchId")
+    user_id = current_user["_id"]
 
     if role == "CEO":
-        cursor = db.users.find({}).sort("createdAt", -1)
+        query = {}
+    elif role == "DIRECTOR" and branch_id:
+        query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
     elif role == "DIRECTOR":
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            cursor = db.users.find({
-                "$or": [
-                    {"branchId": branch_id},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        else:
-            # Fallback for legacy Directors without branchId
-            cursor = db.users.find({
-                "$or": [
-                    {"country": current_user.get("country")},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
+        # Preserve the legacy director fallback, including profiles without a
+        # country value.
+        query = {"$or": [{"country": current_user.get("country")}, {"_id": user_id}]}
+    elif role == "HR" and branch_id:
+        query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+    elif role == "HR" and current_user.get("country"):
+        query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     elif role == "HR":
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            cursor = db.users.find({
-                "$or": [
-                    {"branchId": branch_id},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        elif current_user.get("country"):
-            cursor = db.users.find({
-                "$or": [
-                    {"country": current_user.get("country")},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        else:
-            cursor = db.users.find({}).sort("createdAt", -1)
+        query = {}
+    elif role in ("BRANCH_ADMIN", "ADMIN") and branch_id:
+        try:
+            query = {"$or": [{"branchId": ObjectId(branch_id)}, {"_id": user_id}]}
+        except Exception:
+            query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
     elif role in ("BRANCH_ADMIN", "ADMIN"):
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            try:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": ObjectId(branch_id)},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-            except Exception:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": branch_id},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-        else:
-            return [_serialize(current_user)]
+        return [_serialize(current_user)]
+    elif branch_id:
+        try:
+            query = {"$or": [{"branchId": ObjectId(branch_id)}, {"_id": user_id}]}
+        except Exception:
+            query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+    elif current_user.get("country"):
+        query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     else:
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            try:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": ObjectId(branch_id)},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-            except Exception:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": branch_id},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-        elif current_user.get("country"):
-            cursor = db.users.find({
-                "$or": [
-                    {"country": current_user.get("country")},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        else:
-            return [_serialize(current_user)]
+        return [_serialize(current_user)]
 
-    return [_serialize(u) for u in cursor]
+    cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
+    return [_serialize(user) for user in cursor]
 
 
 @router.get("/directors")
@@ -277,7 +233,7 @@ def list_directors(current_user=Depends(get_current_user)):
     if current_user["role"] != "CEO":
         raise HTTPException(status_code=403, detail="CEO access required")
 
-    cursor = db.users.find({"role": "DIRECTOR"}).sort("createdAt", -1)
+    cursor = db.users.find({"role": "DIRECTOR"}, USER_LIST_PROJECTION).sort("createdAt", -1)
     directors = []
     for u in cursor:
         u = _serialize(u)
@@ -306,7 +262,7 @@ def list_branch_admins(current_user=Depends(get_current_user)):
         else:
             query["country"] = current_user.get("country")
 
-    cursor = db.users.find(query).sort("createdAt", -1)
+    cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
     users = []
     for u in cursor:
         u = _serialize(u)

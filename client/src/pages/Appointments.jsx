@@ -55,7 +55,7 @@ export default function Appointments() {
       const endpoints = [
         axios.get('/api/appointments'),
         axios.get('/api/users'),
-        axios.get('/api/leads')
+        axios.get('/api/leads?view=lookup')
       ];
       
       const [apptRes, usersRes, leadsRes] = await Promise.all(endpoints);

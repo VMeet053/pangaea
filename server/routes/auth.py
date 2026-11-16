@@ -508,9 +508,11 @@ def totp_setup(current_user=Depends(get_current_user)):
 
 @router.post("/totp/enable")
 def totp_enable(data: VerifyEnableMfa, current_user=Depends(get_current_user)):
-    if not current_user.get("totpSecret"):
+    user = db.users.find_one({"_id": current_user["_id"]}, {"totpSecret": 1})
+    secret = user.get("totpSecret") if user else None
+    if not secret:
         raise HTTPException(status_code=400, detail="MFA setup not initiated")
-    totp = pyotp.TOTP(current_user["totpSecret"])
+    totp = pyotp.TOTP(secret)
     if not totp.verify(data.code):
         raise HTTPException(status_code=400, detail="Invalid code")
     db.users.update_one({"_id": current_user["_id"]}, {"$set": {"totpEnabled": True}})
@@ -561,6 +563,11 @@ def get_me(current_user=Depends(get_current_user)):
     # A valid cookie can restore a user session without hitting /login again.
     # Treat that as today's login too, so attendance is created after a new day.
     ensure_login_attendance(current_user, source="session_restore")
+    # Match photo presence without returning the image payload from MongoDB.
+    has_profile_photo = bool(db.users.find_one(
+        {"_id": current_user["_id"], "profilePhoto": {"$exists": True, "$nin": [None, ""]}},
+        {"_id": 1},
+    ))
     return {
         "id": str(current_user.get("_id", "")),
         "email": current_user.get("email", ""),
@@ -570,6 +577,6 @@ def get_me(current_user=Depends(get_current_user)):
         "branchId": str(current_user["branchId"]) if current_user.get("branchId") else None,
         "totpEnabled": current_user.get("totpEnabled", False),
         "isActive": current_user.get("isActive", True),
-        "hasProfilePhoto": bool(current_user.get("profilePhoto")),
+        "hasProfilePhoto": has_profile_photo,
         "profilePhotoUpdatedAt": current_user.get("profilePhotoUpdatedAt"),
     }
