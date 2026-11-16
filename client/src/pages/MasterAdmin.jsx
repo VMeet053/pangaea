@@ -32,6 +32,7 @@ export default function MasterAdmin() {
   const [newPassword, setNewPassword] = useState('');
   const [generatedCredentials, setGeneratedCredentials] = useState(null);
   const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [selectedRoleUserId, setSelectedRoleUserId] = useState('');
 
   const loadData = useCallback(async () => {
     setError('');
@@ -59,16 +60,6 @@ export default function MasterAdmin() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  useEffect(() => {
-    const userId = searchParams.get('userId');
-    if (!userId) return;
-    const person = users.find(item => item._id === userId);
-    if (!person) return;
-    setActiveTab('users');
-    setSelectedAccountId(person._id);
-    setSelectedUser(person);
-  }, [searchParams, users]);
-
   const closeSelectedUser = () => {
     setSelectedUser(null);
     setSelectedAccountId('');
@@ -95,6 +86,44 @@ export default function MasterAdmin() {
     });
     setActiveTab('roles');
   };
+
+  const selectUserRole = useCallback(userId => {
+    setSelectedRoleUserId(userId);
+    setSelectedAccountId(userId);
+    if (!userId) {
+      setEditingRoleId('');
+      setRoleForm({ name: '', baseRole: 'BRANCH_ADMIN', permissions: emptyPermissions() });
+      setActiveTab('roles');
+      setNotice('');
+      return;
+    }
+    const person = users.find(item => item._id === userId);
+    if (!person) return;
+
+    const assignedRole = roles.find(role => role._id === person.accessRoleId);
+    setError('');
+    if (!assignedRole) {
+      setEditingRoleId('');
+      setRoleForm({ name: '', baseRole: 'BRANCH_ADMIN', permissions: emptyPermissions() });
+      setActiveTab('users');
+      setNotice(`${person.name || person.email} has no custom role assigned. Assign a role in Users & logins.`);
+      return;
+    }
+
+    setEditingRoleId(assignedRole._id);
+    setRoleForm({
+      name: assignedRole.name || '',
+      baseRole: assignedRole.baseRole || 'BRANCH_ADMIN',
+      permissions: { ...emptyPermissions(), ...(assignedRole.permissions || {}) },
+    });
+    setActiveTab('roles');
+    setNotice(`Loaded ${assignedRole.name} for ${person.name || person.email}. Saving changes updates every user assigned to this role.`);
+  }, [roles, users]);
+
+  useEffect(() => {
+    const userId = searchParams.get('userId');
+    if (userId) selectUserRole(userId);
+  }, [searchParams, selectUserRole]);
 
   const setPermission = (moduleKey, actionKey, checked) => {
     setRoleForm(current => ({
@@ -284,6 +313,7 @@ export default function MasterAdmin() {
       </form>
 
       <aside className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="space-y-2 border-b border-slate-100 pb-4"><label className="block space-y-1.5 text-sm font-medium text-slate-700"><span>Select user to load their role</span><select value={selectedRoleUserId} onChange={event => selectUserRole(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">Choose a user</option>{users.map(person => <option key={person._id} value={person._id}>{person.name || 'Unnamed user'} · {person.roleName || person.role}</option>)}</select></label><p className="text-xs text-slate-500">The assigned role and its permissions load into the editor.</p></div>
         <div><h2 className="font-bold text-slate-900">Saved roles</h2><p className="mt-1 text-xs text-slate-500">Changing a role updates access for all assigned users.</p></div>
         {roles.length ? roles.map(role => <div key={role._id} className={`rounded-lg border p-3 ${editingRoleId === role._id ? 'border-emerald-400 bg-emerald-50/50' : 'border-slate-200'}`}>
           <div className="flex items-start justify-between gap-2"><button type="button" onClick={() => editRole(role)} className="min-w-0 text-left"><span className="block truncate text-sm font-semibold text-slate-900">{role.name}</span><span className="mt-1 block text-xs text-slate-500">{formatRole(role.baseRole)} · {role.assignedUsers || 0} user(s)</span></button><button type="button" onClick={() => deleteRole(role)} disabled={busy || Boolean(role.assignedUsers)} title={role.assignedUsers ? 'Reassign users before deleting' : 'Delete role'} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 size={15} /></button></div>
