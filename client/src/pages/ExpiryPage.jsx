@@ -6,7 +6,8 @@ import { Link } from 'react-router-dom';
 const PAGE_CONFIG = {
   passport: {
     title: 'Passport Expiry',
-    description: 'Passports expiring in the next 90 days across your accessible clients.',
+    description: 'Passports expiring in the next 9 months across your accessible clients.',
+    windowLabel: '9 months',
     endpoint: '/api/leads/expiry-alerts/passport',
     detailLabel: 'Passport country',
     icon: FileText,
@@ -14,7 +15,8 @@ const PAGE_CONFIG = {
   },
   visa: {
     title: 'Visa Expiry',
-    description: 'Visas expiring in the next 90 days across your accessible clients.',
+    description: 'Visas expiring in the next 6 months across your accessible clients.',
+    windowLabel: '6 months',
     endpoint: '/api/leads/expiry-alerts/visa',
     detailLabel: 'Visa type',
     icon: Plane,
@@ -86,7 +88,7 @@ export default function ExpiryPage({ kind }) {
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-amber-50 p-2.5 text-amber-700"><CalendarDays className="h-5 w-5" /></div>
             <div>
-              <h2 className="font-extrabold text-slate-900">Expiring within 90 days</h2>
+              <h2 className="font-extrabold text-slate-900">Expiring within {config.windowLabel}</h2>
               <p className="text-xs text-slate-500">{rows.length} {rows.length === 1 ? 'record' : 'records'} in your access scope</p>
             </div>
           </div>
@@ -113,7 +115,7 @@ export default function ExpiryPage({ kind }) {
                     <td className="px-5 py-4"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${row.daysRemaining <= 30 ? 'bg-red-50 text-red-700' : row.daysRemaining <= 60 ? 'bg-amber-50 text-amber-700' : 'bg-sky-50 text-sky-700'}`}><Clock3 className="h-3.5 w-3.5" />{row.daysRemaining === 0 ? 'Expires today' : `${row.daysRemaining} days`}</span></td>
                     <td className="px-5 py-4 text-right"><Link to={`/leads/${row._id}`} aria-label={`Open ${row.clientName}`} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-sky-800 hover:border-sky-300 hover:bg-sky-50">Open <ArrowUpRight className="h-3.5 w-3.5" /></Link></td>
                   </tr>
-                )) : <tr><td colSpan={5} className="px-5 py-14 text-center"><div className="mx-auto flex max-w-md flex-col items-center text-slate-500"><div className="rounded-full bg-emerald-50 p-3 text-emerald-700"><Icon className="h-6 w-6" /></div><p className="mt-3 font-bold text-slate-800">No upcoming expiries found</p><p className="mt-1 text-sm">Records expiring within the next 90 days will appear here.</p></div></td></tr>}
+                )) : <tr><td colSpan={5} className="px-5 py-14 text-center"><div className="mx-auto flex max-w-md flex-col items-center text-slate-500"><div className="rounded-full bg-emerald-50 p-3 text-emerald-700"><Icon className="h-6 w-6" /></div><p className="mt-3 font-bold text-slate-800">No upcoming expiries found</p><p className="mt-1 text-sm">Records expiring within the next {config.windowLabel} will appear here.</p></div></td></tr>}
             </tbody>
           </table>
         </div>

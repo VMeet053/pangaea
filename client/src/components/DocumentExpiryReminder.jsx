@@ -57,7 +57,7 @@ export default function DocumentExpiryReminder() {
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
       <section role="dialog" aria-modal="true" aria-labelledby="expiry-reminder-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
         <header className="flex items-center justify-between bg-gradient-to-r from-amber-600 to-orange-600 px-5 py-4 text-white sm:px-6">
-          <div className="flex items-center gap-3"><div className="rounded-lg bg-white/15 p-2"><BellRing className="h-5 w-5" /></div><div><p className="text-xs font-bold uppercase tracking-wider text-amber-100">Daily document reminder</p><h2 id="expiry-reminder-title" className="text-lg font-extrabold">Expiring within 90 days</h2></div></div>
+          <div className="flex items-center gap-3"><div className="rounded-lg bg-white/15 p-2"><BellRing className="h-5 w-5" /></div><div><p className="text-xs font-bold uppercase tracking-wider text-amber-100">Daily document reminder</p><h2 id="expiry-reminder-title" className="text-lg font-extrabold">Upcoming document expiries</h2></div></div>
           <button type="button" onClick={dismiss} aria-label="Dismiss expiry reminders" className="rounded-lg p-2 text-white/80 hover:bg-white/15 hover:text-white"><X className="h-5 w-5" /></button>
         </header>
         <div className="space-y-5 p-5 sm:p-6">
@@ -74,7 +74,7 @@ export default function DocumentExpiryReminder() {
 function ExpiryGroup({ type, rows, onView }) {
   const isPassport = type === 'passport';
   const Icon = isPassport ? FileText : Plane;
-  const label = isPassport ? 'Passport expiries' : 'Visa expiries';
+  const label = isPassport ? 'Passport expiries · next 9 months' : 'Visa expiries · next 6 months';
   const shown = rows.slice(0, 4);
   return (
     <section className="rounded-xl border border-slate-200">

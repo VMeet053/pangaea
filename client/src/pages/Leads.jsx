@@ -35,11 +35,18 @@ const formatServiceLabel = (service, fallback = {}) => {
     PR: 'PR Visa',
   })[serviceType.toUpperCase()] || serviceType;
   const productLine = service.productLine || fallback.productLine || '';
+  const assessmentBody = service.skillsAssessmentBody || service.assessmentBody || service.mainAssessment
+    || fallback.skillsAssessmentBody || fallback.assessmentBody || fallback.mainAssessment || '';
+  const normalizedServiceType = normalizedType.toLowerCase().replace(/[^a-z]/g, '');
+  const isSkillAssessmentType = normalizedServiceType.includes('skillassessment') || normalizedServiceType.includes('skillsassessment');
+  const isAssessmentService = normalizedServiceType === 'tra'
+    || isSkillAssessmentType
+    || (!normalizedServiceType && Boolean(assessmentBody));
 
-  if (normalizedType.toUpperCase() === 'TRA') {
-    const body = service.skillsAssessmentBody || service.assessmentBody || fallback.skillsAssessmentBody || fallback.assessmentBody;
-    const detail = body || (productLine ? getCountryName(productLine) : '');
-    return `Skill Assessment${detail ? ` - ${detail}` : ''}`;
+  if (isAssessmentService) {
+    if (assessmentBody) return assessmentBody;
+    const label = normalizedServiceType === 'tra' ? 'TRA' : 'Skill Assessment';
+    return `${label}${productLine ? ` - (${getCountryName(productLine)})` : ''}`;
   }
   if (normalizedType === 'English Exams') {
     const exam = service.englishExam || fallback.englishExam || productLine;
@@ -47,9 +54,7 @@ const formatServiceLabel = (service, fallback = {}) => {
     return `English Exams${exam ? ` - ${exam}` : ''}${country ? ` (${country})` : ''}`;
   }
   if (normalizedType === 'Admission') {
-    const course = service.admissionCourse || service.courseName || fallback.admissionCourse || fallback.courseName || productLine;
-    const country = service.admissionCountry || fallback.admissionCountry;
-    return `Admission${course ? ` - ${course}` : ''}${country ? ` (${country})` : ''}`;
+    return 'Admission';
   }
   if (normalizedType === 'Work Permit') {
     const permitType = service.workPermitType || fallback.workPermitType;

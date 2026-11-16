@@ -25,18 +25,16 @@ const normalizeProgress = value => {
   return { ...empty, ...incoming, stages: { ...empty.stages, ...(incoming.stages || {}) } };
 };
 const stageIsComplete = (progress, stage) => stage.factors.every((_, index) => ['Completed', 'Not Applicable'].includes(progress.stages?.[stage.code]?.[String(index)]?.status));
-const getAssessmentRows = lead => [
-  { serviceType: lead?.serviceType || lead?.preferredVisa, skillsAssessmentBody: lead?.skillsAssessmentBody || lead?.assessmentBody || lead?.mainAssessment },
-  ...(lead?.services || []).filter(service => service && typeof service === 'object'),
-];
+const getAssessmentRows = lead => {
+  const services = (lead?.services || []).filter(service => service && typeof service === 'object');
+  if (services.length) return services;
+  return [{ serviceType: lead?.serviceType || lead?.preferredVisa, skillsAssessmentBody: lead?.skillsAssessmentBody || lead?.assessmentBody || lead?.mainAssessment }];
+};
 const getAssessmentBody = (lead, serviceIndex = -1) => {
   const selectedService = lead?.services?.[serviceIndex];
   const selectedBody = selectedService?.skillsAssessmentBody || selectedService?.assessmentBody || selectedService?.mainAssessment;
-  if (selectedBody && !isTraAssessmentBody(selectedBody)) return selectedBody;
-  const row = getAssessmentRows(lead).find(service => {
-    const body = service.skillsAssessmentBody || service.assessmentBody || service.mainAssessment;
-    return body && !isTraAssessmentBody(body);
-  });
+  if (selectedBody && isGenericAssessmentRow(selectedService)) return selectedBody;
+  const row = getAssessmentRows(lead).find(isGenericAssessmentRow);
   return row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment || 'Skill Assessment';
 };
 const getAssessmentCountry = (lead, serviceIndex = -1) => {
@@ -55,8 +53,14 @@ const getAssessmentCountry = (lead, serviceIndex = -1) => {
 };
 const isGenericAssessmentRow = row => {
   const body = row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment;
-  const type = String(row?.serviceType || row?.preferredVisa || '').toLowerCase();
-  return (body && !isTraAssessmentBody(body)) || (!body && type.includes('skill assessment'));
+  const type = String(row?.serviceType || row?.preferredVisa || '').toLowerCase().replace(/[^a-z]/g, '');
+  const isSkillAssessmentType = type.includes('skillassessment') || type.includes('skillsassessment');
+  if (type.startsWith('tra') || isSkillAssessmentType) {
+    if (body) return !isTraAssessmentBody(body);
+    return isSkillAssessmentType;
+  }
+  if (type) return false;
+  return Boolean(body && !isTraAssessmentBody(body));
 };
 const getCourse = (lead, serviceIndex = -1) => {
   const selectedService = lead?.services?.[serviceIndex];
@@ -122,8 +126,12 @@ export default function SkillAssessmentDetail() {
       const credentialRow = (selectedServiceIsGeneric ? selectedService : null) || serviceRows.find(row => isGenericAssessmentRow(row)
         && (!row.skillsAssessmentBody || (row.skillsAssessmentBody || row.assessmentBody || row.mainAssessment) === body))
         || (isGenericAssessmentRow(fetchedLead) ? fetchedLead : null);
-      const rootCredentialsBelongToBody = (fetchedLead.skillsAssessmentBody || fetchedLead.assessmentBody || fetchedLead.mainAssessment) === body
-        && !isTraAssessmentBody(fetchedLead.skillsAssessmentBody || fetchedLead.assessmentBody || fetchedLead.mainAssessment);
+      const rootAssessment = {
+        serviceType: fetchedLead.serviceType || fetchedLead.preferredVisa,
+        skillsAssessmentBody: fetchedLead.skillsAssessmentBody || fetchedLead.assessmentBody || fetchedLead.mainAssessment,
+      };
+      const rootCredentialsBelongToBody = isGenericAssessmentRow(rootAssessment)
+        && rootAssessment.skillsAssessmentBody === body;
       const securityQA = Array.isArray(credentialRow?.traSecurityQA) && credentialRow.traSecurityQA.length
         ? credentialRow.traSecurityQA
         : [{

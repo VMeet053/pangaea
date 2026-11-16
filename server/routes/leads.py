@@ -969,6 +969,7 @@ Leads route — RBAC enforced:
   PATCH /api/leads/:id   → CEO and Director only (Branch Admin blocked)
   DELETE /api/leads/:id  → CEO only
 """
+import calendar
 import os
 import re
 import math
@@ -1390,15 +1391,22 @@ def _parse_document_expiry(value):
     return None
 
 
+def _add_months(source_date, months):
+    month_index = source_date.year * 12 + source_date.month - 1 + months
+    year, month = divmod(month_index, 12)
+    month += 1
+    return date(year, month, min(source_date.day, calendar.monthrange(year, month)[1]))
+
+
 @router.get("/expiry-alerts/{document_type}")
 def get_expiry_alerts(document_type: str, current_user=Depends(get_current_user)):
-    """List passports or visas expiring in the next 90 days within the user's lead scope."""
+    """List passports or visas expiring in their reminder window within the user's lead scope."""
     document_type = document_type.strip().casefold()
     if document_type not in {"passport", "visa"}:
         raise HTTPException(status_code=404, detail="Choose passport or visa expiry alerts.")
 
     today = datetime.now(timezone.utc).date()
-    last_day = today + timedelta(days=90)
+    last_day = _add_months(today, 9 if document_type == "passport" else 6)
     projection = {
         "fullName": 1, "firstName": 1, "lastName": 1, "leadNo": 1, "leadCode": 1,
         "passportExpiryDate": 1, "countryOfPassport": 1, "visaExpiryDate": 1,
@@ -2387,6 +2395,13 @@ def update_lead(
 
     update_dict = updates.model_dump(exclude_unset=True)
     _sync_flat_properties(update_dict)
+    if "skillsAssessmentBody" in update_dict:
+        # Keep legacy flat aliases in sync with the selected primary service.
+        # Otherwise an old ACS value can keep qualifying the lead for the
+        # Skills Assessment list after the service was changed to TRA.
+        assessment_body = update_dict.get("skillsAssessmentBody") or ""
+        update_dict["assessmentBody"] = assessment_body
+        update_dict["mainAssessment"] = assessment_body
     if not update_dict:
         return {"message": "No updates provided"}
 
@@ -2461,20 +2476,36 @@ def _assessment_body_from_row(service):
     return service.get("skillsAssessmentBody") or service.get("assessmentBody") or service.get("mainAssessment") or ""
 
 
+def _assessment_service_type_from_row(service):
+    if not isinstance(service, dict):
+        return ""
+    return re.sub(r"[^a-z]", "", str(service.get("serviceType") or service.get("preferredVisa") or "").casefold())
+
+
+def _is_skill_assessment_type(service_type):
+    return "skillassessment" in service_type or "skillsassessment" in service_type
+
+
 def _is_tra_service_row(service):
-    return is_tra_assessment_body(_assessment_body_from_row(service))
+    service_type = _assessment_service_type_from_row(service)
+    body = _assessment_body_from_row(service)
+    if service_type and (service_type.startswith("tra") or _is_skill_assessment_type(service_type)):
+        return is_tra_assessment_body(body) if body else service_type.startswith("tra")
+    return is_tra_assessment_body(body) if not service_type else False
 
 
 def _is_skill_assessment_service_row(service):
     if isinstance(service, str):
         return False
     body = _assessment_body_from_row(service)
-    if body:
-        return not is_tra_assessment_body(body)
-    if not isinstance(service, dict):
+    service_type = _assessment_service_type_from_row(service)
+    if service_type and (service_type.startswith("tra") or _is_skill_assessment_type(service_type)):
+        if body:
+            return not is_tra_assessment_body(body)
+        return _is_skill_assessment_type(service_type)
+    if service_type:
         return False
-    service_type = str(service.get("serviceType") or service.get("preferredVisa") or "").strip().casefold()
-    return service_type in {"skill assessment", "skills assessment"}
+    return bool(body and not is_tra_assessment_body(body))
 
 
 def _remove_assessment_services(lead_id, current_user, is_target_service, service_label, clear_tra_data=False):

@@ -5,23 +5,28 @@ import { Award, BookOpen, CalendarDays, Mail, Plus, RefreshCw, Search, UserRound
 import { useAuth } from '../lib/AuthContext';
 import { isTraAssessmentBody } from '../lib/traOptions';
 
-const getAssessmentRows = lead => [
-  {
+const getAssessmentRows = lead => {
+  const services = (lead?.services || []).filter(service => service && typeof service === 'object');
+  if (services.length) return services;
+  return [{
     serviceType: lead?.serviceType || lead?.preferredVisa,
     skillsAssessmentBody: lead?.skillsAssessmentBody || lead?.assessmentBody || lead?.mainAssessment,
-  },
-  ...(lead?.services || []).filter(service => typeof service === 'object'),
-];
-
-const isSkillAssessmentLead = lead => {
-  const rows = getAssessmentRows(lead);
-  return rows.some(service => {
-    const serviceType = String(service?.serviceType || service?.preferredVisa || '').trim().toLowerCase();
-    const body = service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment;
-    if (body) return !isTraAssessmentBody(body);
-    return serviceType.includes('skill assessment');
-  });
+  }];
 };
+
+const isSkillAssessmentService = service => {
+  const serviceType = String(service?.serviceType || service?.preferredVisa || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  const body = service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment;
+  const isSkillAssessmentType = serviceType.includes('skillassessment') || serviceType.includes('skillsassessment');
+  if (serviceType.startsWith('tra') || isSkillAssessmentType) {
+    if (body) return !isTraAssessmentBody(body);
+    return isSkillAssessmentType;
+  }
+  if (serviceType) return false;
+  return Boolean(body && !isTraAssessmentBody(body));
+};
+
+const isSkillAssessmentLead = lead => getAssessmentRows(lead).some(isSkillAssessmentService);
 
 const getAssessmentValue = (lead, keys) => {
   const sources = [lead, ...(lead?.services || []).filter(service => typeof service === 'object'), lead?.traDetails];
@@ -35,10 +40,7 @@ const getAssessmentValue = (lead, keys) => {
 };
 
 const getAssessmentBody = lead => {
-  const service = getAssessmentRows(lead).find(row => {
-    const body = row?.skillsAssessmentBody || row?.assessmentBody || row?.mainAssessment;
-    return body && !isTraAssessmentBody(body);
-  });
+  const service = getAssessmentRows(lead).find(isSkillAssessmentService);
   return service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment
     || 'Not selected';
 };
