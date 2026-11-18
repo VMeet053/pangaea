@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Link } from 'react-router-dom';
 import { Award, BookOpen, CalendarDays, Mail, Plus, RefreshCw, Search, UserRound, Users } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { getLeadServiceLabel } from '../lib/leadServices';
 import { isTraAssessmentBody } from '../lib/traOptions';
 
 const getAssessmentRows = lead => {
@@ -107,6 +108,7 @@ export default function SkillAssessment() {
         lead.email,
         lead.phone,
         getAssessmentBody(lead),
+        getLeadServiceLabel(lead),
         getAssessmentValue(lead, ['programName', 'courseName', 'course', 'jobTitle', 'occupation']),
       ].some(value => String(value || '').toLowerCase().includes(query));
       return matchesStatus && (!query || searchable);
@@ -202,7 +204,7 @@ export default function SkillAssessment() {
           <label className="relative block">
             <span className="sr-only">Search assessment clients</span>
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, email, body, course..." className="w-full rounded-lg border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600" />
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, email, service, body, course..." className="w-full rounded-lg border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600" />
           </label>
           <select value={leadStatus} onChange={event => setLeadStatus(event.target.value)} aria-label="Filter by lead status" className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600">
             <option value="">All lead statuses</option>
@@ -218,13 +220,13 @@ export default function SkillAssessment() {
 
       {error && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
       <div className="overflow-x-auto rounded-lg border border-slate-200">
-        <table className="w-full min-w-[980px] border-collapse text-left">
+        <table className="w-full min-w-[1120px] border-collapse text-left">
           <thead className="bg-slate-50">
-            <tr>{['Client', 'Assessment Body', 'Program / Course', 'Progress', 'Lead Status', 'Assigned To', 'Actions'].map(label => <th key={label} className="border-b border-slate-200 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-600">{label}</th>)}</tr>
+            <tr>{['Client', 'Services', 'Assessment Body', 'Program / Course', 'Progress', 'Lead Status', 'Assigned To', 'Actions'].map(label => <th key={label} className="border-b border-slate-200 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-600">{label}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {loading ? <tr><td colSpan="7" className="px-4 py-12 text-center text-sm text-slate-500">Loading Skill Assessment clients…</td></tr>
-              : visibleLeads.length === 0 ? <tr><td colSpan="7" className="px-4 py-12 text-center text-sm text-slate-500">{error ? 'Unable to load clients.' : 'No Skill Assessment clients found.'}</td></tr>
+            {loading ? <tr><td colSpan="8" className="px-4 py-12 text-center text-sm text-slate-500">Loading Skill Assessment clients…</td></tr>
+              : visibleLeads.length === 0 ? <tr><td colSpan="8" className="px-4 py-12 text-center text-sm text-slate-500">{error ? 'Unable to load clients.' : 'No Skill Assessment clients found.'}</td></tr>
                 : visibleLeads.map(lead => {
                   const progressStatus = getAssessmentStatus(lead);
                   const course = getAssessmentValue(lead, ['programName', 'courseName', 'course', 'jobTitle', 'occupation']);
@@ -235,9 +237,14 @@ export default function SkillAssessment() {
                       <div className="mt-1 text-xs text-slate-500">{lead.leadCode || ''}</div>
                       <div className="text-xs text-slate-500">{lead.email || lead.phone || ''}</div>
                     </td>
+                    <td className="px-4 py-4">
+                      <div className="flex max-w-72 flex-wrap gap-1.5">
+                        {[...new Set([lead, ...(lead.relatedLeads || [])].map(getLeadServiceLabel))].map(service => <span key={service} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{service}</span>)}
+                      </div>
+                    </td>
                     <td className="px-4 py-4 text-sm text-slate-700">{getAssessmentBody(lead)}</td>
                     <td className="px-4 py-4 text-sm text-slate-700">{course || '—'}</td>
-                    <td className="px-4 py-4"><span className={'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ' + (progressStatus === 'Completed' ? 'bg-emerald-100 text-emerald-800' : progressStatus === 'In Progress' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700')}>{progressStatus}</span><div className="mt-1 text-xs text-slate-500">{lead.traProgress?.currentStage || 'Not started'}</div></td>
+                    <td className="px-4 py-4"><span className={'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ' + (progressStatus === 'Completed' ? 'bg-emerald-100 text-emerald-800' : progressStatus === 'In Progress' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700')}>{progressStatus}</span></td>
                     <td className="px-4 py-4 text-sm text-slate-700">{getLeadStatusLabel(lead.leadStatus)}</td>
                     <td className="px-4 py-4 text-sm text-slate-700"><span className="inline-flex items-center gap-2"><UserRound className="h-4 w-4 text-slate-400" />{assignee}</span></td>
                     <td className="px-4 py-4">
