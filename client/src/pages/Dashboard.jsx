@@ -7,7 +7,7 @@ import {
   ArrowUpRight, ArrowRight, Activity
 } from 'lucide-react';
 import {
-  Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
+  Bar, BarChart, CartesianGrid, Cell, Label, LabelList, Legend, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 import './Dashboard.css';
@@ -23,6 +23,16 @@ const formatCurrency = (currency, amount) => `${currency} ${Number(amount || 0).
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })}`;
+
+const PaymentCenterLabel = ({ viewBox, count }) => {
+  if (!viewBox?.cx || !viewBox?.cy) return null;
+  return (
+    <g>
+      <text x={viewBox.cx} y={viewBox.cy - 4} textAnchor="middle" dominantBaseline="middle" fill="#0f172a" fontSize="24" fontWeight="800">{count}</text>
+      <text x={viewBox.cx} y={viewBox.cy + 18} textAnchor="middle" dominantBaseline="middle" fill="#64748b" fontSize="11">Invoices</text>
+    </g>
+  );
+};
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -54,6 +64,7 @@ export default function Dashboard() {
     { name: 'Partially paid', count: paymentCurrencies.reduce((sum, item) => sum + Number(item.partialInvoices || 0), 0) },
     { name: 'Pending', count: paymentCurrencies.reduce((sum, item) => sum + Number(item.pendingInvoices || 0), 0) },
   ].filter(item => item.count > 0);
+  const totalPaymentInvoiceCount = paymentChartData.reduce((sum, item) => sum + item.count, 0);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
@@ -227,13 +238,14 @@ export default function Dashboard() {
           </div>
           <div className="dashboard-chart-plot">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={leadChartData} margin={{ top: 12, right: 12, left: -12, bottom: 4 }}>
+              <BarChart data={leadChartData} margin={{ top: 24, right: 12, left: -12, bottom: 4 }}>
                 <CartesianGrid stroke="#e8eef5" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="stage" tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} width={38} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <Tooltip formatter={value => [value, 'Leads']} />
+                <YAxis allowDecimals={false} domain={[0, 'dataMax + 1']} width={38} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip cursor={{ fill: '#f1f5f9', fillOpacity: 0.55 }} formatter={value => [value, 'Leads']} />
                 <Bar dataKey="count" name="Leads" radius={[6, 6, 0, 0]} maxBarSize={54}>
                   {leadChartData.map((entry, index) => <Cell key={entry.stage} fill={LEAD_STAGE_COLORS[index]} />)}
+                  <LabelList dataKey="count" position="top" offset={7} fill="#334155" fontSize={12} fontWeight={700} />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
@@ -243,8 +255,8 @@ export default function Dashboard() {
         <article className="dashboard-chart-card">
           <div className="dashboard-chart-header">
             <div>
-              <h2>Payment Status</h2>
-              <p>Invoice count by payment progress.</p>
+              <h2>Payments by Status</h2>
+              <p>Invoices grouped by collection progress.</p>
             </div>
           </div>
           {paymentChartData.length === 0 ? (
@@ -253,22 +265,26 @@ export default function Dashboard() {
             <div className="dashboard-chart-plot dashboard-payment-chart-plot">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={paymentChartData} dataKey="count" nameKey="name" cx="50%" cy="46%" outerRadius="68%" paddingAngle={2}>
+                  <Pie data={paymentChartData} dataKey="count" nameKey="name" cx="50%" cy="46%" innerRadius="57%" outerRadius="78%" paddingAngle={3} stroke="#fff" strokeWidth={3}>
                     {paymentChartData.map(entry => <Cell key={entry.name} fill={PAYMENT_STATUS_COLORS[entry.name]} stroke="#fff" />)}
+                    <Label position="center" content={<PaymentCenterLabel count={totalPaymentInvoiceCount} />} />
                   </Pie>
-                  <Tooltip formatter={value => [`${value} invoice${value === 1 ? '' : 's'}`, 'Payments']} />
-                  <Legend verticalAlign="bottom" height={30} iconType="circle" />
+                  <Tooltip formatter={(value, name) => [`${value} invoice${value === 1 ? '' : 's'}`, name]} />
+                  <Legend verticalAlign="bottom" height={30} iconType="circle" formatter={(value, entry) => `${value} · ${entry.payload?.count || 0}`} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
           )}
           {paymentCurrencies.length > 0 && (
-            <div className="dashboard-payment-currency-summary">
+            <div className="dashboard-payment-currency-summary" role="table" aria-label="Payment totals by currency">
+              <div className="dashboard-payment-currency-header" role="row">
+                <span role="columnheader">Currency</span><span role="columnheader">Received</span><span role="columnheader">Pending</span>
+              </div>
               {paymentCurrencies.map(item => (
-                <div key={item.currency}>
-                  <strong>{item.currency}</strong>
-                  <span>Received {formatCurrency(item.currency, item.received)}</span>
-                  <span>Pending {formatCurrency(item.currency, item.outstanding)}</span>
+                <div key={item.currency} role="row">
+                  <strong role="rowheader">{item.currency}</strong>
+                  <span role="cell">{formatCurrency(item.currency, item.received)}</span>
+                  <span role="cell">{formatCurrency(item.currency, item.outstanding)}</span>
                 </div>
               ))}
             </div>
