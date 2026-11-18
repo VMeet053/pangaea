@@ -6,7 +6,23 @@ import {
   CheckCircle, CheckCircle2, XCircle, Circle, Users, Plane, Clock,
   ArrowUpRight, ArrowRight, Activity
 } from 'lucide-react';
+import {
+  Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis
+} from 'recharts';
 import './Dashboard.css';
+
+const LEAD_STAGE_COLORS = ['#0ea5e9', '#6366f1', '#f59e0b', '#10b981', '#ef4444'];
+const PAYMENT_STATUS_COLORS = {
+  Paid: '#10b981',
+  'Partially paid': '#f59e0b',
+  Pending: '#0ea5e9',
+};
+
+const formatCurrency = (currency, amount) => `${currency} ${Number(amount || 0).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-AU', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})}`;
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -21,8 +37,23 @@ export default function Dashboard() {
     onHold: 0,
     approvedCases: 0,
     rejectedCases: 0,
-    totalLeads: 0
+    totalLeads: 0,
+    paymentCurrencies: [],
   });
+
+  const leadChartData = [
+    { stage: 'New', count: metrics.newEnquiries },
+    { stage: 'Active', count: metrics.activeCases },
+    { stage: 'On Hold', count: metrics.onHold },
+    { stage: 'Approved', count: metrics.approvedCases },
+    { stage: 'Rejected', count: metrics.rejectedCases },
+  ];
+  const paymentCurrencies = metrics.paymentCurrencies || [];
+  const paymentChartData = [
+    { name: 'Paid', count: paymentCurrencies.reduce((sum, item) => sum + Number(item.paidInvoices || 0), 0) },
+    { name: 'Partially paid', count: paymentCurrencies.reduce((sum, item) => sum + Number(item.partialInvoices || 0), 0) },
+    { name: 'Pending', count: paymentCurrencies.reduce((sum, item) => sum + Number(item.pendingInvoices || 0), 0) },
+  ].filter(item => item.count > 0);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
@@ -185,6 +216,65 @@ export default function Dashboard() {
         </div>
 
       </div>
+
+      <section className="dashboard-analytics-grid" aria-label="Lead and payment charts">
+        <article className="dashboard-chart-card">
+          <div className="dashboard-chart-header">
+            <div>
+              <h2>Leads by Status</h2>
+              <p>Lead counts in your accessible scope.</p>
+            </div>
+          </div>
+          <div className="dashboard-chart-plot">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={leadChartData} margin={{ top: 12, right: 12, left: -12, bottom: 4 }}>
+                <CartesianGrid stroke="#e8eef5" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="stage" tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} width={38} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip formatter={value => [value, 'Leads']} />
+                <Bar dataKey="count" name="Leads" radius={[6, 6, 0, 0]} maxBarSize={54}>
+                  {leadChartData.map((entry, index) => <Cell key={entry.stage} fill={LEAD_STAGE_COLORS[index]} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </article>
+
+        <article className="dashboard-chart-card">
+          <div className="dashboard-chart-header">
+            <div>
+              <h2>Payment Status</h2>
+              <p>Invoice count by payment progress.</p>
+            </div>
+          </div>
+          {paymentChartData.length === 0 ? (
+            <div className="dashboard-chart-empty">No invoice payments to chart yet.</div>
+          ) : (
+            <div className="dashboard-chart-plot dashboard-payment-chart-plot">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={paymentChartData} dataKey="count" nameKey="name" cx="50%" cy="46%" outerRadius="68%" paddingAngle={2}>
+                    {paymentChartData.map(entry => <Cell key={entry.name} fill={PAYMENT_STATUS_COLORS[entry.name]} stroke="#fff" />)}
+                  </Pie>
+                  <Tooltip formatter={value => [`${value} invoice${value === 1 ? '' : 's'}`, 'Payments']} />
+                  <Legend verticalAlign="bottom" height={30} iconType="circle" />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          {paymentCurrencies.length > 0 && (
+            <div className="dashboard-payment-currency-summary">
+              {paymentCurrencies.map(item => (
+                <div key={item.currency}>
+                  <strong>{item.currency}</strong>
+                  <span>Received {formatCurrency(item.currency, item.received)}</span>
+                  <span>Pending {formatCurrency(item.currency, item.outstanding)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </article>
+      </section>
 
       <section className="dashboard-recent-leads-card">
         <div className="dashboard-recent-leads-header">

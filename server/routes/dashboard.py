@@ -60,6 +60,60 @@ def get_metrics(current_user=Depends(get_current_user)):
         }},
     ]), {})
 
+    invoice_pipeline = []
+    if lead_match:
+        invoice_pipeline.extend([
+            {"$lookup": {
+                "from": "leads",
+                "let": {"invoiceLeadId": "$leadId"},
+                "pipeline": [
+                    {"$match": {"$expr": {"$eq": ["$_id", "$$invoiceLeadId"]}}},
+                    {"$match": lead_match},
+                    {"$project": {"_id": 1}},
+                ],
+                "as": "accessibleLead",
+            }},
+            {"$match": {"accessibleLead.0": {"$exists": True}}},
+        ])
+    invoice_pipeline.extend([
+        {"$match": {"status": {"$ne": "VOID"}}},
+        {"$group": {
+            "_id": {"$ifNull": ["$currency", "AUD"]},
+            "received": {"$sum": {"$ifNull": ["$paidAmount", 0]}},
+            "outstanding": {"$sum": {"$cond": [
+                {"$gt": [
+                    {"$ifNull": ["$totalAmount", 0]},
+                    {"$ifNull": ["$paidAmount", 0]},
+                ]},
+                {"$subtract": [
+                    {"$ifNull": ["$totalAmount", 0]},
+                    {"$ifNull": ["$paidAmount", 0]},
+                ]},
+                0,
+            ]}},
+            "paidInvoices": {"$sum": {"$cond": [{"$and": [
+                {"$gt": [{"$ifNull": ["$totalAmount", 0]}, 0]},
+                {"$gte": [
+                    {"$ifNull": ["$paidAmount", 0]},
+                    {"$ifNull": ["$totalAmount", 0]},
+                ]},
+            ]}, 1, 0]}},
+            "partialInvoices": {"$sum": {"$cond": [{"$and": [
+                {"$gt": [{"$ifNull": ["$paidAmount", 0]}, 0]},
+                {"$lt": [
+                    {"$ifNull": ["$paidAmount", 0]},
+                    {"$ifNull": ["$totalAmount", 0]},
+                ]},
+            ]}, 1, 0]}},
+            "pendingInvoices": {"$sum": {"$cond": [{"$and": [
+                {"$gt": [{"$ifNull": ["$totalAmount", 0]}, 0]},
+                {"$lte": [{"$ifNull": ["$paidAmount", 0]}, 0]},
+            ]}, 1, 0]}},
+        }},
+        {"$sort": {"_id": 1}},
+    ])
+    payment_currencies = list(db.invoices.aggregate(invoice_pipeline))
+
     return {
         "newEnquiries": counts.get("newEnquiries", 0),
         "activeCases": counts.get("activeCases", 0),
@@ -69,4 +123,12 @@ def get_metrics(current_user=Depends(get_current_user)):
         "totalLeads": counts.get("totalLeads", 0),
         "role": current_user["role"],
         "scope": current_user.get("country", "Global"),
+        "paymentCurrencies": [{
+            "currency": str(row.get("_id") or "AUD").upper(),
+            "received": float(row.get("received", 0) or 0),
+            "outstanding": float(row.get("outstanding", 0) or 0),
+            "paidInvoices": row.get("paidInvoices", 0),
+            "partialInvoices": row.get("partialInvoices", 0),
+            "pendingInvoices": row.get("pendingInvoices", 0),
+        } for row in payment_currencies],
     }
