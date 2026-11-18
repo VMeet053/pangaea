@@ -17,18 +17,16 @@ const isWindowsPlatform = typeof navigator !== 'undefined' && /Windows/i.test(na
 const stickyNotesUrl = isWindowsPlatform ? 'pangaea-sticky-notes:' : 'https://www.onenote.com/stickynotes';
 
 const SHORTCUTS = [
-  { name: 'Outlook', url: 'https://outlook.office.com/mail/', icon: '/shortcut-icons/outlook.svg' },
   { name: 'Gmail', url: 'https://mail.google.com/', icon: '/shortcut-icons/gmail.svg' },
-  { name: 'Word', url: 'https://www.office.com/launch/word', icon: '/shortcut-icons/word.svg' },
-  { name: 'Excel', url: 'https://www.office.com/launch/excel', icon: '/shortcut-icons/excel.svg' },
-  { name: 'PowerPoint', url: 'https://www.office.com/launch/powerpoint', icon: '/shortcut-icons/powerpoint.svg' },
+  { name: 'Google Docs', url: 'https://docs.google.com/document/u/0/', icon: '/shortcut-icons/google-docs.svg' },
+  { name: 'Google Sheets', url: 'https://docs.google.com/spreadsheets/u/0/', icon: '/shortcut-icons/google-sheets.svg' },
+  { name: 'Google Slides', url: 'https://docs.google.com/presentation/u/0/', icon: '/shortcut-icons/google-slides.svg' },
   { name: 'Sticky Notes', url: stickyNotesUrl, icon: '/shortcut-icons/sticky-notes.svg' },
-  { name: 'OneDrive', url: 'https://www.office.com/launch/onedrive', icon: '/shortcut-icons/onedrive.svg' },
+  { name: 'Google Drive', url: 'https://drive.google.com/drive/u/0/', icon: '/shortcut-icons/google-drive.svg' },
   { name: 'ChatGPT', url: 'https://chatgpt.com/', icon: '/shortcut-icons/chatgpt.svg' },
   { name: 'Claude AI', url: 'https://claude.ai/', icon: '/shortcut-icons/claude.svg' },
   { name: 'Zoom', url: 'https://app.zoom.us/wc', icon: '/shortcut-icons/zoom.svg' },
   { name: 'Google Meet', url: 'https://meet.google.com/', icon: '/shortcut-icons/google-meet.svg' },
-  { name: 'Teams', url: 'https://teams.microsoft.com/', icon: '/shortcut-icons/teams.svg' },
 ];
 
 export default function Layout() {
