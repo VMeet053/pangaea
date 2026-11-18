@@ -311,10 +311,54 @@
   font-weight: 800;
 }
 
+.dashboard-chart-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .dashboard-chart-header p {
   margin: .3rem 0 0;
   color: #64748b;
   font-size: .82rem;
+}
+
+.dashboard-chart-period {
+  display: grid;
+  flex: 0 0 156px;
+  gap: .3rem;
+  color: #64748b;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.dashboard-chart-period select {
+  width: 100%;
+  min-height: 2.4rem;
+  padding: .45rem .65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: .65rem;
+  background-color: #fff;
+  color: #334155;
+  font-size: .8rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  outline: none;
+}
+
+.dashboard-chart-period select:focus {
+  border-color: #0ea5e9;
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, .13);
+}
+
+.dashboard-chart-loading {
+  color: #0284c7;
+  font-size: .7rem;
+  font-weight: 600;
 }
 
 .dashboard-chart-plot {
@@ -342,7 +386,7 @@
 
 .dashboard-payment-currency-summary > div {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr);
   gap: .5rem;
   color: #475569;
   font-size: .75rem;
@@ -364,11 +408,13 @@
 
 @media (max-width: 560px) {
   .dashboard-chart-card { padding: 1rem; }
+  .dashboard-chart-header { flex-direction: column; }
+  .dashboard-chart-period { width: 100%; flex-basis: auto; }
   .dashboard-chart-plot { height: 245px; }
   .dashboard-payment-chart-plot { height: 225px; }
   .dashboard-payment-currency-summary > div { grid-template-columns: 1fr 1fr; }
   .dashboard-payment-currency-summary > div:not(.dashboard-payment-currency-header) strong { grid-column: 1 / -1; }
-  .dashboard-payment-currency-summary > .dashboard-payment-currency-header { grid-template-columns: minmax(3.5rem, .65fr) repeat(2, minmax(0, 1fr)); }
+  .dashboard-payment-currency-summary > .dashboard-payment-currency-header { grid-template-columns: minmax(4rem, .65fr) repeat(2, minmax(0, 1fr)); }
 }
 
 .dashboard-stat-card-link {

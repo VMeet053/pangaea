@@ -13,6 +13,14 @@ import {
 import './Dashboard.css';
 
 const LEAD_STAGE_COLORS = ['#0ea5e9', '#6366f1', '#f59e0b', '#10b981', '#ef4444'];
+const DATE_PERIOD_OPTIONS = [
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'This week' },
+  { value: 'month', label: 'This month' },
+  { value: 'six_months', label: 'Last 6 months' },
+  { value: 'year', label: 'This year' },
+  { value: 'all', label: 'All' },
+];
 const PAYMENT_STATUS_COLORS = {
   Paid: '#10b981',
   'Partially paid': '#f59e0b',
@@ -41,6 +49,11 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState([]);
   const [recentLeads, setRecentLeads] = useState([]);
+  const [leadPeriod, setLeadPeriod] = useState('all');
+  const [paymentPeriod, setPaymentPeriod] = useState('all');
+  const [chartData, setChartData] = useState(null);
+  const [chartDataLoading, setChartDataLoading] = useState(false);
+  const [chartDataError, setChartDataError] = useState('');
   const [metrics, setMetrics] = useState({
     newEnquiries: 0,
     activeCases: 0,
@@ -51,14 +64,21 @@ export default function Dashboard() {
     paymentCurrencies: [],
   });
 
+  const leadCounts = chartData?.leadCounts || {
+    NEW: metrics.newEnquiries,
+    CONTACTED: metrics.activeCases,
+    ON_HOLD: metrics.onHold,
+    QUALIFIED: metrics.approvedCases,
+    LOST: metrics.rejectedCases,
+  };
   const leadChartData = [
-    { stage: 'New', count: metrics.newEnquiries },
-    { stage: 'Active', count: metrics.activeCases },
-    { stage: 'On Hold', count: metrics.onHold },
-    { stage: 'Approved', count: metrics.approvedCases },
-    { stage: 'Rejected', count: metrics.rejectedCases },
+    { stage: 'New', count: leadCounts.NEW || 0 },
+    { stage: 'Active', count: leadCounts.CONTACTED || 0 },
+    { stage: 'On Hold', count: leadCounts.ON_HOLD || 0 },
+    { stage: 'Approved', count: leadCounts.QUALIFIED || 0 },
+    { stage: 'Rejected', count: leadCounts.LOST || 0 },
   ];
-  const paymentCurrencies = metrics.paymentCurrencies || [];
+  const paymentCurrencies = chartData?.paymentCurrencies ?? metrics.paymentCurrencies ?? [];
   const paymentChartData = [
     { name: 'Paid', count: paymentCurrencies.reduce((sum, item) => sum + Number(item.paidInvoices || 0), 0) },
     { name: 'Partially paid', count: paymentCurrencies.reduce((sum, item) => sum + Number(item.partialInvoices || 0), 0) },
@@ -83,6 +103,39 @@ export default function Dashboard() {
     };
     fetchDashboardData();
   }, []);
+
+  useEffect(() => {
+    if (leadPeriod === 'all' && paymentPeriod === 'all') {
+      setChartData(null);
+      setChartDataError('');
+      setChartDataLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setChartData(null);
+    setChartDataError('');
+    setChartDataLoading(true);
+    axios.get('/api/dashboard/charts', {
+      params: {
+        lead_period: leadPeriod,
+        payment_period: paymentPeriod,
+        timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      },
+      signal: controller.signal,
+    }).then(response => {
+      setChartData(response.data);
+    }).catch(error => {
+      if (!controller.signal.aborted) {
+        console.error(error);
+        setChartDataError('Could not load chart data for the selected period. Choose a different period to retry.');
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setChartDataLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [leadPeriod, paymentPeriod]);
 
   const toggleTask = async (id) => {
     try {
@@ -233,33 +286,53 @@ export default function Dashboard() {
           <div className="dashboard-chart-header">
             <div>
               <h2>Leads by Status</h2>
-              <p>Lead counts in your accessible scope.</p>
+              <p>Leads created in your accessible scope.</p>
             </div>
+            <label className="dashboard-chart-period">
+              <span>Period</span>
+              <select aria-label="Lead chart period" value={leadPeriod} onChange={event => setLeadPeriod(event.target.value)}>
+                {DATE_PERIOD_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              {chartDataLoading && <span aria-live="polite" className="dashboard-chart-loading">Updating chart…</span>}
+            </label>
           </div>
-          <div className="dashboard-chart-plot">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={leadChartData} margin={{ top: 24, right: 12, left: -12, bottom: 4 }}>
-                <CartesianGrid stroke="#e8eef5" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="stage" tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} domain={[0, 'dataMax + 1']} width={38} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                <Tooltip cursor={{ fill: '#f1f5f9', fillOpacity: 0.55 }} formatter={value => [value, 'Leads']} />
-                <Bar dataKey="count" name="Leads" radius={[6, 6, 0, 0]} maxBarSize={54}>
-                  {leadChartData.map((entry, index) => <Cell key={entry.stage} fill={LEAD_STAGE_COLORS[index]} />)}
-                  <LabelList dataKey="count" position="top" offset={7} fill="#334155" fontSize={12} fontWeight={700} />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {chartDataLoading || chartDataError ? (
+            <div className="dashboard-chart-empty" role={chartDataError ? 'alert' : undefined}>{chartDataError || 'Updating chart…'}</div>
+          ) : (
+            <div className="dashboard-chart-plot">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={leadChartData} margin={{ top: 24, right: 12, left: -12, bottom: 4 }}>
+                  <CartesianGrid stroke="#e8eef5" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="stage" tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} domain={[0, 'dataMax + 1']} width={38} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <Tooltip cursor={{ fill: '#f1f5f9', fillOpacity: 0.55 }} formatter={value => [value, 'Leads']} />
+                  <Bar dataKey="count" name="Leads" radius={[6, 6, 0, 0]} maxBarSize={54}>
+                    {leadChartData.map((entry, index) => <Cell key={entry.stage} fill={LEAD_STAGE_COLORS[index]} />)}
+                    <LabelList dataKey="count" position="top" offset={7} fill="#334155" fontSize={12} fontWeight={700} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </article>
 
         <article className="dashboard-chart-card">
           <div className="dashboard-chart-header">
             <div>
               <h2>Payments by Status</h2>
-              <p>Invoices grouped by collection progress.</p>
+              <p>Invoices created during the selected period.</p>
             </div>
+            <label className="dashboard-chart-period">
+              <span>Period</span>
+              <select aria-label="Payment chart period" value={paymentPeriod} onChange={event => setPaymentPeriod(event.target.value)}>
+                {DATE_PERIOD_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              {chartDataLoading && <span aria-live="polite" className="dashboard-chart-loading">Updating chart…</span>}
+            </label>
           </div>
-          {paymentChartData.length === 0 ? (
+          {chartDataLoading || chartDataError ? (
+            <div className="dashboard-chart-empty" role={chartDataError ? 'alert' : undefined}>{chartDataError || 'Updating chart…'}</div>
+          ) : paymentChartData.length === 0 ? (
             <div className="dashboard-chart-empty">No invoice payments to chart yet.</div>
           ) : (
             <div className="dashboard-chart-plot dashboard-payment-chart-plot">
@@ -270,12 +343,12 @@ export default function Dashboard() {
                     <Label position="center" content={<PaymentCenterLabel count={totalPaymentInvoiceCount} />} />
                   </Pie>
                   <Tooltip formatter={(value, name) => [`${value} invoice${value === 1 ? '' : 's'}`, name]} />
-                  <Legend verticalAlign="bottom" height={30} iconType="circle" formatter={(value, entry) => `${value} · ${entry.payload?.count || 0}`} />
+                  <Legend verticalAlign="bottom" height={30} iconType="circle" />
                 </PieChart>
               </ResponsiveContainer>
             </div>
           )}
-          {paymentCurrencies.length > 0 && (
+          {!chartDataLoading && !chartDataError && paymentCurrencies.length > 0 && (
             <div className="dashboard-payment-currency-summary" role="table" aria-label="Payment totals by currency">
               <div className="dashboard-payment-currency-header" role="row">
                 <span role="columnheader">Currency</span><span role="columnheader">Received</span><span role="columnheader">Pending</span>
