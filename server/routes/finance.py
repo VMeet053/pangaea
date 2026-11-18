@@ -185,15 +185,16 @@ def get_all_invoices(current_user = Depends(get_current_user)):
     cursor = db.invoices.find().sort("createdAt", -1)
     invs = []
     for inv in cursor:
+        issuer_country = inv.get("issuerCountry")
+        if not issuer_country:
+            lead = db.leads.find_one({"_id": inv.get("leadId")})
+            issuer_country = _issuer_country_for_lead(lead)
         if not is_global:
-            issuer_country = inv.get("issuerCountry")
-            if not issuer_country:
-                lead = db.leads.find_one({"_id": inv.get("leadId")})
-                issuer_country = _issuer_country_for_lead(lead)
             if _country_key(issuer_country) != user_country:
                 continue
             if expected_currency and str(inv.get("currency", "")).strip().upper() != expected_currency:
                 continue
+        inv["issuerCountry"] = issuer_country
         invs.append(_serialise_invoice(inv))
     return invs
 
