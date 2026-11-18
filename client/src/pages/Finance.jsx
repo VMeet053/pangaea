@@ -7,6 +7,7 @@ const COUNTRY_LABELS = {
   au: 'Australia', aus: 'Australia', australia: 'Australia',
   in: 'India', ind: 'India', india: 'India',
 };
+const CURRENCY_COUNTRIES = { AUD: 'Australia', INR: 'India' };
 const countryKey = country => {
   const value = String(country || '').trim().toLocaleLowerCase();
   return COUNTRY_LABELS[value]?.toLocaleLowerCase() || value;
@@ -15,6 +16,9 @@ const countryLabel = country => {
   const value = String(country || '').trim();
   return COUNTRY_LABELS[value.toLocaleLowerCase()] || value;
 };
+const invoiceCountry = invoice => CURRENCY_COUNTRIES[String(invoice.currency || '').trim().toUpperCase()]
+  || invoice.issuerCountry
+  || invoice.country;
 
 export default function Finance() {
   const [invoices, setInvoices] = useState([]);
@@ -27,7 +31,7 @@ export default function Finance() {
   const { user } = useAuth();
   const isCEO = user?.role === 'CEO';
   const countriesByKey = new Map();
-  [...branchCountries, ...invoices.map(invoice => invoice.issuerCountry || invoice.country)]
+  [...branchCountries, ...invoices.map(invoiceCountry)]
     .map(countryLabel)
     .filter(Boolean)
     .forEach(country => {
@@ -35,7 +39,7 @@ export default function Finance() {
     });
   const countries = [...countriesByKey.values()].sort((a, b) => a.localeCompare(b));
   const filteredInvoices = selectedCountry
-    ? invoices.filter(invoice => countryKey(invoice.issuerCountry || invoice.country) === countryKey(selectedCountry))
+    ? invoices.filter(invoice => countryKey(invoiceCountry(invoice)) === countryKey(selectedCountry))
     : invoices;
   const activeInvoices = filteredInvoices.filter(invoice => invoice.status !== 'VOID');
   const summarize = valueFor => activeInvoices.reduce((totals, invoice) => {
