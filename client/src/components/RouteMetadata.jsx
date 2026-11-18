@@ -1,0 +1,63 @@
+import { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+
+const ROUTE_METADATA = [
+  [/^\/login\/?$/, 'Sign in', 'Secure sign in to the Pangaea Pathways CRM.'],
+  [/^\/setup-admin-login\/?$/, 'Set up administrator login', 'Create the separate Master Admin login for Pangaea Pathways CRM.'],
+  [/^\/access-control\/?$/, 'Roles and users', 'Manage CRM roles, permissions and user accounts.'],
+  [/^\/dashboard\/?$/, 'Dashboard', 'View CRM activity, assigned tasks and client pipeline summaries.'],
+  [/^\/leads\/new\/?$/, 'Create lead', 'Add a client lead to the Pangaea Pathways CRM.'],
+  [/^\/leads\/[^/]+\/edit\/?$/, 'Edit lead', 'Review and update a client lead in the CRM.'],
+  [/^\/leads\/[^/]+\/?$/, 'Lead details', 'Review client details, services, documents and follow-up activity.'],
+  [/^\/leads\/?$/, 'Leads', 'Search and manage client leads in the CRM.'],
+  [/^\/admissions(?:\/.*)?$/, 'Admissions', 'Track student admission cases, documents and progress.'],
+  [/^\/skill-assessment(?:\/.*)?$/, 'Skill assessment', 'Manage skill-assessment applications and supporting records.'],
+  [/^\/eoi(?:\/.*)?$/, 'EOI management', 'Manage EOI records, points, evidence, alerts and tasks.'],
+  [/^\/immigration\/?$/, 'Immigration pipeline', 'Review immigration cases and their current stages.'],
+  [/^\/appointments\/?$/, 'Appointments', 'Manage client and team appointments.'],
+  [/^\/client-portal\/?$/, 'Client portal', 'Manage client portal access and documents.'],
+  [/^\/passport-expiry\/?$/, 'Passport expiry', 'Review passport expiry records and reminders.'],
+  [/^\/visa-expiry\/?$/, 'Visa expiry', 'Review visa expiry records and reminders.'],
+  [/^\/finance\/?$/, 'Finance', 'Review CRM finance records and payment activity.'],
+  [/^\/agreements\/?$/, 'Agreements', 'Manage client agreements and related documents.'],
+  [/^\/attendance\/?$/, 'Attendance', 'Review staff attendance and leave records.'],
+  [/^\/tasks\/?$/, 'Tasks', 'Review assigned CRM tasks and follow-up work.'],
+  [/^\/announcements\/?$/, 'Announcements', 'Review and manage internal CRM announcements.'],
+  [/^\/hr\/?$/, 'HR management', 'Manage staff and human-resources records.'],
+  [/^\/colleges-courses\/?$/, 'Colleges and courses', 'Search and manage colleges and course information.'],
+  [/^\/branches\/?$/, 'Branches', 'Manage CRM branch locations and details.'],
+  [/^\/directors\/?$/, 'Directors', 'Manage director accounts and access.'],
+  [/^\/branch-admins\/?$/, 'Branch admins', 'Manage branch administrator accounts.'],
+  [/^\/create-account\/?$/, 'Create account', 'Create a CRM account and assign its scope.'],
+  [/^\/trash\/?$/, 'Trash', 'Review deleted CRM records.'],
+  [/^\/activity-logs\/?$/, 'Activity logs', 'Review CRM account and page activity.'],
+  [/^\/profile\/?$/, 'My profile', 'View and update your CRM profile and security settings.'],
+];
+
+function setMetaContent(name, content) {
+  let element = document.head.querySelector(`meta[name="${name}"]`);
+  if (!element) {
+    element = document.createElement('meta');
+    element.name = name;
+    document.head.appendChild(element);
+  }
+  element.content = content;
+}
+
+export default function RouteMetadata() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    const normalizedPath = pathname.replace(/\/+$/, '') || '/';
+    const [, pageTitle, description] = ROUTE_METADATA.find(([pattern]) => pattern.test(normalizedPath))
+      || [null, 'Pangaea Pathways CRM', 'Secure client and case management workspace for Pangaea Pathways.'];
+
+    document.title = `${pageTitle} | Pangaea Pathways CRM`;
+    setMetaContent('description', description);
+    // CRM routes contain private client and account data and must not be indexed.
+    setMetaContent('robots', 'noindex, nofollow, noarchive');
+    setMetaContent('googlebot', 'noindex, nofollow, noarchive');
+  }, [pathname]);
+
+  return null;
+}

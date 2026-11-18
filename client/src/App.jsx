@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './lib/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import RouteMetadata from './components/RouteMetadata';
 import Layout from './components/Layout';
 const Login = lazy(() => import('./pages/Login'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -45,6 +46,7 @@ function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <RouteMetadata />
         <Suspense fallback={<PageLoading />}>
         <Routes>
           {/* Public routes */}

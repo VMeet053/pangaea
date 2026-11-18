@@ -263,7 +263,7 @@
 /* Responsiveness 395px - 1300px */
 @media (max-width: 500px) {
     .login-container {
-        padding: 1rem;
+        padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
     }
 
     .login-card {
@@ -278,5 +278,23 @@
     .login-logo-img {
         width: 100px;
         height: 100px;
+    }
+
+    .login-input,
+    .login-btn-primary,
+    .login-btn-secondary {
+        min-height: 44px;
+    }
+}
+
+@media (max-height: 680px) {
+    .login-container {
+        align-items: flex-start;
+        overflow-y: auto;
+        min-height: 100dvh;
+    }
+
+    .login-card {
+        margin-block: auto;
     }
 }

@@ -431,7 +431,10 @@
 @media (max-width: 768px) {
   .layout-sidebar {
     position: fixed;
-    height: 100%;
+    top: 0;
+    bottom: 0;
+    width: min(280px, 88vw);
+    height: 100dvh;
     transform: translateX(-100%);
   }
 
@@ -452,6 +455,25 @@
   .layout-content {
     padding: 1rem;
     padding-bottom: 4rem; /* Additional bottom padding for mobile systems */
+  }
+
+  .layout-header {
+    min-height: 60px;
+    height: auto;
+    gap: 0.5rem;
+  }
+
+  .layout-content table {
+    display: block;
+    width: max-content;
+    min-width: 100% !important;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .layout-content :is(button, a[role='button']) {
+    min-height: 38px;
   }
 }
 
@@ -492,4 +514,19 @@
   .layout-announcement-trigger { width: 34px; height: 34px; }
   .layout-shortcut-trigger { width: 34px; height: 34px; }
   .layout-profile-trigger { width: 34px; height: 34px; }
+}
+
+@media (max-width: 360px) {
+  .layout-content {
+    padding: 0.5rem;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .layout-header {
+    padding: 0 0.5rem;
+  }
+
+  .layout-header-title {
+    max-width: calc(100vw - 130px);
+  }
 }
