@@ -464,11 +464,20 @@
   }
 
   .layout-content table {
-    display: block;
     width: max-content;
-    min-width: 100% !important;
+    max-width: none;
+  }
+
+  .layout-content table:not([class*='min-w-']) {
+    min-width: 100%;
+  }
+
+  .layout-content th {
+    white-space: nowrap;
+  }
+
+  .layout-content [class*='overflow-x-auto'] {
     max-width: 100%;
-    overflow-x: auto;
     overscroll-behavior-x: contain;
   }
 

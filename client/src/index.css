@@ -105,10 +105,6 @@ textarea:focus-visible {
   -webkit-overflow-scrolling: touch;
 }
 
-.layout-content table {
-  max-width: 100%;
-}
-
 .layout-content :is(td, th, dd) {
   overflow-wrap: anywhere;
 }
