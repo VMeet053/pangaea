@@ -3,9 +3,22 @@ import axios from 'axios';
 import { CircleDollarSign, Clock3, Download, Landmark, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 
+const COUNTRY_LABELS = {
+  au: 'Australia', aus: 'Australia', australia: 'Australia',
+  in: 'India', ind: 'India', india: 'India',
+};
+const countryKey = country => {
+  const value = String(country || '').trim().toLocaleLowerCase();
+  return COUNTRY_LABELS[value]?.toLocaleLowerCase() || value;
+};
+const countryLabel = country => {
+  const value = String(country || '').trim();
+  return COUNTRY_LABELS[value.toLocaleLowerCase()] || value;
+};
 
 export default function Finance() {
   const [invoices, setInvoices] = useState([]);
+  const [branchCountries, setBranchCountries] = useState([]);
   const [selectedCountry, setSelectedCountry] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -13,10 +26,16 @@ export default function Finance() {
   const [deletingInvoiceId, setDeletingInvoiceId] = useState('');
   const { user } = useAuth();
   const isCEO = user?.role === 'CEO';
-  const countries = [...new Set(invoices.map(invoice => String(invoice.issuerCountry || '').trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
+  const countriesByKey = new Map();
+  [...branchCountries, ...invoices.map(invoice => invoice.issuerCountry || invoice.country)]
+    .map(countryLabel)
+    .filter(Boolean)
+    .forEach(country => {
+      if (!countriesByKey.has(countryKey(country))) countriesByKey.set(countryKey(country), country);
+    });
+  const countries = [...countriesByKey.values()].sort((a, b) => a.localeCompare(b));
   const filteredInvoices = selectedCountry
-    ? invoices.filter(invoice => String(invoice.issuerCountry || '').trim() === selectedCountry)
+    ? invoices.filter(invoice => countryKey(invoice.issuerCountry || invoice.country) === countryKey(selectedCountry))
     : invoices;
   const activeInvoices = filteredInvoices.filter(invoice => invoice.status !== 'VOID');
   const summarize = valueFor => activeInvoices.reduce((totals, invoice) => {
@@ -64,7 +83,16 @@ export default function Finance() {
         setLoading(false);
       }
     };
+    const fetchBranchCountries = async () => {
+      try {
+        const res = await axios.get('/api/meta/branches');
+        setBranchCountries((res.data || []).map(branch => branch.country).filter(Boolean));
+      } catch (err) {
+        console.error('Could not load branch countries', err);
+      }
+    };
     fetchInvoices();
+    fetchBranchCountries();
   }, []);
 
   const getStatusColor = (status) => {
@@ -90,6 +118,9 @@ export default function Finance() {
             <option value="">All countries</option>
             {countries.map(country => <option key={country} value={country}>{country}</option>)}
           </select>
+          <span aria-live="polite" className="mt-1 block text-xs font-normal text-slate-500">
+            {selectedCountry || 'All countries'} · {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}
+          </span>
         </label>
       </div>
 
