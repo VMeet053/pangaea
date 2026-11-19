@@ -22,6 +22,8 @@ const ROUTE_METADATA = [
   [/^\/vevo\/?$/, 'Vevo', 'Dedicated Vevo workspace in the Pangaea Pathways CRM.'],
   [/^\/useful-links\/?$/, 'Useful links', 'Quick access to Australian and Indian government and visa resources.'],
   [/^\/imp-forms\/?$/, 'IMP FORMS', 'Browse important immigration forms.'],
+  [/^\/imp-forms\/replies\/?$/, 'Form Replies', 'Review saved client immigration form responses.'],
+  [/^\/imp-forms\/replies\/[^/]+\/?$/, 'Saved Form 1002', 'Review a saved client Form 1002 response.'],
   [/^\/imp-forms\/1002\/?$/, 'Form 1002', 'Complete the application by a subclass 445 dependent child for a permanent partner visa.'],
   [/^\/shared\/forms\/?$/, 'Secure client form', 'Complete a form securely shared by Pangaea Pathways.'],
   [/^\/agreements\/?$/, 'Agreements', 'Manage client agreements and related documents.'],

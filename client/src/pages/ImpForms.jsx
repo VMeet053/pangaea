@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Clock3, Copy, ExternalLink, Eye, FileText, Link2, LoaderCircle, ShieldCheck, X } from 'lucide-react';
+import { Check, Clock3, Copy, ExternalLink, Eye, FileText, Inbox, Link2, LoaderCircle, ShieldCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
@@ -13,7 +13,7 @@ const AVAILABLE_FORMS = [{
 }];
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '—';
-const statusLabel = status => ({ open: 'Link active', completed: 'Submitted', revoked: 'Revoked', expired: 'Expired' }[status] || status);
+const statusLabel = status => ({ open: 'Link active', completed: 'Submitted', saved: 'Saved in CRM', revoked: 'Revoked', expired: 'Expired' }[status] || status);
 const answerLabel = value => String(value).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').replace(/\b\d+\b/g, ' $& ').replace(/^./, char => char.toUpperCase()).trim();
 
 function ShareFormDialog({ form, onClose, onCreated }) {
@@ -192,12 +192,15 @@ export default function ImpForms() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <header className="flex items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800"><FileText size={24} aria-hidden="true" /></span>
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">IMP FORMS</h1>
-          <p className="mt-1 text-sm text-slate-500">Important immigration forms and working copies.</p>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800"><FileText size={24} aria-hidden="true" /></span>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">IMP FORMS</h1>
+            <p className="mt-1 text-sm text-slate-500">Important immigration forms and working copies.</p>
+          </div>
         </div>
+        {canViewSubmissions && <Link to="/imp-forms/replies" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-900 transition hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"><Inbox size={17} aria-hidden="true" /> Form Replies</Link>}
       </header>
 
       <section aria-labelledby="available-immigration-forms" className="space-y-3">
@@ -247,7 +250,8 @@ export default function ImpForms() {
                   </span></td>
                   <td className="px-4 py-3 text-xs text-slate-600">{formatDate(item.updatedAt)}</td>
                   <td className="px-4 py-3"><div className="flex items-center gap-2">
-                    <button type="button" onClick={() => setSelectedSubmission(item.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-800 hover:underline"><Eye size={14} /> View answers</button>
+                    {Number(item.answerCount) > 0 && <Link to={`/imp-forms/replies/${encodeURIComponent(item.id)}`} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-800 hover:underline"><Eye size={14} aria-hidden="true" /> Filled form</Link>}
+                    {Number(item.answerCount) === 0 && <button type="button" onClick={() => setSelectedSubmission(item.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:underline"><Eye size={14} aria-hidden="true" /> View status</button>}
                     {item.status === 'open' && <button type="button" onClick={() => revokeShare(item)} disabled={revokingId === item.id} className="text-xs font-semibold text-rose-700 hover:underline disabled:opacity-50">{revokingId === item.id ? 'Revoking…' : 'Revoke link'}</button>}
                   </div></td>
                 </tr>)}

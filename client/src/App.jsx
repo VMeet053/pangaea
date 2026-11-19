@@ -15,6 +15,8 @@ const Vevo = lazy(() => import('./pages/Vevo'));
 const UsefulLinks = lazy(() => import('./pages/UsefulLinks'));
 const ImpForms = lazy(() => import('./pages/ImpForms'));
 const Form1002 = lazy(() => import('./pages/Form1002'));
+const FormReplies = lazy(() => import('./pages/FormReplies'));
+const FormReplyDetail = lazy(() => import('./pages/FormReplyDetail'));
 const SharedClientForm = lazy(() => import('./pages/SharedClientForm'));
 const Agreements = lazy(() => import('./pages/Agreements'));
 const CreateAccount = lazy(() => import('./pages/CreateAccount'));
@@ -83,6 +85,8 @@ function App() {
               <Route path="/vevo" element={<Vevo />} />
               <Route path="/useful-links" element={<UsefulLinks />} />
               <Route path="/imp-forms" element={<ImpForms />} />
+              <Route path="/imp-forms/replies" element={<FormReplies />} />
+              <Route path="/imp-forms/replies/:submissionId" element={<FormReplyDetail />} />
               <Route path="/imp-forms/1002" element={<Form1002 />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />

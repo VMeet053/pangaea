@@ -46,9 +46,8 @@ class CreateShareRequest(BaseModel):
     formType: str = Field(min_length=1, max_length=20)
 
 
-class SavePublicFormRequest(BaseModel):
+class FormAnswersRequest(BaseModel):
     answers: dict[str, Any]
-    complete: bool = False
 
     @field_validator("answers")
     @classmethod
@@ -67,6 +66,29 @@ class SavePublicFormRequest(BaseModel):
         if len(encoded) > MAX_ANSWERS_BYTES:
             raise ValueError("The form is too large to save.")
         return answers
+
+
+class SavePublicFormRequest(FormAnswersRequest):
+    complete: bool = False
+
+
+class SaveStaffFormRequest(FormAnswersRequest):
+    leadId: str = Field(min_length=24, max_length=24)
+    formType: str = Field(min_length=1, max_length=20)
+
+    @field_validator("leadId")
+    @classmethod
+    def validate_lead_id(cls, value):
+        if not ObjectId.is_valid(value):
+            raise ValueError("Choose a valid client.")
+        return value
+
+    @field_validator("formType")
+    @classmethod
+    def validate_form_type(cls, value):
+        if value not in FORM_CATALOG:
+            raise ValueError("This form is not available for CRM saving.")
+        return value
 
 
 def _now():
@@ -140,6 +162,10 @@ def _decrypt_answers(encrypted: str) -> dict:
         raise HTTPException(status_code=503, detail="The saved form could not be opened securely.") from exc
 
 
+def _answer_count(answers: dict) -> int:
+    return sum(1 for value in answers.values() if value is True or isinstance(value, str) and bool(value.strip()))
+
+
 def _read_token(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
@@ -199,6 +225,7 @@ def create_share(payload: CreateShareRequest, response: Response, current_user=D
         "tokenHash": hashlib.sha256(token.encode("ascii")).hexdigest(),
         "status": "open",
         "answersEncrypted": _encrypt_answers({}),
+        "answerCount": 0,
         "createdBy": current_user["_id"],
         "createdAt": now,
         "updatedAt": now,
@@ -243,6 +270,7 @@ def save_public_form(
     now = _now()
     fields = {
         "answersEncrypted": _encrypt_answers(payload.answers),
+        "answerCount": _answer_count(payload.answers),
         "updatedAt": now,
     }
     if payload.complete:
@@ -278,6 +306,9 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
         status = share.get("status", "open")
         if status == "open" and _as_utc(share.get("expiresAt")) <= now:
             status = "expired"
+        answer_count = share.get("answerCount")
+        if answer_count is None:
+            answer_count = _answer_count(_decrypt_answers(share.get("answersEncrypted", "")))
         form = FORM_CATALOG.get(share.get("formType"), {})
         results.append({
             "id": str(share["_id"]),
@@ -287,12 +318,44 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
             "formType": share.get("formType"),
             "formTitle": form.get("title", "Immigration form"),
             "status": status,
+            "source": share.get("source", "client"),
+            "answerCount": answer_count,
             "createdAt": _iso(share.get("createdAt")),
             "updatedAt": _iso(share.get("updatedAt")),
             "submittedAt": _iso(share.get("submittedAt")),
             "expiresAt": _iso(share.get("expiresAt")),
         })
     return results
+
+
+@router.post("/submissions")
+def save_staff_submission(payload: SaveStaffFormRequest, response: Response, current_user=Depends(get_current_user)):
+    _disable_caching(response)
+    if payload.formType not in FORM_CATALOG:
+        raise HTTPException(status_code=400, detail="This form is not available for CRM saving.")
+    if not ObjectId.is_valid(payload.leadId):
+        raise HTTPException(status_code=400, detail="Choose a valid client.")
+    if _answer_count(payload.answers) == 0:
+        raise HTTPException(status_code=400, detail="Enter at least one answer before saving the form.")
+
+    lead_id = ObjectId(payload.leadId)
+    _find_scoped_lead(lead_id, current_user)
+    encrypted_answers = _encrypt_answers(payload.answers)
+    now = _now()
+    result = db.leadFormShares.insert_one({
+        "leadId": lead_id,
+        "formType": payload.formType,
+        # Internal saved records are never usable as public links.
+        "tokenHash": hashlib.sha256(secrets.token_urlsafe(32).encode("ascii")).hexdigest(),
+        "status": "saved",
+        "source": "staff",
+        "answersEncrypted": encrypted_answers,
+        "answerCount": _answer_count(payload.answers),
+        "createdBy": current_user["_id"],
+        "createdAt": now,
+        "updatedAt": now,
+    })
+    return {"id": str(result.inserted_id), "status": "saved", "savedAt": now.isoformat()}
 
 
 @router.get("/submissions/{share_id}")
@@ -316,6 +379,7 @@ def get_submission(share_id: str, response: Response, current_user=Depends(get_c
         "formType": share["formType"],
         "formTitle": form["title"],
         "status": status,
+        "source": share.get("source", "client"),
         "answers": _decrypt_answers(share.get("answersEncrypted", "")),
         "createdAt": _iso(share.get("createdAt")),
         "updatedAt": _iso(share.get("updatedAt")),

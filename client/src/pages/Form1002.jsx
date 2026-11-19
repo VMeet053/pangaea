@@ -1,11 +1,17 @@
 import { createContext, useContext, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Printer } from 'lucide-react';
+import { ArrowLeft, ExternalLink, LoaderCircle, Printer, Save, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import { useAuth } from '../lib/AuthContext';
 import './Form1002.css';
 
 const OFFICIAL_FORM = 'https://immi.homeaffairs.gov.au/form-listing/forms/1002.pdf';
-const FormAnswerContext = createContext({});
+const FormAnswerContext = createContext({ answers: {}, readOnly: false });
+const FORM_SECTIONS = [
+  ['A', 'Parent'], ['B', 'Child'], ['C', 'Health'], ['D', 'Character'],
+  ['E', 'Additional information'], ['F', 'Assistance'], ['G', 'Communications'], ['H', 'Declarations'],
+  ['Office', 'Office use'],
+];
 
 const CHARACTER_QUESTIONS = [
   'Been charged with any offence that is currently awaiting legal action?',
@@ -30,33 +36,33 @@ const CHARACTER_QUESTIONS = [
 ];
 
 function Field({ label, name, type = 'text', className = '', ...props }) {
-  const answers = useContext(FormAnswerContext);
+  const { answers, readOnly } = useContext(FormAnswerContext);
   const id = props.id || name;
   return (
     <label htmlFor={id} className={`block space-y-1.5 ${className}`}>
       <span className="block text-sm font-medium text-slate-700">{label}</span>
-      <input id={id} name={name} type={type} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} className="form1002-control w-full" />
+      <input id={id} name={name} type={type} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} disabled={readOnly || props.disabled} className="form1002-control w-full" />
     </label>
   );
 }
 
 function TextArea({ label, name, rows = 3, className = '', ...props }) {
-  const answers = useContext(FormAnswerContext);
+  const { answers, readOnly } = useContext(FormAnswerContext);
   const id = props.id || name;
   return (
     <label htmlFor={id} className={`block space-y-1.5 ${className}`}>
       <span className="block text-sm font-medium text-slate-700">{label}</span>
-      <textarea id={id} name={name} rows={rows} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} className="form1002-control w-full resize-y" />
+      <textarea id={id} name={name} rows={rows} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} disabled={readOnly || props.disabled} className="form1002-control w-full resize-y" />
     </label>
   );
 }
 
 function SelectField({ label, name, options, className = '', ...props }) {
-  const answers = useContext(FormAnswerContext);
+  const { answers, readOnly } = useContext(FormAnswerContext);
   return (
     <label htmlFor={name} className={`block space-y-1.5 ${className}`}>
       <span className="block text-sm font-medium text-slate-700">{label}</span>
-      <select id={name} name={name} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} className="form1002-control w-full">
+      <select id={name} name={name} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} disabled={readOnly || props.disabled} className="form1002-control w-full">
         <option value="">Select</option>
         {options.map(option => <option key={option.value || option} value={option.value || option}>{option.label || option}</option>)}
       </select>
@@ -65,7 +71,7 @@ function SelectField({ label, name, options, className = '', ...props }) {
 }
 
 function RadioGroup({ label, name, options = ['Yes', 'No'], value, onChange, className = '' }) {
-  const answers = useContext(FormAnswerContext);
+  const { answers, readOnly } = useContext(FormAnswerContext);
   return (
     <fieldset className={`space-y-2 ${className}`}>
       <legend className="text-sm font-medium text-slate-700">{label}</legend>
@@ -79,7 +85,7 @@ function RadioGroup({ label, name, options = ['Yes', 'No'], value, onChange, cla
             : { checked: value === optionValue, onChange: onChange ? event => onChange(event.target.value) : undefined };
           return (
             <label key={optionValue} htmlFor={id} className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-              <input id={id} type="radio" name={name} value={optionValue} {...selectionProps} className="h-4 w-4 accent-sky-700" />
+              <input id={id} type="radio" name={name} value={optionValue} {...selectionProps} disabled={readOnly} className="h-4 w-4 accent-sky-700" />
               {optionLabel}
             </label>
           );
@@ -90,8 +96,9 @@ function RadioGroup({ label, name, options = ['Yes', 'No'], value, onChange, cla
 }
 
 function Part({ letter, title, children }) {
+  const sectionId = letter ? `form-part-${String(letter).toLowerCase()}` : 'form-part-office';
   return (
-    <section className="form1002-part rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section id={sectionId} className="form1002-part scroll-mt-24 rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
         <h2 className="text-lg font-bold text-slate-900">{letter ? `Part ${letter} - ${title}` : title}</h2>
       </div>
@@ -143,10 +150,10 @@ function DateField({ label, name }) {
 }
 
 function CheckboxField({ name, children }) {
-  const answers = useContext(FormAnswerContext);
+  const { answers, readOnly } = useContext(FormAnswerContext);
   return (
     <label className="flex items-start gap-2 text-sm leading-5 text-slate-700">
-      <input type="checkbox" name={name} defaultChecked={answers[name] === true || answers[name] === 'true'} className="mt-0.5 h-4 w-4 accent-sky-700" />
+      <input type="checkbox" name={name} defaultChecked={answers[name] === true || answers[name] === 'true'} disabled={readOnly} className="mt-0.5 h-4 w-4 accent-sky-700" />
       {children}
     </label>
   );
@@ -177,7 +184,55 @@ function serializeForm(form) {
   return answers;
 }
 
-function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
+function SaveWorkingCopyDialog({ onClose, onSave, saving, error }) {
+  const [leads, setLeads] = useState([]);
+  const [selectedLead, setSelectedLead] = useState('');
+  const [loadingLeads, setLoadingLeads] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    axios.get('/api/leads?scope=all&view=lookup').then(({ data }) => {
+      setLeads((data || []).filter(lead => !lead.isDeleted));
+    }).catch(requestError => {
+      setLoadError(requestError.response?.data?.detail || 'Clients could not be loaded. Check your lead access and try again.');
+    }).finally(() => setLoadingLeads(false));
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="save-form-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="save-form-title" className="text-lg font-bold text-slate-900">Save Form 1002 to CRM</h2>
+            <p className="mt-1 text-sm leading-5 text-slate-600">Choose the client record for this completed or in-progress working copy.</p>
+          </div>
+          <button type="button" onClick={onClose} disabled={saving} aria-label="Close save form dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"><X size={18} /></button>
+        </div>
+        <div className="mt-5 space-y-4">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-slate-700">CRM client</span>
+            <select value={selectedLead} onChange={event => setSelectedLead(event.target.value)} disabled={loadingLeads || !leads.length || saving} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50">
+              <option value="">{loadingLeads ? 'Loading clients…' : leads.length ? 'Select a client' : 'No clients available'}</option>
+              {leads.map(lead => <option key={lead._id} value={lead._id}>{lead.fullName || 'Unnamed client'}{lead.leadCode ? ` · ${lead.leadCode}` : ''}</option>)}
+            </select>
+          </label>
+          <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs leading-5 text-sky-950">The answers are encrypted and visible only to CRM users who can access this client. Saving here does not submit the form to Home Affairs.</p>
+          {(loadError || error) && <p className="rounded-lg bg-rose-50 px-3 py-2.5 text-sm text-rose-800" role="alert">{loadError || error}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+            <button type="button" onClick={() => onSave(selectedLead)} disabled={!selectedLead || loadingLeads || saving} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50">
+              {saving ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />} {saving ? 'Saving…' : 'Save reply'}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Form1002Contents({ shareToken, initialAnswers, onComplete, readOnly, backTo, backLabel }) {
+  const { hasPermission } = useAuth();
+  const canSaveToCrm = !shareToken && !readOnly && hasPermission('leads', 'entry') && hasPermission('leads', 'list');
   const [parentElectronic, setParentElectronic] = useState(initialAnswers.parentElectronicConsent || '');
   const [childElectronic, setChildElectronic] = useState(initialAnswers.childElectronicConsent || '');
   const [assistanceGiven, setAssistanceGiven] = useState(initialAnswers.assistanceGiven || '');
@@ -189,6 +244,10 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
   const [savedAt, setSavedAt] = useState('');
   const [saveError, setSaveError] = useState('');
   const [formCompleted, setFormCompleted] = useState(false);
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [savingToCrm, setSavingToCrm] = useState(false);
+  const [crmSaveError, setCrmSaveError] = useState('');
+  const [crmSavedAt, setCrmSavedAt] = useState('');
   const formRef = useRef(null);
 
   const addDependant = () => {
@@ -221,12 +280,33 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
     }
   };
 
+  const saveToCrm = async leadId => {
+    if (!formRef.current) return;
+    setSavingToCrm(true);
+    setCrmSaveError('');
+    const answers = serializeForm(formRef.current);
+    if (!Object.values(answers).some(value => value === true || typeof value === 'string' && value.trim())) {
+      setCrmSaveError('Enter at least one answer before saving this form.');
+      setSavingToCrm(false);
+      return;
+    }
+    try {
+      const { data } = await axios.post('/api/lead-forms/submissions', { leadId, formType: '1002', answers });
+      setCrmSavedAt(data.savedAt || new Date().toISOString());
+      setSaveDialogOpen(false);
+    } catch (error) {
+      setCrmSaveError(error.response?.data?.detail || 'The form could not be saved to the CRM. Please try again.');
+    } finally {
+      setSavingToCrm(false);
+    }
+  };
+
   return (
     <div className="imp-form-print mx-auto max-w-6xl space-y-5 pb-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          {!shareToken && <Link to="/imp-forms" className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-sky-800 hover:text-sky-950">
-            <ArrowLeft size={16} aria-hidden="true" /> Back to IMP FORMS
+          {!shareToken && <Link to={backTo} className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-sky-800 hover:text-sky-950">
+            <ArrowLeft size={16} aria-hidden="true" /> {backLabel}
           </Link>}
           <p className="text-xs font-bold uppercase tracking-wide text-sky-700">Department of Home Affairs · Form 1002 · Design date 03/25</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Application by a subclass 445 dependent child for a permanent partner visa</h1>
@@ -235,6 +315,7 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
           </p>
         </div>
         {!shareToken && <div className="flex shrink-0 flex-wrap gap-2 print:hidden">
+          {canSaveToCrm && <button type="button" onClick={() => { setCrmSaveError(''); setSaveDialogOpen(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-900 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"><Save size={16} aria-hidden="true" /> Save to Form Replies</button>}
           <button type="button" onClick={() => window.print()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">
             <Printer size={16} aria-hidden="true" /> Print / Save working copy
           </button>
@@ -244,9 +325,9 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
         </div>}
       </header>
 
-      {shareToken ? <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm leading-6 text-sky-950 print:hidden">Use “Save progress” to store your answers in Pangaea Pathways CRM. After you submit, this link closes and the form can no longer be changed here.</div> : <>
+      {shareToken ? <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm leading-6 text-sky-950 print:hidden">Use "Save progress" to store your answers in Pangaea Pathways CRM. After you submit, this link closes and the form can no longer be changed here.</div> : readOnly ? <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm leading-6 text-sky-950 print:hidden">Saved client response · read-only view. Use Print to keep a review copy.</div> : <>
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 print:hidden">
-          Working copy only: entries stay in this open browser page and are not saved to the CRM or sent to Home Affairs. Use the official PDF for final signing and lodgement.
+          This working copy is not automatically saved to the CRM or sent to Home Affairs. Use “Save to Form Replies” to store it against a CRM client. Use the official PDF for final signing and lodgement.
         </div>
         <p className="text-xs leading-5 text-slate-500 print:hidden">The Department's form states that there is no Visa Application Charge for this application. Check the official PDF for the latest guidance and supporting-document instructions.</p>
       </>}
@@ -268,9 +349,14 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
         setNextDependantId(2);
         setAdditionalRows([{ id: 1 }]);
         setNextAdditionalId(2);
-      }}>
+        setCrmSavedAt('');
+      }} onInput={() => setCrmSavedAt('')}>
         {saveError && <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{saveError}</p>}
         {savedAt && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">Progress saved at {new Date(savedAt).toLocaleString()}.</p>}
+        {crmSavedAt && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 print:hidden" role="status">Saved to Form Replies at {new Date(crmSavedAt).toLocaleString()}.</p>}
+        <nav aria-label="Form sections" className="sticky top-2 z-20 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur print:hidden">
+          {FORM_SECTIONS.map(([id, label]) => <button key={id} type="button" onClick={() => document.getElementById(`form-part-${id.toLowerCase()}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-sky-100 hover:text-sky-900">{id === 'Office' ? label : `Part ${id} · ${label}`}</button>)}
+        </nav>
         <Part letter="A" title="Details of parent">
           <Question number="1" title="Parent’s name">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -379,7 +465,7 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
                   </div>
                 </div>
               ))}
-              <button type="button" onClick={addDependant} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 print:hidden">+ Add dependent child</button>
+              {!readOnly && <button type="button" onClick={addDependant} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 print:hidden">+ Add dependent child</button>}
             </div>
           </Question>
         </Part>
@@ -412,10 +498,10 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
                 <div key={row.id} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_auto] sm:items-start">
                   <SelectField label="Question number" name={`additionalQuestion${row.id}`} options={Array.from({ length: 32 }, (_, number) => String(number + 1))} />
                   <TextArea label="Additional information" name={`additionalInformation${row.id}`} rows={2} />
-                  {additionalRows.length > 1 && <button type="button" onClick={() => setAdditionalRows(rows => rows.filter(item => item.id !== row.id))} className="mt-6 text-xs font-semibold text-rose-700 hover:underline print:hidden">Remove</button>}
+                  {!readOnly && additionalRows.length > 1 && <button type="button" onClick={() => setAdditionalRows(rows => rows.filter(item => item.id !== row.id))} className="mt-6 text-xs font-semibold text-rose-700 hover:underline print:hidden">Remove</button>}
                 </div>
               ))}
-              <button type="button" onClick={addAdditionalRow} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 print:hidden">+ Add answer</button>
+              {!readOnly && <button type="button" onClick={addAdditionalRow} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 print:hidden">+ Add answer</button>}
             </div>
           </Question>
         </Part>
@@ -530,9 +616,9 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
         </Part>
 
         <footer className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
-          <p className="text-xs leading-5 text-slate-500">{shareToken ? 'You can save your progress and return using this link until it expires or you submit the form.' : 'Print this working copy to review the entered details. Final signing and lodgement must use the Department\'s official process.'}</p>
+          <p className="text-xs leading-5 text-slate-500">{shareToken ? 'You can save your progress and return using this link until it expires or you submit the form.' : readOnly ? 'Saved Form 1002 response. Fields are locked; the original response remains saved in CRM.' : 'Print this working copy to review the entered details. Final signing and lodgement must use the Department\'s official process.'}</p>
           <div className="flex gap-2">
-            {!shareToken && <button type="reset" className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear entries</button>}
+            {!shareToken && !readOnly && <button type="reset" className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear entries</button>}
             {shareToken && <button type="button" onClick={() => saveClientForm(false)} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{saving ? 'Saving…' : 'Save progress'}</button>}
             {shareToken
               ? <button type="submit" disabled={saving} className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">{saving ? 'Saving…' : 'Submit form'}</button>
@@ -540,14 +626,15 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
           </div>
         </footer>
       </form>}
+      {saveDialogOpen && <SaveWorkingCopyDialog onClose={() => setSaveDialogOpen(false)} onSave={saveToCrm} saving={savingToCrm} error={crmSaveError} />}
     </div>
   );
 }
 
-export default function Form1002({ shareToken, initialAnswers = {}, onComplete }) {
+export default function Form1002({ shareToken, initialAnswers = {}, onComplete, readOnly = false, backTo = '/imp-forms', backLabel = 'Back to IMP FORMS' }) {
   return (
-    <FormAnswerContext.Provider value={initialAnswers || {}}>
-      <Form1002Contents shareToken={shareToken} initialAnswers={initialAnswers || {}} onComplete={onComplete} />
+    <FormAnswerContext.Provider value={{ answers: initialAnswers || {}, readOnly }}>
+      <Form1002Contents shareToken={shareToken} initialAnswers={initialAnswers || {}} onComplete={onComplete} readOnly={readOnly} backTo={backTo} backLabel={backLabel} />
     </FormAnswerContext.Provider>
   );
 }
