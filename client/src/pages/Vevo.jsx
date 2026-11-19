@@ -24,6 +24,8 @@ const INITIAL_FORM = {
   holderConsent: false,
 };
 
+const LIVE_VEVO_URL = 'https://online.immi.gov.au/evo/firstParty?actionType=query';
+
 function localDateValue() {
   const now = new Date();
   const year = now.getFullYear();
@@ -152,15 +154,24 @@ export default function Vevo() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <header className="flex items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
-          <Video size={24} aria-hidden="true" />
-        </span>
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">VEVO Visa Entitlements</h1>
-          <p className="mt-1 text-sm text-slate-500">Check a visa holder’s current entitlements with the Australian Department of Home Affairs.</p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+            <Video size={24} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold text-slate-900">VEVO Visa Entitlements</h1>
+            <p className="mt-1 text-sm text-slate-500">Check a visa holder’s current entitlements with the Australian Department of Home Affairs.</p>
+          </div>
         </div>
+        <a href={LIVE_VEVO_URL} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-sky-800 bg-white px-4 py-2.5 text-sm font-semibold text-sky-900 hover:bg-sky-50">
+          Open official VEVO form <ExternalLink size={16} aria-hidden="true" />
+        </a>
       </header>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-sm">
+        The official form shown in your screenshots asks for document type and reference type. The organisation API check below follows the separate API fields in the attached specification.
+      </div>
 
       <div className="flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-sky-800" aria-hidden="true" />
