@@ -12,6 +12,7 @@ const LeadDetail = lazy(() => import('./pages/LeadDetail'));
 const EditLead = lazy(() => import('./pages/EditLead'));
 const Finance = lazy(() => import('./pages/Finance'));
 const Vevo = lazy(() => import('./pages/Vevo'));
+const UsefulLinks = lazy(() => import('./pages/UsefulLinks'));
 const Agreements = lazy(() => import('./pages/Agreements'));
 const CreateAccount = lazy(() => import('./pages/CreateAccount'));
 const ManageDirectors = lazy(() => import('./pages/ManageDirectors'));
@@ -76,6 +77,7 @@ function App() {
               <Route path="/leads/:id/edit" element={<EditLead />} />
               <Route path="/agreements" element={<Agreements />} />
               <Route path="/vevo" element={<Vevo />} />
+              <Route path="/useful-links" element={<UsefulLinks />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/announcements" element={<Announcements />} />

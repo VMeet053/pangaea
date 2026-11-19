@@ -20,6 +20,7 @@ const ROUTE_METADATA = [
   [/^\/visa-expiry\/?$/, 'Visa expiry', 'Review visa expiry records and reminders.'],
   [/^\/finance\/?$/, 'Finance', 'Review CRM finance records and payment activity.'],
   [/^\/vevo\/?$/, 'Vevo', 'Dedicated Vevo workspace in the Pangaea Pathways CRM.'],
+  [/^\/useful-links\/?$/, 'Useful links', 'Quick access to Australian and Indian government and visa resources.'],
   [/^\/agreements\/?$/, 'Agreements', 'Manage client agreements and related documents.'],
   [/^\/attendance\/?$/, 'Attendance', 'Review staff attendance and leave records.'],
   [/^\/tasks\/?$/, 'Tasks', 'Review assigned CRM tasks and follow-up work.'],
