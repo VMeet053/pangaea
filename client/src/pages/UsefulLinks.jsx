@@ -6,7 +6,6 @@ const LINK_GROUPS = [
     links: [
       { name: 'VEVO visa holder enquiry', url: 'https://online.immi.gov.au/evo/firstParty?actionType=query' },
       { name: 'ImmiAccount login', url: 'https://online.immi.gov.au/lusc/login' },
-      { name: 'VFS Global - Australia visa (India)', url: 'https://visa.vfsglobal.com/aus/en/ind/login' },
       { name: 'AustLII - Migration case law search', url: 'https://www.austlii.edu.au/cgi-bin/sinosrch.cgi?method=auto;meta=%2Fau;query=title(migration);results=20;rank=on;callback=on;mask_path=au%2Fcases%2Fcth%2FARTA;view=date;submit=Search;sfield=full' },
       { name: 'Department of Home Affairs', url: 'https://www.homeaffairs.gov.au/' },
       { name: 'Australian Federal Police (AFP)', url: 'https://www.afp.gov.au/' },
