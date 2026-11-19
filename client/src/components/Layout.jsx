@@ -5,7 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Video
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -209,6 +209,13 @@ export default function Layout() {
       icon: FileText,
       module: 'finance',
       roles: ['CEO', 'DIRECTOR'],
+    },
+    {
+      name: 'Vevo',
+      path: '/vevo',
+      icon: Video,
+      module: 'vevo',
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Colleges & Courses',

@@ -20,6 +20,7 @@ export const ACCESS_MODULES = [
   { key: 'tra', label: 'TRA', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
   { key: 'eoi', label: 'EOI', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'finance', label: 'Finance', actions: ['entry', 'edit', 'delete', 'list', 'payment'] },
+  { key: 'vevo', label: 'Vevo', actions: ['list', 'entry'] },
   { key: 'colleges', label: 'Colleges & Courses', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'attendance', label: 'Attendance', actions: ['entry', 'edit', 'list'] },
   { key: 'tasks', label: 'Tasks', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
@@ -82,6 +83,7 @@ export function pagePermission(pathname, search = '') {
   if (path === '/skill-assessment' || path.startsWith('/skill-assessment/')) return { module: 'skill_assessment', action: 'list' };
   if (path === '/eoi' || path.startsWith('/eoi/')) return { module: 'eoi', action: 'list' };
   if (path === '/finance') return { module: 'finance', action: 'list' };
+  if (path === '/vevo') return { module: 'vevo', action: 'list' };
   if (path === '/colleges-courses') return { module: 'colleges', action: 'list' };
   if (path === '/attendance') return { module: 'attendance', action: 'list' };
   if (path === '/tasks') return { module: 'tasks', action: 'list' };

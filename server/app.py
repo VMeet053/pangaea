@@ -30,6 +30,7 @@ from routes.cases import router as cases_router
 from routes.activities import router as activities_router
 from routes.documents import router as documents_router
 from routes.finance import router as finance_router
+from routes.vevo import router as vevo_router
 from routes.hr import router as hr_router
 from routes.tasks import router as tasks_router
 from routes.agreements import router as agreements_router
@@ -130,6 +131,7 @@ app.include_router(cases_router)
 app.include_router(activities_router)
 app.include_router(documents_router)
 app.include_router(finance_router)
+app.include_router(vevo_router)
 app.include_router(hr_router)
 app.include_router(tasks_router)
 app.include_router(agreements_router)
