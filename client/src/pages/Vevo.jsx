@@ -186,8 +186,9 @@ export default function Vevo() {
       {statusError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{statusError}</div>}
       {status && !status.configured && (
         <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          <p className="font-semibold">Home Affairs credentials are not configured yet.</p>
-          <p className="mt-1">The check form is ready. To connect it, configure the Home Affairs client ID and machine certificate in the server environment; keep the certificate and password out of the browser and repository.</p>
+          <p className="font-semibold">Home Affairs credentials are not configured on the server.</p>
+          <p className="mt-1">For the live API check, add <code className="rounded bg-amber-100 px-1">VEVO_CLIENT_ID</code> and <code className="rounded bg-amber-100 px-1">VEVO_PFX_BASE64</code> in Vercel Project Settings → Environment Variables for Production. Add <code className="rounded bg-amber-100 px-1">VEVO_PFX_PASSWORD</code> if the certificate is password-protected, then redeploy. For local development, use <code className="rounded bg-amber-100 px-1">VEVO_PFX_PATH</code> in <code className="rounded bg-amber-100 px-1">server/.env</code>.</p>
+          <p className="mt-2">These must be the Home Affairs machine-certificate credentials, not an ImmiAccount username/password. Keep the certificate and its password out of the browser, source control, and chat.</p>
         </div>
       )}
       {status && categories.length === 0 && (
