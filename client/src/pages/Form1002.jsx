@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink, Printer } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import axios from 'axios';
 import './Form1002.css';
 
 const OFFICIAL_FORM = 'https://immi.homeaffairs.gov.au/form-listing/forms/1002.pdf';
+const FormAnswerContext = createContext({});
 
 const CHARACTER_QUESTIONS = [
   'Been charged with any offence that is currently awaiting legal action?',
@@ -28,30 +30,33 @@ const CHARACTER_QUESTIONS = [
 ];
 
 function Field({ label, name, type = 'text', className = '', ...props }) {
+  const answers = useContext(FormAnswerContext);
   const id = props.id || name;
   return (
     <label htmlFor={id} className={`block space-y-1.5 ${className}`}>
       <span className="block text-sm font-medium text-slate-700">{label}</span>
-      <input id={id} name={name} type={type} {...props} className="form1002-control w-full" />
+      <input id={id} name={name} type={type} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} className="form1002-control w-full" />
     </label>
   );
 }
 
 function TextArea({ label, name, rows = 3, className = '', ...props }) {
+  const answers = useContext(FormAnswerContext);
   const id = props.id || name;
   return (
     <label htmlFor={id} className={`block space-y-1.5 ${className}`}>
       <span className="block text-sm font-medium text-slate-700">{label}</span>
-      <textarea id={id} name={name} rows={rows} {...props} className="form1002-control w-full resize-y" />
+      <textarea id={id} name={name} rows={rows} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} className="form1002-control w-full resize-y" />
     </label>
   );
 }
 
 function SelectField({ label, name, options, className = '', ...props }) {
+  const answers = useContext(FormAnswerContext);
   return (
     <label htmlFor={name} className={`block space-y-1.5 ${className}`}>
       <span className="block text-sm font-medium text-slate-700">{label}</span>
-      <select id={name} name={name} {...props} className="form1002-control w-full">
+      <select id={name} name={name} {...props} defaultValue={props.defaultValue ?? answers[name] ?? ''} className="form1002-control w-full">
         <option value="">Select</option>
         {options.map(option => <option key={option.value || option} value={option.value || option}>{option.label || option}</option>)}
       </select>
@@ -60,6 +65,7 @@ function SelectField({ label, name, options, className = '', ...props }) {
 }
 
 function RadioGroup({ label, name, options = ['Yes', 'No'], value, onChange, className = '' }) {
+  const answers = useContext(FormAnswerContext);
   return (
     <fieldset className={`space-y-2 ${className}`}>
       <legend className="text-sm font-medium text-slate-700">{label}</legend>
@@ -68,9 +74,12 @@ function RadioGroup({ label, name, options = ['Yes', 'No'], value, onChange, cla
           const optionValue = typeof option === 'string' ? option : option.value;
           const optionLabel = typeof option === 'string' ? option : option.label;
           const id = `${name}-${String(optionValue).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+          const selectionProps = value === undefined
+            ? { defaultChecked: String(answers[name] ?? '') === String(optionValue) }
+            : { checked: value === optionValue, onChange: onChange ? event => onChange(event.target.value) : undefined };
           return (
             <label key={optionValue} htmlFor={id} className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-              <input id={id} type="radio" name={name} value={optionValue} checked={value === undefined ? undefined : value === optionValue} onChange={onChange ? event => onChange(event.target.value) : undefined} className="h-4 w-4 accent-sky-700" />
+              <input id={id} type="radio" name={name} value={optionValue} {...selectionProps} className="h-4 w-4 accent-sky-700" />
               {optionLabel}
             </label>
           );
@@ -133,14 +142,54 @@ function DateField({ label, name }) {
   return <Field label={label} name={name} type="date" />;
 }
 
-export default function Form1002() {
-  const [parentElectronic, setParentElectronic] = useState('');
-  const [childElectronic, setChildElectronic] = useState('');
-  const [assistanceGiven, setAssistanceGiven] = useState('');
-  const [dependants, setDependants] = useState([{ id: 1 }]);
-  const [nextDependantId, setNextDependantId] = useState(2);
-  const [additionalRows, setAdditionalRows] = useState([{ id: 1 }]);
-  const [nextAdditionalId, setNextAdditionalId] = useState(2);
+function CheckboxField({ name, children }) {
+  const answers = useContext(FormAnswerContext);
+  return (
+    <label className="flex items-start gap-2 text-sm leading-5 text-slate-700">
+      <input type="checkbox" name={name} defaultChecked={answers[name] === true || answers[name] === 'true'} className="mt-0.5 h-4 w-4 accent-sky-700" />
+      {children}
+    </label>
+  );
+}
+
+function getRows(answers, pattern) {
+  const ids = [...new Set(Object.keys(answers || {}).map(name => name.match(pattern)?.[1]).filter(Boolean))]
+    .map(Number).filter(Number.isFinite).sort((left, right) => left - right);
+  return ids.length ? ids.map(id => ({ id })) : [{ id: 1 }];
+}
+
+function getNextRowId(answers, pattern) {
+  return Math.max(0, ...Object.keys(answers || {}).map(name => Number(name.match(pattern)?.[1] || 0))) + 1;
+}
+
+function serializeForm(form) {
+  const answers = {};
+  for (const element of form.elements) {
+    if (!element.name || element.disabled) continue;
+    if (element.type === 'radio') {
+      if (element.checked) answers[element.name] = element.value;
+    } else if (element.type === 'checkbox') {
+      answers[element.name] = element.checked;
+    } else {
+      answers[element.name] = element.value;
+    }
+  }
+  return answers;
+}
+
+function Form1002Contents({ shareToken, initialAnswers, onComplete }) {
+  const [parentElectronic, setParentElectronic] = useState(initialAnswers.parentElectronicConsent || '');
+  const [childElectronic, setChildElectronic] = useState(initialAnswers.childElectronicConsent || '');
+  const [assistanceGiven, setAssistanceGiven] = useState(initialAnswers.assistanceGiven || '');
+  const [dependants, setDependants] = useState(() => getRows(initialAnswers, /^dependent(\d+)/));
+  const [nextDependantId, setNextDependantId] = useState(() => getNextRowId(initialAnswers, /^dependent(\d+)/));
+  const [additionalRows, setAdditionalRows] = useState(() => getRows(initialAnswers, /^additional(?:Question|Information)(\d+)/));
+  const [nextAdditionalId, setNextAdditionalId] = useState(() => getNextRowId(initialAnswers, /^additional(?:Question|Information)(\d+)/));
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [formCompleted, setFormCompleted] = useState(false);
+  const formRef = useRef(null);
 
   const addDependant = () => {
     setDependants(rows => [...rows, { id: nextDependantId }]);
@@ -151,35 +200,67 @@ export default function Form1002() {
     setNextAdditionalId(id => id + 1);
   };
 
+  const saveClientForm = async (complete) => {
+    if (!shareToken || !formRef.current) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const { data } = await axios.put('/api/lead-forms/public/1002', {
+        answers: serializeForm(formRef.current),
+        complete,
+      }, { headers: { Authorization: `Bearer ${shareToken}` } });
+      setSavedAt(data.savedAt || new Date().toISOString());
+      if (complete) {
+        setFormCompleted(true);
+        onComplete?.();
+      }
+    } catch (error) {
+      setSaveError(error.response?.data?.detail || 'The form could not be saved. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="imp-form-print mx-auto max-w-6xl space-y-5 pb-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <Link to="/imp-forms" className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-sky-800 hover:text-sky-950">
+          {!shareToken && <Link to="/imp-forms" className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-sky-800 hover:text-sky-950">
             <ArrowLeft size={16} aria-hidden="true" /> Back to IMP FORMS
-          </Link>
+          </Link>}
           <p className="text-xs font-bold uppercase tracking-wide text-sky-700">Department of Home Affairs · Form 1002 · Design date 03/25</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Application by a subclass 445 dependent child for a permanent partner visa</h1>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-600">
             Complete in English. This form is for a subclass 445 dependent child to be added to a parent’s permanent Partner visa application. The parent must already hold a subclass 309 or 820 visa, and must not yet have been granted the permanent subclass 100 or 801 visa.
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2 print:hidden">
+        {!shareToken && <div className="flex shrink-0 flex-wrap gap-2 print:hidden">
           <button type="button" onClick={() => window.print()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">
             <Printer size={16} aria-hidden="true" /> Print / Save working copy
           </button>
           <a href={OFFICIAL_FORM} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">
             Official PDF <ExternalLink size={15} aria-hidden="true" />
           </a>
-        </div>
+        </div>}
       </header>
 
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 print:hidden">
-        Working copy only: entries stay in this open browser page and are not saved to the CRM or sent to Home Affairs. Use the official PDF for final signing and lodgement.
-      </div>
-      <p className="text-xs leading-5 text-slate-500 print:hidden">The Department’s form states that there is no Visa Application Charge for this application. Check the official PDF for the latest guidance and supporting-document instructions.</p>
+      {shareToken ? <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm leading-6 text-sky-950 print:hidden">Use “Save progress” to store your answers in Pangaea Pathways CRM. After you submit, this link closes and the form can no longer be changed here.</div> : <>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 print:hidden">
+          Working copy only: entries stay in this open browser page and are not saved to the CRM or sent to Home Affairs. Use the official PDF for final signing and lodgement.
+        </div>
+        <p className="text-xs leading-5 text-slate-500 print:hidden">The Department's form states that there is no Visa Application Charge for this application. Check the official PDF for the latest guidance and supporting-document instructions.</p>
+      </>}
 
-      <form className="space-y-5" onSubmit={event => { event.preventDefault(); window.print(); }} onReset={() => {
+      {formCompleted && <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6" role="status">
+        <h2 className="text-lg font-bold text-emerald-900">Form 1002 submitted</h2>
+        <p className="mt-2 text-sm leading-6 text-emerald-900">Your answers have been saved to the CRM securely. This link is now closed; contact your migration representative if any corrections are needed.</p>
+      </section>}
+
+      {!formCompleted && <form ref={formRef} className="space-y-5" onSubmit={event => {
+        event.preventDefault();
+        if (shareToken) saveClientForm(true);
+        else window.print();
+      }} onReset={() => {
         setParentElectronic('');
         setChildElectronic('');
         setAssistanceGiven('');
@@ -188,6 +269,8 @@ export default function Form1002() {
         setAdditionalRows([{ id: 1 }]);
         setNextAdditionalId(2);
       }}>
+        {saveError && <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{saveError}</p>}
+        {savedAt && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">Progress saved at {new Date(savedAt).toLocaleString()}.</p>}
         <Part letter="A" title="Details of parent">
           <Question number="1" title="Parent’s name">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -385,10 +468,9 @@ export default function Form1002() {
               </ul>
               <p className="mt-2">I undertake to conduct myself in accordance with these values during my stay in Australia, obey Australian laws and make reasonable efforts to learn English if it is not my native language. I understand that if I later meet the legal qualifications for Australian citizenship and my application is approved, I will need to pledge my loyalty to Australia and its people.</p>
             </div>
-            <label className="flex items-start gap-2 text-sm leading-5 text-slate-700">
-              <input type="checkbox" name="valuesStatementAcknowledged" className="mt-0.5 h-4 w-4 accent-sky-700" />
+            <CheckboxField name="valuesStatementAcknowledged">
               I have read and understood the Australian values statement above.
-            </label>
+            </CheckboxField>
             <div className="grid gap-3 sm:grid-cols-2">
               {['Main applicant', 'Other adult included 1', 'Other adult included 2', 'Other adult included 3'].map((signer, index) => (
                 <div key={signer} className="rounded-xl border border-slate-200 p-4">
@@ -416,10 +498,9 @@ export default function Form1002() {
                 <li>I understand that if documents are found fraudulent or information is found incorrect after a visa is granted, that visa may later be cancelled.</li>
               </ul>
             </div>
-            <label className="flex items-start gap-2 text-sm leading-5 text-slate-700">
-              <input type="checkbox" name="declarationAcknowledged" className="mt-0.5 h-4 w-4 accent-sky-700" />
+            <CheckboxField name="declarationAcknowledged">
               I have read and understood this declaration.
-            </label>
+            </CheckboxField>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-slate-200 p-4">
                 <p className="mb-3 text-sm font-semibold text-slate-800">Parent</p>
@@ -449,13 +530,24 @@ export default function Form1002() {
         </Part>
 
         <footer className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
-          <p className="text-xs leading-5 text-slate-500">Print this working copy to review the entered details. Final signing and lodgement must use the Department’s official process.</p>
+          <p className="text-xs leading-5 text-slate-500">{shareToken ? 'You can save your progress and return using this link until it expires or you submit the form.' : 'Print this working copy to review the entered details. Final signing and lodgement must use the Department\'s official process.'}</p>
           <div className="flex gap-2">
-            <button type="reset" className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear entries</button>
-            <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800"><Printer size={15} aria-hidden="true" /> Print</button>
+            {!shareToken && <button type="reset" className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear entries</button>}
+            {shareToken && <button type="button" onClick={() => saveClientForm(false)} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{saving ? 'Saving…' : 'Save progress'}</button>}
+            {shareToken
+              ? <button type="submit" disabled={saving} className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">{saving ? 'Saving…' : 'Submit form'}</button>
+              : <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800"><Printer size={15} aria-hidden="true" /> Print</button>}
           </div>
         </footer>
-      </form>
+      </form>}
     </div>
+  );
+}
+
+export default function Form1002({ shareToken, initialAnswers = {}, onComplete }) {
+  return (
+    <FormAnswerContext.Provider value={initialAnswers || {}}>
+      <Form1002Contents shareToken={shareToken} initialAnswers={initialAnswers || {}} onComplete={onComplete} />
+    </FormAnswerContext.Provider>
   );
 }

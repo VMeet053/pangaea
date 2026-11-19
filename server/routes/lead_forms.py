@@ -1,0 +1,341 @@
+"""Secure, single-form client links and persistent CRM form submissions."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import threading
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from bson import ObjectId
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from pydantic import BaseModel, Field, field_validator
+
+from middleware.auth import get_current_user, get_lead_scope_query
+from utils.db import db
+from utils.rate_limiter import limiter
+
+
+router = APIRouter(prefix="/api/lead-forms", tags=["lead-forms"])
+
+FORM_CATALOG = {
+    "1002": {
+        "title": "Form 1002",
+        "description": "Application by a subclass 445 dependent child for a permanent partner visa",
+    },
+}
+SHARE_EXPIRY_DAYS = 30
+MAX_ANSWER_FIELDS = 160
+MAX_ANSWER_VALUE_LENGTH = 12000
+MAX_ANSWERS_BYTES = 65536
+TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
+FIELD_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,79}$")
+INSECURE_SESSION_FALLBACK = "pangaea_default_fallback_session_secret_change_in_production"
+_INDEXES_READY = False
+_INDEXES_LOCK = threading.Lock()
+
+
+class CreateShareRequest(BaseModel):
+    leadId: str = Field(min_length=24, max_length=24)
+    formType: str = Field(min_length=1, max_length=20)
+
+
+class SavePublicFormRequest(BaseModel):
+    answers: dict[str, Any]
+    complete: bool = False
+
+    @field_validator("answers")
+    @classmethod
+    def validate_answers(cls, answers):
+        if len(answers) > MAX_ANSWER_FIELDS:
+            raise ValueError("Too many form fields.")
+        for key, value in answers.items():
+            if not isinstance(key, str) or not FIELD_NAME_PATTERN.fullmatch(key):
+                raise ValueError("Invalid form field name.")
+            if isinstance(value, str):
+                if len(value) > MAX_ANSWER_VALUE_LENGTH:
+                    raise ValueError("A form answer is too long.")
+            elif value is not None and not isinstance(value, bool):
+                raise ValueError("Form answers must be text or selections.")
+        encoded = json.dumps(answers, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > MAX_ANSWERS_BYTES:
+            raise ValueError("The form is too large to save.")
+        return answers
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(value):
+    if not isinstance(value, datetime):
+        return datetime.min.replace(tzinfo=timezone.utc)
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _iso(value):
+    return _as_utc(value).isoformat() if value else None
+
+
+def _disable_caching(response: Response):
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+
+
+def _ensure_indexes():
+    global _INDEXES_READY
+    if _INDEXES_READY:
+        return
+    with _INDEXES_LOCK:
+        if _INDEXES_READY:
+            return
+        db.leadFormShares.create_index("tokenHash", unique=True)
+        db.leadFormShares.create_index([("leadId", 1), ("createdAt", -1)])
+        _INDEXES_READY = True
+
+
+def _fernet() -> Fernet:
+    """Encrypt sensitive form contents using a dedicated key or derived session key."""
+    dedicated_key = os.environ.get("FORM_DATA_ENCRYPTION_KEY", "").strip()
+    if dedicated_key:
+        try:
+            return Fernet(dedicated_key.encode("ascii"))
+        except (ValueError, UnicodeEncodeError) as exc:
+            raise HTTPException(status_code=503, detail="Secure form storage is not configured correctly.") from exc
+
+    session_secret = os.environ.get("SESSION_SECRET", "").strip()
+    if (not session_secret or len(session_secret) < 32
+            or hmac.compare_digest(session_secret, INSECURE_SESSION_FALLBACK)):
+        raise HTTPException(status_code=503, detail="Secure form storage is not configured.")
+
+    # Domain separation keeps the encryption key distinct from the JWT signing key.
+    derived_key = hmac.new(
+        session_secret.encode("utf-8"),
+        b"pangaea:lead-form-data:v1",
+        hashlib.sha256,
+    ).digest()
+    return Fernet(base64.urlsafe_b64encode(derived_key))
+
+
+def _encrypt_answers(answers: dict) -> str:
+    try:
+        plaintext = json.dumps(answers, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        return _fernet().encrypt(plaintext).decode("ascii")
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Form answers could not be saved.") from exc
+
+
+def _decrypt_answers(encrypted: str) -> dict:
+    try:
+        return json.loads(_fernet().decrypt(encrypted.encode("ascii")).decode("utf-8"))
+    except (InvalidToken, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail="The saved form could not be opened securely.") from exc
+
+
+def _read_token(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
+    token = authorization[7:].strip()
+    if not TOKEN_PATTERN.fullmatch(token):
+        raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
+    return token
+
+
+def _public_share(authorization: str | None) -> dict:
+    token = _read_token(authorization)
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    share = db.leadFormShares.find_one({"tokenHash": token_hash})
+    if not share or share.get("status") != "open" or _as_utc(share.get("expiresAt")) <= _now():
+        raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
+    if share.get("formType") not in FORM_CATALOG:
+        raise HTTPException(status_code=410, detail="This form link is no longer supported.")
+    return share
+
+
+def _find_scoped_lead(lead_id: ObjectId, current_user: dict):
+    lead = db.leads.find_one(
+        {"_id": lead_id, "isDeleted": {"$ne": True}, **get_lead_scope_query(current_user)},
+        {"_id": 1, "fullName": 1, "leadCode": 1, "branchId": 1},
+    )
+    if not lead:
+        raise HTTPException(status_code=404, detail="Client not found.")
+    return lead
+
+
+@router.post("/shares")
+def create_share(payload: CreateShareRequest, response: Response, current_user=Depends(get_current_user), _rl=Depends(limiter.limit(20, 3600))):
+    _disable_caching(response)
+    if payload.formType not in FORM_CATALOG:
+        raise HTTPException(status_code=400, detail="This form is not available for client sharing.")
+    if not ObjectId.is_valid(payload.leadId):
+        raise HTTPException(status_code=400, detail="Choose a valid client.")
+
+    # Refuse to create a link unless the server can protect sensitive answers at rest.
+    _fernet()
+    _ensure_indexes()
+    lead_id = ObjectId(payload.leadId)
+    lead = _find_scoped_lead(lead_id, current_user)
+    now = _now()
+
+    # A newly generated link replaces any unfinished links for this client/form.
+    db.leadFormShares.update_many(
+        {"leadId": lead_id, "formType": payload.formType, "status": "open"},
+        {"$set": {"status": "revoked", "revokedAt": now, "updatedAt": now}},
+    )
+
+    token = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(days=SHARE_EXPIRY_DAYS)
+    db.leadFormShares.insert_one({
+        "leadId": lead_id,
+        "formType": payload.formType,
+        "tokenHash": hashlib.sha256(token.encode("ascii")).hexdigest(),
+        "status": "open",
+        "answersEncrypted": _encrypt_answers({}),
+        "createdBy": current_user["_id"],
+        "createdAt": now,
+        "updatedAt": now,
+        "expiresAt": expires_at,
+    })
+    return {
+        "token": token,
+        "formType": payload.formType,
+        "expiresAt": expires_at.isoformat(),
+        "expiryDays": SHARE_EXPIRY_DAYS,
+    }
+
+
+@router.get("/public/1002")
+def get_public_form(
+    response: Response,
+    authorization: str | None = Header(default=None),
+    _rl=Depends(limiter.limit(600, 60)),
+):
+    _disable_caching(response)
+    share = _public_share(authorization)
+    form = FORM_CATALOG[share["formType"]]
+    return {
+        "formType": share["formType"],
+        "title": form["title"],
+        "description": form["description"],
+        "status": "open",
+        "answers": _decrypt_answers(share.get("answersEncrypted", "")),
+        "expiresAt": _iso(share.get("expiresAt")),
+    }
+
+
+@router.put("/public/1002")
+def save_public_form(
+    payload: SavePublicFormRequest,
+    response: Response,
+    authorization: str | None = Header(default=None),
+    _rl=Depends(limiter.limit(180, 300)),
+):
+    _disable_caching(response)
+    share = _public_share(authorization)
+    now = _now()
+    fields = {
+        "answersEncrypted": _encrypt_answers(payload.answers),
+        "updatedAt": now,
+    }
+    if payload.complete:
+        fields.update({"status": "completed", "submittedAt": now})
+
+    result = db.leadFormShares.update_one(
+        {"_id": share["_id"], "status": "open", "expiresAt": {"$gt": now}},
+        {"$set": fields},
+    )
+    if result.modified_count != 1:
+        raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
+    return {"status": "completed" if payload.complete else "saved", "savedAt": now.isoformat()}
+
+
+@router.get("/submissions")
+def list_submissions(response: Response, current_user=Depends(get_current_user)):
+    _disable_caching(response)
+    accessible_leads = list(db.leads.find(
+        {"isDeleted": {"$ne": True}, **get_lead_scope_query(current_user)},
+        {"_id": 1, "fullName": 1, "leadCode": 1},
+    ))
+    if not accessible_leads:
+        return []
+    lead_map = {lead["_id"]: lead for lead in accessible_leads}
+    cursor = db.leadFormShares.find(
+        {"leadId": {"$in": list(lead_map)}, "formType": {"$in": list(FORM_CATALOG)}},
+        {"tokenHash": 0, "answersEncrypted": 0},
+    ).sort("createdAt", -1).limit(200)
+    now = _now()
+    results = []
+    for share in cursor:
+        lead = lead_map.get(share["leadId"], {})
+        status = share.get("status", "open")
+        if status == "open" and _as_utc(share.get("expiresAt")) <= now:
+            status = "expired"
+        form = FORM_CATALOG.get(share.get("formType"), {})
+        results.append({
+            "id": str(share["_id"]),
+            "leadId": str(share["leadId"]),
+            "leadName": lead.get("fullName") or "Client",
+            "leadCode": lead.get("leadCode"),
+            "formType": share.get("formType"),
+            "formTitle": form.get("title", "Immigration form"),
+            "status": status,
+            "createdAt": _iso(share.get("createdAt")),
+            "updatedAt": _iso(share.get("updatedAt")),
+            "submittedAt": _iso(share.get("submittedAt")),
+            "expiresAt": _iso(share.get("expiresAt")),
+        })
+    return results
+
+
+@router.get("/submissions/{share_id}")
+def get_submission(share_id: str, response: Response, current_user=Depends(get_current_user)):
+    _disable_caching(response)
+    if not ObjectId.is_valid(share_id):
+        raise HTTPException(status_code=404, detail="Form submission not found.")
+    share = db.leadFormShares.find_one({"_id": ObjectId(share_id), "formType": {"$in": list(FORM_CATALOG)}})
+    if not share:
+        raise HTTPException(status_code=404, detail="Form submission not found.")
+    lead = _find_scoped_lead(share["leadId"], current_user)
+    form = FORM_CATALOG[share["formType"]]
+    status = share.get("status", "open")
+    if status == "open" and _as_utc(share.get("expiresAt")) <= _now():
+        status = "expired"
+    return {
+        "id": str(share["_id"]),
+        "leadId": str(share["leadId"]),
+        "leadName": lead.get("fullName") or "Client",
+        "leadCode": lead.get("leadCode"),
+        "formType": share["formType"],
+        "formTitle": form["title"],
+        "status": status,
+        "answers": _decrypt_answers(share.get("answersEncrypted", "")),
+        "createdAt": _iso(share.get("createdAt")),
+        "updatedAt": _iso(share.get("updatedAt")),
+        "submittedAt": _iso(share.get("submittedAt")),
+        "expiresAt": _iso(share.get("expiresAt")),
+    }
+
+
+@router.patch("/shares/{share_id}/revoke")
+def revoke_share(share_id: str, current_user=Depends(get_current_user)):
+    if not ObjectId.is_valid(share_id):
+        raise HTTPException(status_code=404, detail="Form link not found.")
+    share = db.leadFormShares.find_one({"_id": ObjectId(share_id)}, {"leadId": 1, "status": 1})
+    if not share:
+        raise HTTPException(status_code=404, detail="Form link not found.")
+    _find_scoped_lead(share["leadId"], current_user)
+    if share.get("status") != "open":
+        raise HTTPException(status_code=409, detail="Only an active form link can be revoked.")
+    db.leadFormShares.update_one(
+        {"_id": share["_id"], "status": "open"},
+        {"$set": {"status": "revoked", "revokedAt": _now(), "updatedAt": _now()}},
+    )
+    return {"status": "revoked"}

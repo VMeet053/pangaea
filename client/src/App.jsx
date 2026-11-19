@@ -15,6 +15,7 @@ const Vevo = lazy(() => import('./pages/Vevo'));
 const UsefulLinks = lazy(() => import('./pages/UsefulLinks'));
 const ImpForms = lazy(() => import('./pages/ImpForms'));
 const Form1002 = lazy(() => import('./pages/Form1002'));
+const SharedClientForm = lazy(() => import('./pages/SharedClientForm'));
 const Agreements = lazy(() => import('./pages/Agreements'));
 const CreateAccount = lazy(() => import('./pages/CreateAccount'));
 const ManageDirectors = lazy(() => import('./pages/ManageDirectors'));
@@ -55,6 +56,7 @@ function App() {
         <Routes>
           {/* Public routes */}
           <Route path="/login" element={<Login />} />
+          <Route path="/shared/forms" element={<SharedClientForm />} />
 
           {/* All authenticated users */}
           <Route element={<ProtectedRoute />}>

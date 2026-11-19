@@ -23,6 +23,7 @@ const ROUTE_METADATA = [
   [/^\/useful-links\/?$/, 'Useful links', 'Quick access to Australian and Indian government and visa resources.'],
   [/^\/imp-forms\/?$/, 'IMP FORMS', 'Browse important immigration forms.'],
   [/^\/imp-forms\/1002\/?$/, 'Form 1002', 'Complete the application by a subclass 445 dependent child for a permanent partner visa.'],
+  [/^\/shared\/forms\/?$/, 'Secure client form', 'Complete a form securely shared by Pangaea Pathways.'],
   [/^\/agreements\/?$/, 'Agreements', 'Manage client agreements and related documents.'],
   [/^\/attendance\/?$/, 'Attendance', 'Review staff attendance and leave records.'],
   [/^\/tasks\/?$/, 'Tasks', 'Review assigned CRM tasks and follow-up work.'],

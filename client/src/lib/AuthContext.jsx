@@ -25,7 +25,8 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     // The public login/reset-password page has no session yet; avoid a
     // predictable 401 request there. Successful login still calls checkAuth().
-    if (window.location.pathname.replace(/\/$/, '') === '/login') {
+    const publicPath = window.location.pathname.replace(/\/$/, '');
+    if (publicPath === '/login' || publicPath === '/shared/forms') {
       setLoading(false);
       return;
     }
