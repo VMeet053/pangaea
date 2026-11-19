@@ -5,7 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Video
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Video, Link2, ExternalLink
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -29,15 +29,40 @@ const SHORTCUTS = [
   { name: 'Google Meet', url: 'https://meet.google.com/', icon: '/shortcut-icons/google-meet.svg' },
 ];
 
+const USEFUL_LINK_GROUPS = [
+  {
+    title: 'Australian government departments',
+    links: [
+      { name: 'ImmiAccount login', url: 'https://online.immi.gov.au/lusc/login' },
+      { name: 'VFS Global · Australia visa (India)', url: 'https://visa.vfsglobal.com/aus/en/ind/login' },
+      { name: 'AustLII · Migration case law search', url: 'https://www.austlii.edu.au/cgi-bin/sinosrch.cgi?method=auto;meta=%2Fau;query=title(migration);results=20;rank=on;callback=on;mask_path=au%2Fcases%2Fcth%2FARTA;view=date;submit=Search;sfield=full' },
+      { name: 'Department of Home Affairs', url: 'https://www.homeaffairs.gov.au/' },
+      { name: 'Australian Federal Police (AFP)', url: 'https://www.afp.gov.au/' },
+      { name: 'Skilled occupation list', url: 'https://immi.homeaffairs.gov.au/visas/working-in-australia/skill-occupation-list' },
+      { name: 'Global visa processing times', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-processing-times/global-visa-processing-times' },
+      { name: 'Home Affairs complaints and feedback', url: 'https://www.homeaffairs.gov.au/help-and-support/departmental-forms/online-forms/complaints-compliments-and-suggestions' },
+    ],
+  },
+  {
+    title: 'Indian government links',
+    links: [
+      { name: 'Passport Seva', url: 'https://www.passportindia.gov.in/psp' },
+      { name: 'VFS Global · Australia visa (India)', url: 'https://visa.vfsglobal.com/aus/en/ind/login' },
+    ],
+  },
+];
+
 export default function Layout() {
   const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [usefulLinksOpen, setUsefulLinksOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
   const shortcutsRef = useRef(null);
+  const usefulLinksRef = useRef(null);
   const profileMenuRef = useRef(null);
   const canSeeAnnouncements = !isMasterAdmin && hasPermission('announcements', 'list');
 
@@ -48,6 +73,7 @@ export default function Layout() {
   useEffect(() => {
     setProfileMenuOpen(false);
     setShortcutsOpen(false);
+    setUsefulLinksOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -67,6 +93,24 @@ export default function Layout() {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [shortcutsOpen]);
+
+  useEffect(() => {
+    if (!usefulLinksOpen) return undefined;
+    const closeOnOutsideClick = event => {
+      if (!usefulLinksRef.current?.contains(event.target)) setUsefulLinksOpen(false);
+    };
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') setUsefulLinksOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('touchstart', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('touchstart', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [usefulLinksOpen]);
 
   useEffect(() => {
     if (!profileMenuOpen) return undefined;
@@ -427,6 +471,45 @@ export default function Layout() {
               <Globe size={14} aria-hidden="true" />
               {isCEO ? 'Global Access' : user?.country || 'Unknown Country'}
             </span>}
+            {!isMasterAdmin && <div className="layout-useful-links-menu" ref={usefulLinksRef}>
+              <button
+                type="button"
+                className="layout-shortcut-trigger"
+                aria-label="Open useful links"
+                title="Useful links"
+                aria-haspopup="menu"
+                aria-expanded={usefulLinksOpen}
+                onClick={() => {
+                  setShortcutsOpen(false);
+                  setUsefulLinksOpen(open => !open);
+                }}
+              >
+                <Link2 size={19} aria-hidden="true" />
+              </button>
+              {usefulLinksOpen && <div className="layout-useful-links-dropdown" role="menu" aria-label="Useful links">
+                {USEFUL_LINK_GROUPS.map(group => (
+                  <section key={group.title} className="layout-useful-link-group">
+                    <h3 className="layout-useful-link-heading">{group.title}</h3>
+                    <div className="layout-useful-link-list">
+                      {group.links.map(item => (
+                        <a
+                          key={`${group.title}-${item.name}`}
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          role="menuitem"
+                          className="layout-useful-link"
+                          onClick={() => setUsefulLinksOpen(false)}
+                        >
+                          <span>{item.name}</span>
+                          <ExternalLink size={14} aria-hidden="true" />
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>}
+            </div>}
             {!isMasterAdmin && <div className="layout-shortcut-menu" ref={shortcutsRef}>
               <button
                 type="button"
@@ -435,7 +518,10 @@ export default function Layout() {
                 title="Shortcuts"
                 aria-haspopup="menu"
                 aria-expanded={shortcutsOpen}
-                onClick={() => setShortcutsOpen(open => !open)}
+                onClick={() => {
+                  setUsefulLinksOpen(false);
+                  setShortcutsOpen(open => !open);
+                }}
               >
                 <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" className="layout-shortcut-grid-icon">
                   {[2, 8, 14].flatMap(y => [2, 8, 14].map(x => <rect key={`${x}-${y}`} x={x} y={y} width="4" height="4" rx="1" />))}
