@@ -5,7 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Video, Link2, ExternalLink
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, ExternalLink
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -17,6 +17,7 @@ const isWindowsPlatform = typeof navigator !== 'undefined' && /Windows/i.test(na
 const stickyNotesUrl = isWindowsPlatform ? 'pangaea-sticky-notes:' : 'https://www.onenote.com/stickynotes';
 
 const SHORTCUTS = [
+  { name: 'VEVO', url: 'https://online.immi.gov.au/evo/firstParty?actionType=query', icon: '/shortcut-icons/vevo.svg' },
   { name: 'Gmail', url: 'https://mail.google.com/', icon: '/shortcut-icons/gmail.svg' },
   { name: 'Google Docs', url: 'https://docs.google.com/document/u/0/', icon: '/shortcut-icons/google-docs.svg' },
   { name: 'Google Sheets', url: 'https://docs.google.com/spreadsheets/u/0/', icon: '/shortcut-icons/google-sheets.svg' },
@@ -253,13 +254,6 @@ export default function Layout() {
       icon: FileText,
       module: 'finance',
       roles: ['CEO', 'DIRECTOR'],
-    },
-    {
-      name: 'Vevo',
-      path: '/vevo',
-      icon: Video,
-      module: 'vevo',
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Colleges & Courses',
@@ -514,8 +508,8 @@ export default function Layout() {
               <button
                 type="button"
                 className="layout-shortcut-trigger"
-                aria-label="Open shortcuts"
-                title="Shortcuts"
+                aria-label="Open quick links"
+                title="Quick links"
                 aria-haspopup="menu"
                 aria-expanded={shortcutsOpen}
                 onClick={() => {
@@ -527,8 +521,8 @@ export default function Layout() {
                   {[2, 8, 14].flatMap(y => [2, 8, 14].map(x => <rect key={`${x}-${y}`} x={x} y={y} width="4" height="4" rx="1" />))}
                 </svg>
               </button>
-              {shortcutsOpen && <div className="layout-shortcut-dropdown" role="menu" aria-label="Shortcuts">
-                <div className="layout-shortcut-heading">Shortcuts</div>
+              {shortcutsOpen && <div className="layout-shortcut-dropdown" role="menu" aria-label="Quick links">
+                <div className="layout-shortcut-heading">Quick links</div>
                 <div className="layout-shortcut-grid">
                   {SHORTCUTS.map(shortcut => (
                     <a
