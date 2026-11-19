@@ -218,6 +218,12 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
+      name: 'IMP FORMS',
+      path: '/imp-forms',
+      icon: FileText,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
+    },
+    {
       name: 'Colleges & Courses',
       path: '/colleges-courses',
       icon: BookOpen,

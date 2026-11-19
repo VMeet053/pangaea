@@ -1,0 +1,78 @@
+.form1002-control {
+  min-height: 42px;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.55rem;
+  background-color: #fff;
+  padding: 0.55rem 0.7rem;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.form1002-control:focus {
+  outline: 2px solid #0369a1;
+  outline-offset: 1px;
+}
+
+textarea.form1002-control {
+  min-height: 5rem;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .imp-form-print,
+  .imp-form-print * {
+    visibility: visible !important;
+  }
+
+  .imp-form-print {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    color: #111827 !important;
+  }
+
+  .imp-form-print .form1002-part {
+    break-inside: auto;
+    box-shadow: none !important;
+  }
+
+  .imp-form-print h1 {
+    font-size: 17pt !important;
+  }
+
+  .imp-form-print h2 {
+    font-size: 13pt !important;
+  }
+
+  .imp-form-print h3,
+  .imp-form-print p,
+  .imp-form-print label,
+  .imp-form-print legend,
+  .imp-form-print li {
+    color: #111827 !important;
+  }
+
+  .form1002-control {
+    border-color: #64748b !important;
+    min-height: 30px !important;
+    padding: 3px 5px !important;
+    background: #fff !important;
+    color: #111827 !important;
+  }
+
+  .imp-form-print .rounded-xl,
+  .imp-form-print .rounded-2xl {
+    border-radius: 0.25rem !important;
+  }
+}

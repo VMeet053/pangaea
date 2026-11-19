@@ -21,6 +21,8 @@ const ROUTE_METADATA = [
   [/^\/finance\/?$/, 'Finance', 'Review CRM finance records and payment activity.'],
   [/^\/vevo\/?$/, 'Vevo', 'Dedicated Vevo workspace in the Pangaea Pathways CRM.'],
   [/^\/useful-links\/?$/, 'Useful links', 'Quick access to Australian and Indian government and visa resources.'],
+  [/^\/imp-forms\/?$/, 'IMP FORMS', 'Browse important immigration forms.'],
+  [/^\/imp-forms\/1002\/?$/, 'Form 1002', 'Complete the application by a subclass 445 dependent child for a permanent partner visa.'],
   [/^\/agreements\/?$/, 'Agreements', 'Manage client agreements and related documents.'],
   [/^\/attendance\/?$/, 'Attendance', 'Review staff attendance and leave records.'],
   [/^\/tasks\/?$/, 'Tasks', 'Review assigned CRM tasks and follow-up work.'],
