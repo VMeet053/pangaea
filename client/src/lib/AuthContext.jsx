@@ -26,7 +26,7 @@ export const AuthProvider = ({ children }) => {
     // The public login/reset-password page has no session yet; avoid a
     // predictable 401 request there. Successful login still calls checkAuth().
     const publicPath = window.location.pathname.replace(/\/$/, '');
-    if (publicPath === '/login' || publicPath === '/shared/forms') {
+    if (publicPath === '/login' || publicPath === '/shared/forms' || publicPath === '/shared/client-lead') {
       setLoading(false);
       return;
     }

@@ -46,6 +46,7 @@ from routes.colleges import router as colleges_router
 from routes.announcements import router as announcements_router
 from routes.access_control import router as access_control_router
 from routes.lead_forms import router as lead_forms_router
+from routes.client_leads import router as client_leads_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
 
@@ -148,6 +149,7 @@ app.include_router(colleges_router)
 app.include_router(announcements_router)
 app.include_router(access_control_router)
 app.include_router(lead_forms_router)
+app.include_router(client_leads_router)
 
 
 @app.middleware("http")

@@ -69,6 +69,7 @@ export function pagePermission(pathname, search = '') {
     ? params.get('module')
     : params.get('serviceType')?.toUpperCase() === 'TRA' ? 'tra' : 'leads';
   if (path === '/leads/new') return { module: leadModule, action: 'entry' };
+  if (path === '/client-leads' || path.startsWith('/client-leads/')) return { module: 'leads', action: 'list' };
   if (path === '/leads/transfer') return { module: 'leads', action: 'edit' };
   if (/^\/leads\/[^/]+\/edit$/.test(path)) return { module: leadModule, action: 'edit' };
   if (path === '/leads' || path.startsWith('/leads/')) {

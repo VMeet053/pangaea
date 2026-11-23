@@ -231,7 +231,7 @@ def required_permissions(request: Request):
             return [("admissions", action)]
         return [("leads", action)]
 
-    if path.startswith("/api/lead-forms"):
+    if path.startswith("/api/lead-forms") or path.startswith("/api/client-leads"):
         return [("leads", _method_action(method, path))]
 
     if path == "/api/immigration/search":

@@ -17,6 +17,9 @@ const ImpForms = lazy(() => import('./pages/ImpForms'));
 const Form1002 = lazy(() => import('./pages/Form1002'));
 const FormReplies = lazy(() => import('./pages/FormReplies'));
 const FormReplyDetail = lazy(() => import('./pages/FormReplyDetail'));
+const ClientLeads = lazy(() => import('./pages/ClientLeads'));
+const ClientLeadReview = lazy(() => import('./pages/ClientLeadReview'));
+const SharedClientLead = lazy(() => import('./pages/SharedClientLead'));
 const SharedClientForm = lazy(() => import('./pages/SharedClientForm'));
 const Agreements = lazy(() => import('./pages/Agreements'));
 const CreateAccount = lazy(() => import('./pages/CreateAccount'));
@@ -59,6 +62,7 @@ function App() {
           {/* Public routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/shared/forms" element={<SharedClientForm />} />
+          <Route path="/shared/client-lead" element={<SharedClientLead />} />
 
           {/* All authenticated users */}
           <Route element={<ProtectedRoute />}>
@@ -68,6 +72,8 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/client-leads" element={<ClientLeads />} />
+              <Route path="/client-leads/:submissionId" element={<ClientLeadReview />} />
               <Route path="/passport-expiry" element={<ExpiryPage kind="passport" />} />
               <Route path="/visa-expiry" element={<ExpiryPage kind="visa" />} />
               <Route path="/skill-assessment" element={<SkillAssessment />} />

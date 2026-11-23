@@ -35,6 +35,7 @@ export default function Layout() {
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
+  const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
@@ -44,6 +45,7 @@ export default function Layout() {
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
+    if (location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads')) setLeadsExpanded(true);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -152,6 +154,10 @@ export default function Layout() {
       path: '/leads',
       icon: Users,
       module: 'leads',
+      children: [
+        { name: 'All Leads', path: '/leads', icon: Users },
+        { name: 'Client Leads', path: '/client-leads', icon: UserPlus },
+      ],
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
@@ -357,8 +363,17 @@ export default function Layout() {
                 : item.name === 'EOI'
                   ? isEoiRoute
                   : item.name === 'Leads'
-                    ? location.pathname.startsWith('/leads') && !isTraRoute
+                    ? (location.pathname.startsWith('/leads') && !isTraRoute) || location.pathname.startsWith('/client-leads')
                     : location.pathname.startsWith(item.path);
+            if (item.name === 'Leads') {
+              return <div key={item.name}>
+                <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
+                  <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
+                  <button type="button" aria-label={leadsExpanded ? 'Collapse Leads menu' : 'Expand Leads menu'} aria-expanded={leadsExpanded} onClick={() => setLeadsExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{leadsExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
+                </div>
+                {leadsExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/leads' ? location.pathname === '/leads' && !isTraRoute : location.pathname === child.path || location.pathname.startsWith(`${child.path}/`); return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>; })}</div>}
+              </div>;
+            }
             if (item.name === 'EOI') {
               return <div key={item.name}>
                 <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
