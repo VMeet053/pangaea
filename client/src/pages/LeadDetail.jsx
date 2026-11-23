@@ -40,6 +40,11 @@ const documentCategories = [
   'Other'
 ];
 
+const leadDocumentCategory = category => ({
+  'Passport or identity document': 'Identity',
+  'Supporting document': 'Other',
+}[category] || category);
+
 const downloadSignedDocument = (documentId, downloadedIds) => {
   if (!documentId || downloadedIds.current.has(documentId)) return;
   downloadedIds.current.add(documentId);
@@ -2397,7 +2402,7 @@ export default function LeadDetail() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {documentCategories.map(cat => {
-                const catDocs = documents.filter(d => d.category === cat);
+                const catDocs = documents.filter(d => leadDocumentCategory(d.category) === cat);
                 return (
                   <div key={cat} className="border border-slate-200 rounded-xl p-4 bg-slate-50/30">
                     <div className="flex justify-between items-center border-b pb-2 mb-3">
