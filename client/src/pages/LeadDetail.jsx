@@ -1036,7 +1036,9 @@ export default function LeadDetail() {
       if (!cancelled) timer = window.setTimeout(pollDigio, 12000);
     };
 
-    timer = window.setTimeout(pollDigio, 12000);
+    // Check immediately on page load so documents signed before this visit are
+    // added to the CRM list without waiting for the next polling interval.
+    pollDigio();
     return () => {
       cancelled = true;
       window.clearTimeout(timer);

@@ -12,6 +12,7 @@ from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
 from utils.tra_activity import is_tra_lead, log_tra_activity
 from utils.trash import archive_record
+from utils.serialization import json_safe
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -203,7 +204,7 @@ def get_lead_documents(lead_id: str, current_user = Depends(get_current_user)):
         d["uploadedBy"] = str(d["uploadedBy"])
         if d.get("gridFsId"):
             d["gridFsId"] = str(d["gridFsId"])
-    return docs
+    return json_safe(docs)
 
 @router.delete("/{doc_id}")
 def delete_document(doc_id: str, current_user = Depends(get_current_user)):

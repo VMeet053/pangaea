@@ -990,6 +990,7 @@ from utils.email_utils import send_reminder_email
 from utils.tra_activity import get_assessment_service_type, is_tra_assessment_body, is_tra_lead, log_tra_activity, normalize_assessment_body
 from utils.permissions import lead_matches_module
 from utils.trash import archive_record
+from utils.serialization import json_safe as _json_safe
 import io
 from fastapi.responses import StreamingResponse
 from reportlab.lib.pagesizes import A4
@@ -1072,26 +1073,6 @@ def _normalized_tra_stage(progress: dict, stage_code: str) -> dict:
 
 def _current_tra_stage(progress: dict):
     return next((code for code in TRA_STAGE_FACTORS if not _tra_stage_complete(progress, code)), None)
-
-
-def _json_safe(value):
-    """Convert nested Mongo/BSON values so one legacy field cannot break lead-list JSON."""
-    if isinstance(value, ObjectId):
-        return str(value)
-    if isinstance(value, dict):
-        return {str(key): _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    if hasattr(value, "to_decimal"):
-        try:
-            return float(value.to_decimal())
-        except Exception:
-            return str(value)
-    if value.__class__.__module__.startswith("bson") and not isinstance(value, (str, int, float, bool)):
-        return str(value)
-    return value
 
 
 def _serialize_lead(lead: dict, branch_cache: dict | None = None) -> dict:
@@ -2836,7 +2817,7 @@ def get_lead_notes(lead_id: str, current_user=Depends(get_current_user)):
         note["leadId"] = str(note["leadId"])
         note["createdBy"] = str(note["createdBy"])
         notes.append(note)
-    return notes
+    return _json_safe(notes)
 
 
 @router.post("/{lead_id}/notes")
