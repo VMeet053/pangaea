@@ -87,7 +87,7 @@ export default function SharedClientLead() {
     finally { setSubmitting(false); }
   };
 
-  return <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6">
+  return <main className="h-dvh overflow-y-auto overscroll-y-contain bg-slate-50 px-4 py-8 sm:px-6">
     <div className="mx-auto max-w-4xl space-y-5">
       <header className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-sky-800"><FileText size={22} aria-hidden="true" /></span>

@@ -38,7 +38,7 @@ export default function SharedClientForm() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6">
+    <div className="h-dvh overflow-y-auto overscroll-y-contain bg-slate-50 px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-6xl">
         <header className="mb-7 flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-sky-800">
