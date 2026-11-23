@@ -19,7 +19,7 @@ from pydantic import BaseModel, EmailStr, Field, ValidationError, field_validato
 
 from middleware.auth import get_current_user
 from models.schemas import LeadCreate
-from routes.lead_forms import _decrypt_answers, _disable_caching, _encrypt_answers, _fernet
+from routes.lead_forms import _as_utc, _decrypt_answers, _disable_caching, _encrypt_answers, _fernet
 from routes.leads import _assign_branch_lead_code, _find_duplicate_client_lead, _sync_flat_properties
 from utils.db import db
 from utils.rate_limiter import limiter
@@ -147,7 +147,7 @@ def _token_from_header(authorization: str | None) -> str:
 def _public_intake(authorization: str | None) -> dict:
     token = _token_from_header(authorization)
     intake = db.clientLeadIntakes.find_one({"tokenHash": hashlib.sha256(token.encode("ascii")).hexdigest()})
-    if not intake or intake.get("status") != "link_open" or intake.get("expiresAt") <= _now():
+    if not intake or intake.get("status") != "link_open" or _as_utc(intake.get("expiresAt")) <= _now():
         raise HTTPException(status_code=410, detail="This client form link has expired or was already submitted.")
     return intake
 
@@ -164,7 +164,7 @@ def _intake_summary(intake: dict) -> dict:
     answers = _decrypt_answers(intake.get("answersEncrypted", "{}"))
     branch = db.branches.find_one({"_id": intake["branchId"]}, {"name": 1, "country": 1}) or {}
     status = intake.get("status")
-    if status == "link_open" and intake.get("expiresAt") and intake["expiresAt"] <= _now():
+    if status == "link_open" and intake.get("expiresAt") and _as_utc(intake["expiresAt"]) <= _now():
         status = "expired"
     return {
         "id": str(intake["_id"]),
