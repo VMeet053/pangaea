@@ -255,18 +255,25 @@ def sync_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)
     result = _digio_request("GET", f"/v2/client/document/{document_id}").json()
     status = result.get("agreement_status") or result.get("status") or "requested"
     db.documents.update_one({"_id": doc["_id"]}, {"$set": {"digio.status": status}})
+    signed_document = None
     if status.lower() in ("completed", "signed"):
-        signed = db.documents.find_one({"sourceDigioId": document_id})
-        if not signed:
+        signed_document = db.documents.find_one({"sourceDigioId": document_id})
+        if not signed_document:
             response = _digio_request("GET", f"/v2/client/document/download/{document_id}")
             if not response.content.startswith(b"%PDF"):
                 raise HTTPException(status_code=502, detail="Digio returned an invalid signed PDF.")
             filename = f"signed-{kind}-{document_id}.pdf"
             grid_id = gridfs.GridFS(db).put(response.content, filename=filename, content_type="application/pdf")
-            db.documents.insert_one({
+            signed_document_id = db.documents.insert_one({
                 "leadId": lead["_id"], "name": f"Signed {CATEGORIES[kind]}",
                 "category": CATEGORIES[kind], "originalFileName": filename,
                 "gridFsId": grid_id, "sourceDigioId": document_id,
                 "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
-            })
-    return {"status": status, "documentId": document_id}
+            }).inserted_id
+            signed_document = {"_id": signed_document_id, "originalFileName": filename}
+    return {
+        "status": status,
+        "documentId": document_id,
+        "signedDocumentId": str(signed_document["_id"]) if signed_document else None,
+        "signedDocumentName": signed_document.get("originalFileName") if signed_document else None,
+    }

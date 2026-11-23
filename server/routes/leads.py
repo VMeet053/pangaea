@@ -1772,7 +1772,10 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
         })
 
     serialized["relatedLeads"] = related_leads
-    return serialized
+    # Related lead/service values can contain legacy BSON ObjectIds even
+    # though the primary lead has already been normalized by _serialize_lead.
+    # Normalize the complete payload before FastAPI's JSON encoder sees it.
+    return _json_safe(serialized)
 
 
 @router.post("/{lead_id}/send-reminder")

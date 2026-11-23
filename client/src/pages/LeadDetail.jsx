@@ -40,6 +40,18 @@ const documentCategories = [
   'Other'
 ];
 
+const downloadSignedDocument = (documentId, downloadedIds) => {
+  if (!documentId || downloadedIds.current.has(documentId)) return;
+  downloadedIds.current.add(documentId);
+  const link = document.createElement('a');
+  link.href = `/api/documents/download/${encodeURIComponent(documentId)}`;
+  link.download = '';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+};
+
 const serviceLabels = {
   CANADA: 'Canada Student Visa',
   USA: 'USA Student Visa',
@@ -152,6 +164,7 @@ export default function LeadDetail() {
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
   const [documents, setDocuments] = useState([]);
+  const downloadedSignedDocuments = useRef(new Set());
   const [signingKind, setSigningKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
   const [agreementPayment, setAgreementPayment] = useState({
@@ -960,10 +973,75 @@ export default function LeadDetail() {
   };
 
   const syncDigioAgreement = async (kind) => {
-    const result = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+    const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+    if (data.signedDocumentId) {
+      downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+    }
     await fetchData();
-    return result.data.status;
+    return data.status;
   };
+
+  // Email eSign completes outside the CRM tab. Check pending agreements while
+  // this lead is open, then save and download the signed PDF as soon as Digio
+  // reports completion. Aadhaar eSign also downloads from its completion callback.
+  useEffect(() => {
+    const signedSourceIds = new Set(
+      documents.filter(doc => doc.sourceDigioId).map(doc => doc.sourceDigioId)
+    );
+    const pendingAgreements = documents.filter(doc => {
+      if (!['Client Agreement', 'Payment Agreement'].includes(doc.category)) return false;
+      const documentId = doc.digio?.documentId;
+      const status = String(doc.digio?.status || '').toLowerCase();
+      return !doc.sourceDigioId && documentId && !signedSourceIds.has(documentId)
+        && !['rejected', 'expired', 'cancelled', 'failed'].includes(status);
+    });
+    if (!pendingAgreements.length) return undefined;
+
+    let cancelled = false;
+    let timer;
+    const pollDigio = async () => {
+      for (const doc of pendingAgreements) {
+        if (cancelled) return;
+        const kind = doc.category === 'Client Agreement' ? 'client' : 'payment';
+        try {
+          const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+          if (cancelled) return;
+          if (data.signedDocumentId) {
+            downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+          }
+          setDocuments(current => {
+            let changed = false;
+            const next = current.map(item => {
+              if (item._id !== doc._id || item.digio?.status === data.status) return item;
+              changed = true;
+              return { ...item, digio: { ...item.digio, status: data.status } };
+            });
+            if (data.signedDocumentId && !next.some(item => item.sourceDigioId === data.documentId)) {
+              next.unshift({
+                _id: data.signedDocumentId,
+                name: `Signed ${doc.category}`,
+                category: doc.category,
+                originalFileName: data.signedDocumentName || `signed-${kind}-agreement.pdf`,
+                sourceDigioId: data.documentId,
+              });
+              changed = true;
+            }
+            return changed ? next : current;
+          });
+        } catch (error) {
+          // Keep trying in case the provider is temporarily unavailable.
+          if (!cancelled) console.warn('Could not check Digio signing status.', error);
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(pollDigio, 12000);
+    };
+
+    timer = window.setTimeout(pollDigio, 12000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [documents, id]);
 
   const handleSignAgreement = async (kind) => {
     if (signingKind) return;
