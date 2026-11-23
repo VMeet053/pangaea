@@ -33,6 +33,10 @@ MAX_FILES = 10
 MAX_TOTAL_FILE_SIZE = 25 * 1024 * 1024
 ALLOWED_FILE_EXTENSIONS = {".pdf", ".doc", ".docx", ".jpg", ".jpeg", ".png", ".gif", ".xlsx", ".xls"}
 MAX_FILE_SIZE = 10 * 1024 * 1024
+INTAKE_DOCUMENT_CATEGORIES = {
+    "Passport or identity document": "Identity",
+    "Supporting document": "Other",
+}
 _INDEXES_READY = False
 _INDEXES_LOCK = threading.Lock()
 
@@ -375,7 +379,9 @@ def accept_submission(intake_id: str, response: Response, current_user=Depends(g
             contents = _fernet().decrypt(encrypted_contents)
             grid_id = fs.put(contents, filename=document["name"], content_type=mimetypes.guess_type(document["name"])[0] or "application/octet-stream")
             db.documents.insert_one({
-                "leadId": lead["_id"], "name": document["name"], "category": document["category"],
+                "leadId": lead["_id"], "name": document["name"],
+                "category": INTAKE_DOCUMENT_CATEGORIES.get(document["category"], "Other"),
+                "clientFormCategory": document["category"],
                 "originalFileName": document["name"], "gridFsId": grid_id,
                 "uploadedAt": intake.get("submittedAt") or _now(), "uploadedBy": current_user["_id"],
                 "clientIntakeId": intake["_id"], "intakeDocumentIndex": index,
