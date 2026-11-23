@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock3, Copy, FilePlus2, FileText, LoaderCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Clock3, Copy, ExternalLink, FilePlus2, FileText, LoaderCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
@@ -110,7 +110,7 @@ export default function ClientLeads() {
             {share && <div className="mt-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
               <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900"><ShieldCheck size={17} aria-hidden="true" /> Secure form link created · expires {formatDate(share.expiresAt)}</p>
               <label className="block space-y-1"><span className="text-xs font-medium text-emerald-900">Copy this private link to the client</span><input readOnly value={share.url} onFocus={event => event.target.select()} className="w-full rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm text-slate-800" /></label>
-              <div className="flex flex-wrap gap-2"><button type="button" onClick={copyLink} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-900"><Copy size={15} aria-hidden="true" />{copied ? 'Copied' : 'Copy link'}</button><button type="button" onClick={() => setShare(null)} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-emerald-950 hover:bg-emerald-100">Create another</button></div>
+              <div className="flex flex-wrap gap-2"><button type="button" onClick={copyLink} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-900"><Copy size={15} aria-hidden="true" />{copied ? 'Copied' : 'Copy link'}</button><a href={share.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-emerald-950 hover:bg-emerald-100"><ExternalLink size={15} aria-hidden="true" />Open form</a><button type="button" onClick={() => setShare(null)} className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-emerald-950 hover:bg-emerald-100">Create another</button></div>
             </div>}
           </div>
         </div>
