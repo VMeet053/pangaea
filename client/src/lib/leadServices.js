@@ -63,5 +63,7 @@ export const getLeadServiceLabel = lead => {
     if (isTraLead(lead)) return formatServiceLabel({ serviceType: 'TRA' }, lead);
     return formatServiceLabel(lead, lead);
   }
-  return [...new Set(labels)].join(' + ');
+  const uniqueLabels = [...new Set(labels)];
+  const vetassessLabels = uniqueLabels.filter(label => /\bvetassess\b/i.test(label));
+  return (vetassessLabels.length ? vetassessLabels : uniqueLabels).join(' + ');
 };
