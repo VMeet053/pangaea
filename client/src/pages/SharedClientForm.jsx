@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { FileText, ShieldCheck } from 'lucide-react';
 import axios from 'axios';
 import Form1002 from './Form1002';
+import Form1006 from './Form1006';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{40,64}$/;
 
@@ -21,7 +22,7 @@ export default function SharedClientForm() {
     }
 
     setToken(accessToken);
-    axios.get('/api/lead-forms/public/1002', {
+    axios.get('/api/lead-forms/public', {
       headers: { Authorization: `Bearer ${accessToken}` },
     }).then(response => {
       setFormData(response.data);
@@ -59,7 +60,11 @@ export default function SharedClientForm() {
           <p className="mt-2 text-sm leading-6 text-slate-600">{error}</p>
         </section>}
         {!loading && formData && !completed && <p className="mb-3 text-xs text-slate-500">This private link expires {new Date(formData.expiresAt).toLocaleString()}.</p>}
-        {!loading && formData && !completed && <Form1002 shareToken={token} initialAnswers={formData.answers || {}} onComplete={handleComplete} />}
+        {!loading && formData && !completed && (formData.formType === '1006'
+          ? <Form1006 shareToken={token} initialAnswers={formData.answers || {}} onComplete={handleComplete} />
+          : formData.formType === '1002'
+            ? <Form1002 shareToken={token} initialAnswers={formData.answers || {}} onComplete={handleComplete} />
+            : <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-sm" role="alert"><h2 className="font-semibold text-slate-900">Form unavailable</h2><p className="mt-2 text-sm leading-6 text-slate-600">This secure link is for a form that is no longer supported. Contact your representative.</p></section>)}
         {!loading && completed && <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6" role="status">
           <h2 className="text-lg font-bold text-emerald-900">Form submitted</h2>
           <p className="mt-2 text-sm leading-6 text-emerald-900">Your information has been saved securely. This link is now closed and cannot be used to open other CRM pages.</p>

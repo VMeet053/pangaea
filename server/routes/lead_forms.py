@@ -29,9 +29,13 @@ FORM_CATALOG = {
         "title": "Form 1002",
         "description": "Application by a subclass 445 dependent child for a permanent partner visa",
     },
+    "1006": {
+        "title": "Form 1006",
+        "description": "Application for a Bridging visa B to seek permission to travel",
+    },
 }
 SHARE_EXPIRY_DAYS = 30
-MAX_ANSWER_FIELDS = 160
+MAX_ANSWER_FIELDS = 220
 MAX_ANSWER_VALUE_LENGTH = 12000
 MAX_ANSWERS_BYTES = 65536
 TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
@@ -239,14 +243,20 @@ def create_share(payload: CreateShareRequest, response: Response, current_user=D
     }
 
 
-@router.get("/public/1002")
+@router.get("/public")
+@router.get("/public/{form_type}")
 def get_public_form(
     response: Response,
+    form_type: str | None = None,
     authorization: str | None = Header(default=None),
     _rl=Depends(limiter.limit(600, 60)),
 ):
     _disable_caching(response)
+    if form_type is not None and form_type not in FORM_CATALOG:
+        raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
     share = _public_share(authorization)
+    if form_type is not None and share["formType"] != form_type:
+        raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
     form = FORM_CATALOG[share["formType"]]
     return {
         "formType": share["formType"],
@@ -258,15 +268,20 @@ def get_public_form(
     }
 
 
-@router.put("/public/1002")
+@router.put("/public/{form_type}")
 def save_public_form(
+    form_type: str,
     payload: SavePublicFormRequest,
     response: Response,
     authorization: str | None = Header(default=None),
     _rl=Depends(limiter.limit(180, 300)),
 ):
     _disable_caching(response)
+    if form_type not in FORM_CATALOG:
+        raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
     share = _public_share(authorization)
+    if share["formType"] != form_type:
+        raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
     now = _now()
     fields = {
         "answersEncrypted": _encrypt_answers(payload.answers),

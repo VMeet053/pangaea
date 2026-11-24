@@ -4,12 +4,18 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 
-const OFFICIAL_FORM_1002 = 'https://immi.homeaffairs.gov.au/form-listing/forms/1002.pdf';
 const AVAILABLE_FORMS = [{
   formType: '1002',
   label: 'FORM 1002',
   title: 'Application by a subclass 445 dependent child for a permanent partner visa',
   description: 'Working copy covering parent and child details, health and character questions, assistance, communications and declarations.',
+  officialPdf: 'https://immi.homeaffairs.gov.au/form-listing/forms/1002.pdf',
+}, {
+  formType: '1006',
+  label: 'FORM 1006',
+  title: 'Application for a Bridging visa B',
+  description: 'Working copy covering personal and passport details, travel reasons and dates, additional applicants, health and character questions, payment and declarations.',
+  officialPdf: 'https://immi.homeaffairs.gov.au/form-listing/forms/1006.pdf',
 }];
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '—';
@@ -219,7 +225,7 @@ export default function ImpForms() {
               <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
                 <Link to={`/imp-forms/${form.formType}`} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">Open {form.label}</Link>
                 {canShareForms && <button type="button" onClick={() => setShareForm(form)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-900 transition hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"><Link2 size={16} aria-hidden="true" /> Share with client</button>}
-                <a href={OFFICIAL_FORM_1002} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">Official PDF <ExternalLink size={15} aria-hidden="true" /></a>
+                <a href={form.officialPdf} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">Official PDF <ExternalLink size={15} aria-hidden="true" /></a>
               </div>
             </div>
           </article>
