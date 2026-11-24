@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { User, Mail, Shield, Building2, Globe, Clock, Calendar, QrCode, ShieldCheck, Camera } from 'lucide-react';
 import { format } from 'date-fns';
+import { countries } from '../lib/countries';
 
 export default function Profile() {
   const { checkAuth } = useAuth();
@@ -10,7 +11,7 @@ export default function Profile() {
   const [loading, setLoading] = useState(true);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', email: '', password: '', oldPassword: '' });
+  const [editForm, setEditForm] = useState({ name: '', email: '', signingCountry: '', password: '', oldPassword: '' });
   const [profilePhotoDraft, setProfilePhotoDraft] = useState(null);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -30,7 +31,11 @@ export default function Profile() {
     try {
       const res = await axios.get('/api/users/me');
       setProfileData(res.data);
-      setEditForm({ name: res.data.name, email: res.data.email, password: '', oldPassword: '' });
+      setEditForm({
+        name: res.data.name, email: res.data.email,
+        signingCountry: res.data.signingCountry || res.data.country || '',
+        password: '', oldPassword: '',
+      });
     } catch (err) {
       console.error('Failed to fetch profile', err);
     } finally {
@@ -118,6 +123,12 @@ export default function Profile() {
       if (editForm.email.trim() && editForm.email !== profileData.email) {
         payload.email = editForm.email.trim();
         profileUpdated = true; // reuse flag to trigger patch
+      }
+
+      const currentSigningCountry = profileData.signingCountry || profileData.country || '';
+      if (editForm.signingCountry !== currentSigningCountry) {
+        payload.signingCountry = editForm.signingCountry;
+        profileUpdated = true;
       }
 
       if (profilePhotoDraft !== null) {
@@ -352,6 +363,15 @@ export default function Profile() {
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">Email Address <span className="text-xs text-slate-400 font-normal">(Login email)</span></label>
                   <input type="email" name="email" value={editForm.email} onChange={handleEditChange} className="w-full border border-slate-300 rounded-lg py-2.5 px-3 text-sm focus:ring-sky-500 focus:border-sky-500" />
+                </div>
+
+                <div>
+                  <label htmlFor="signingCountry" className="block text-sm font-semibold text-slate-700 mb-1">Country for eSign</label>
+                  <select id="signingCountry" name="signingCountry" value={editForm.signingCountry} onChange={handleEditChange} className="w-full border border-slate-300 rounded-lg py-2.5 px-3 text-sm focus:ring-sky-500 focus:border-sky-500">
+                    <option value="">Select country</option>
+                    {countries.map(country => <option key={country.code} value={country.name}>{country.name}</option>)}
+                  </select>
+                  <p className="mt-1 text-xs text-slate-500">India uses Aadhaar eSign. Other countries use email eSign. This does not change CRM access.</p>
                 </div>
 
                 <div>

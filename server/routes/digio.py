@@ -74,13 +74,9 @@ def _signing_contact(lead):
     preferred_email = next((e for e in emails if e.get("isPreferred")), emails[0] if emails else {})
     email = (preferred_email.get("emailAddress") or lead.get("email") or "").strip()
     sign_type = "aadhaar" if indian else "electronic"
-    if not indian:
-        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
-            raise HTTPException(status_code=400, detail="Add a valid client email address for international email eSign.")
-        return sign_type, email
-    if email and "@" in email:
-        return sign_type, email
-    return sign_type, digits[-10:]
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=400, detail="Add a valid client email address so Digio can send the signing link.")
+    return sign_type, email
 
 
 def _digio_request(method, path, **kwargs):
@@ -189,7 +185,10 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
     if existing.get("documentId"):
         return {"documentId": existing["documentId"], "identifier": existing.get("identifier"),
                 "token": existing.get("accessToken"), "environment": _config()[2],
-                "signType": existing.get("signType", "aadhaar"), "reused": True}
+                "signType": existing.get("signType", "aadhaar"),
+                "senderSignType": existing.get("senderSignType", "aadhaar"),
+                "clientEmail": existing.get("identifier"),
+                "senderEmail": existing.get("senderIdentifier"), "reused": True}
 
     sign_type, identifier = _signing_contact(lead)
 
@@ -198,6 +197,21 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
         raise HTTPException(status_code=400, detail="Add your email before sending an agreement for signing.")
     if sender_identifier.casefold() == identifier.casefold():
         raise HTTPException(status_code=400, detail="The client and sender must have different signing email addresses.")
+
+    sender_country = str(current_user.get("signingCountry") or current_user.get("country") or "").strip()
+    if not sender_country and current_user.get("branchId"):
+        try:
+            branch_id = current_user["branchId"]
+            if ObjectId.is_valid(str(branch_id)):
+                branch_id = ObjectId(str(branch_id))
+            branch = db.branches.find_one({"_id": branch_id}, {"country": 1})
+            sender_country = str((branch or {}).get("country") or "").strip()
+        except Exception:
+            sender_country = ""
+    sender_country_code = re.sub(r"[^a-z]", "", sender_country.casefold())
+    if not sender_country_code:
+        raise HTTPException(status_code=400, detail="Set the CRM signer country in Profile before starting eSign.")
+    sender_sign_type = "aadhaar" if sender_country_code in {"india", "in", "ind"} else "electronic"
 
     try:
         coordinates = signature_coordinates(kind, pdf_bytes, identifier, sender_identifier)
@@ -212,7 +226,7 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
         }, {
             "identifier": sender_identifier,
             "name": current_user.get("name") or "Pangaea Pathways",
-            "sign_type": "aadhaar",
+            "sign_type": sender_sign_type,
             "reason": "Signing agreement on behalf of Pangaea Pathways",
         }],
         "display_on_page": "custom",
@@ -239,10 +253,13 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
         "documentId": document_id, "status": result.get("agreement_status") or "requested",
         "identifier": identifier, "accessToken": token,
         "senderIdentifier": sender_identifier, "senderUserId": str(current_user["_id"]),
-        "signType": sign_type, "createdAt": datetime.now(timezone.utc),
+        "signType": sign_type, "senderSignType": sender_sign_type,
+        "senderCountry": sender_country, "createdAt": datetime.now(timezone.utc),
     }}})
     return {"documentId": document_id, "identifier": identifier, "token": token,
-            "environment": _config()[2], "signType": sign_type, "reused": False}
+            "environment": _config()[2], "signType": sign_type,
+            "senderSignType": sender_sign_type, "clientEmail": identifier,
+            "senderEmail": sender_identifier, "reused": False}
 
 
 @router.post("/lead/{lead_id}/{kind}/sync")

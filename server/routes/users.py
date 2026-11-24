@@ -80,6 +80,9 @@ def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_
             raise HTTPException(status_code=400, detail="This email is already in use by another account.")
         update_data["email"] = data.email
 
+    if data.signingCountry is not None:
+        update_data["signingCountry"] = data.signingCountry.strip() or None
+
     if data.profilePhoto is not None:
         update_data["profilePhoto"] = _validate_profile_photo(data.profilePhoto) or None
         update_data["profilePhotoUpdatedAt"] = datetime.now(timezone.utc)

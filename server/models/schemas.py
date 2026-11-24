@@ -94,6 +94,7 @@ class VerifyEnableMfa(BaseModel):
 class UserProfileUpdate(BaseModel):
     name: Optional[str] = None
     email: Optional[str] = None
+    signingCountry: Optional[str] = Field(default=None, max_length=80)
     oldPassword: Optional[str] = None
     password: Optional[str] = None
     profilePhoto: Optional[str] = Field(default=None, max_length=1_400_000)

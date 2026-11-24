@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import FollowUpModal from '../components/FollowUpModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
-import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
 
@@ -1055,29 +1054,12 @@ export default function LeadDetail() {
     setSigningKind(kind);
     try {
       const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start`);
-      if (data.signType === 'electronic') {
-        await fetchData();
-        alert(data.reused
-          ? `Use the email eSign link already sent to ${data.identifier}.`
-          : `Email eSign link sent to ${data.identifier}. The client can sign from their email.`);
-        setSigningKind('');
-        return;
-      }
-      const Digio = await loadDigioSdk(data.environment);
-      const sdk = new Digio({
-        environment: data.environment,
-        callback: async () => {
-          try {
-            await syncDigioAgreement(kind);
-          } catch (error) {
-            console.error('Digio status check failed', error);
-          } finally {
-            setSigningKind('');
-          }
-        },
-      });
-      sdk.init();
-      sdk.submit(data.documentId, data.identifier, data.token || '');
+      await fetchData();
+      setSigningKind('');
+      const clientMethod = data.signType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
+      const ownerMethod = data.senderSignType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
+      const delivery = data.reused ? 'Existing signing links were already sent' : 'Signing links sent';
+      alert(`${delivery} to both signers:\nClient: ${data.clientEmail || data.identifier} (${clientMethod})\nCRM account: ${data.senderEmail || 'login email'} (${ownerMethod}).`);
     } catch (error) {
       setSigningKind('');
       alert(error.response?.data?.detail || error.message || 'Could not start eSign.');
@@ -2417,54 +2399,66 @@ export default function LeadDetail() {
                       <p className="text-xs text-slate-400 italic py-2">No documents uploaded for this category</p>
                     ) : (
                       <ul className="space-y-2">
-                        {catDocs.map(doc => (
-                          <li key={doc._id} className="flex items-center justify-between group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
-                            <div className="flex items-center overflow-hidden mr-2">
-                              <FileText className="w-3.5 h-3.5 text-indigo-500 mr-2 flex-shrink-0" />
-                              <a
-                                href={`/api/documents/download/${doc._id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-xs font-semibold text-indigo-700 hover:underline truncate max-w-[200px]"
-                                title={doc.originalFileName}
-                              >
-                                {doc.name || doc.originalFileName}
-                              </a>
-                            </div>
-                            {(cat === 'Client Agreement' || cat === 'Payment Agreement') &&
-                              !doc.sourceDigioId && !!doc.gridFsId && doc._id === catDocs.find(item => !item.sourceDigioId && item.gridFsId)?._id && (
+                        {catDocs.map(doc => {
+                          const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
+                          const signedDoc = isAgreement && !doc.sourceDigioId && doc.digio?.documentId
+                            ? catDocs.find(item => item.sourceDigioId === doc.digio.documentId)
+                            : null;
+                          const downloadDoc = signedDoc || doc;
+                          return (
+                            <li key={doc._id} className="flex items-center justify-between group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
+                              <div className="flex items-center overflow-hidden mr-2">
+                                <FileText className="w-3.5 h-3.5 text-indigo-500 mr-2 flex-shrink-0" />
+                                <a
+                                  href={`/api/documents/download/${downloadDoc._id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-semibold text-indigo-700 hover:underline truncate max-w-[200px]"
+                                  title={signedDoc?.originalFileName || doc.originalFileName}
+                                >
+                                  {doc.name || doc.originalFileName}
+                                </a>
+                                {signedDoc && <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Signed PDF</span>}
+                              </div>
+                              {isAgreement && !doc.sourceDigioId && !!doc.gridFsId && doc._id === catDocs.find(item => !item.sourceDigioId && item.gridFsId)?._id && (
                                 <div className="flex shrink-0 items-center gap-2">
-                                  <button type="button" disabled={!!signingKind}
-                                    onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
-                                    className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                    {signingKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Starting eSign...' : doc.digio?.documentId ? (doc.digio.signType === 'electronic' ? 'Email eSign sent' : 'Continue Aadhaar eSign') : 'Start eSign'}
-                                  </button>
-                                  {doc.digio?.documentId && (
-                                    <button type="button" onClick={async () => {
-                                      try {
-                                        await syncDigioAgreement(cat === 'Client Agreement' ? 'client' : 'payment');
-                                      } catch (error) {
-                                        alert(error.response?.data?.detail || 'Could not refresh signing status.');
-                                      }
-                                    }} className="text-xs font-semibold text-sky-700">Refresh status</button>
+                                  {signedDoc ? (
+                                    <span className="text-xs font-semibold text-emerald-700">Both signatures complete</span>
+                                  ) : (
+                                    <>
+                                      <button type="button" disabled={!!signingKind}
+                                        onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
+                                        className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
+                                        {signingKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Starting eSign...' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
+                                      </button>
+                                      {doc.digio?.documentId && (
+                                        <button type="button" onClick={async () => {
+                                          try {
+                                            await syncDigioAgreement(cat === 'Client Agreement' ? 'client' : 'payment');
+                                          } catch (error) {
+                                            alert(error.response?.data?.detail || 'Could not refresh signing status.');
+                                          }
+                                        }} className="text-xs font-semibold text-sky-700">Refresh status</button>
+                                      )}
+                                      {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
+                                    </>
                                   )}
-                                  {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
                                 </div>
                               )}
-                            {isCEO && (
-                              <button
-                                onClick={() => handleDeleteDoc(doc._id)}
-                                type="button"
-                                title="Delete document"
-                                aria-label={`Delete ${doc.name || doc.originalFileName}`}
-                                className="inline-flex items-center gap-1 shrink-0 text-red-600 px-2 py-1 hover:bg-red-50 rounded text-xs font-semibold"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" /> Delete
-                              </button>
-                            )}
-
-                          </li>
-                        ))}
+                              {isCEO && (
+                                <button
+                                  onClick={() => handleDeleteDoc(doc._id)}
+                                  type="button"
+                                  title="Delete document"
+                                  aria-label={`Delete ${doc.name || doc.originalFileName}`}
+                                  className="inline-flex items-center gap-1 shrink-0 text-red-600 px-2 py-1 hover:bg-red-50 rounded text-xs font-semibold"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>
