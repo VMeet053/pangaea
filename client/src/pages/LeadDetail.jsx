@@ -169,7 +169,9 @@ export default function LeadDetail() {
   const [activities, setActivities] = useState([]);
   const [documents, setDocuments] = useState([]);
   const downloadedSignedDocuments = useRef(new Set());
+  const digioSyncInFlight = useRef(new Set());
   const [signingKind, setSigningKind] = useState('');
+  const [syncingAgreementKind, setSyncingAgreementKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
   const [agreementPayment, setAgreementPayment] = useState({
     tokenAmount: '', tokenDueDate: '', visaGrantAmount: '', visaGrantDueDate: '',
@@ -976,8 +978,20 @@ export default function LeadDetail() {
     }
   };
 
-  const syncDigioAgreement = async (kind) => {
-    const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+  const requestDigioSync = async kind => {
+    if (digioSyncInFlight.current.has(kind)) return null;
+    digioSyncInFlight.current.add(kind);
+    try {
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+      return data;
+    } finally {
+      digioSyncInFlight.current.delete(kind);
+    }
+  };
+
+  const syncDigioAgreement = async kind => {
+    const data = await requestDigioSync(kind);
+    if (!data) return null;
     if (data.signedDocumentId) {
       downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
     }
@@ -1008,7 +1022,8 @@ export default function LeadDetail() {
         if (cancelled) return;
         const kind = doc.category === 'Client Agreement' ? 'client' : 'payment';
         try {
-          const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+          const data = await requestDigioSync(kind);
+          if (!data) continue;
           if (cancelled) return;
           if (data.signedDocumentId) {
             downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
@@ -2419,6 +2434,7 @@ export default function LeadDetail() {
                                   {doc.name || doc.originalFileName}
                                 </a>
                                 {signedDoc && <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Signed PDF</span>}
+                                {!signedDoc && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
                               </div>
                               {isAgreement && !doc.sourceDigioId && !!doc.gridFsId && doc._id === catDocs.find(item => !item.sourceDigioId && item.gridFsId)?._id && (
                                 <div className="flex shrink-0 items-center gap-2">
@@ -2432,13 +2448,18 @@ export default function LeadDetail() {
                                         {signingKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Starting eSign...' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
                                       </button>
                                       {doc.digio?.documentId && (
-                                        <button type="button" onClick={async () => {
+                                        <button type="button" disabled={!!syncingAgreementKind} onClick={async () => {
+                                          const kind = cat === 'Client Agreement' ? 'client' : 'payment';
+                                          setSyncingAgreementKind(kind);
                                           try {
-                                            await syncDigioAgreement(cat === 'Client Agreement' ? 'client' : 'payment');
+                                            const status = await syncDigioAgreement(kind);
+                                            if (!status) alert('A status check is already running. Try again in a moment.');
                                           } catch (error) {
                                             alert(error.response?.data?.detail || 'Could not refresh signing status.');
+                                          } finally {
+                                            setSyncingAgreementKind('');
                                           }
-                                        }} className="text-xs font-semibold text-sky-700">Refresh status</button>
+                                        }} className="text-xs font-semibold text-sky-700 disabled:opacity-50">{syncingAgreementKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Checking...' : 'Refresh status'}</button>
                                       )}
                                       {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
                                     </>

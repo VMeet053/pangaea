@@ -1,6 +1,7 @@
 import base64
 import os
 import re
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -81,10 +82,21 @@ def _signing_contact(lead):
 
 def _digio_request(method, path, **kwargs):
     base, auth, environment = _config()
-    try:
-        response = requests.request(method, base + path, auth=auth, timeout=25, **kwargs)
-    except requests.RequestException:
-        raise HTTPException(status_code=502, detail="Could not reach Digio.")
+    retryable_get = method.upper() == "GET"
+    retryable_statuses = {404, 409, 425, 429, 500, 502, 503, 504}
+    response = None
+    for attempt in range(2 if retryable_get else 1):
+        try:
+            response = requests.request(method, base + path, auth=auth, timeout=25, **kwargs)
+        except requests.RequestException:
+            if retryable_get and attempt == 0:
+                time.sleep(0.4)
+                continue
+            raise HTTPException(status_code=502, detail="Could not reach Digio.")
+        if retryable_get and attempt == 0 and response.status_code in retryable_statuses:
+            time.sleep(0.4)
+            continue
+        break
     if not response.ok:
         # Provider responses can contain account details. Do not relay them to the browser.
         # Expose only structured error codes and Digio exception references, never messages.
@@ -270,15 +282,21 @@ def sync_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)
     if not document_id or not re.fullmatch(r"DID[A-Za-z0-9]+", document_id):
         raise HTTPException(status_code=404, detail="No valid Digio signing request exists.")
     result = _digio_request("GET", f"/v2/client/document/{document_id}").json()
-    status = result.get("agreement_status") or result.get("status") or "requested"
+    status = str(result.get("agreement_status") or result.get("status") or "requested").strip()
     db.documents.update_one({"_id": doc["_id"]}, {"$set": {"digio.status": status}})
     signed_document = None
-    if status.lower() in ("completed", "signed"):
-        signed_document = db.documents.find_one({"sourceDigioId": document_id})
+    if status.casefold() in ("completed", "signed"):
+        signed_document = db.documents.find_one({"leadId": lead["_id"], "sourceDigioId": document_id})
         if not signed_document:
-            response = _digio_request("GET", f"/v2/client/document/download/{document_id}")
-            if not response.content.startswith(b"%PDF"):
-                raise HTTPException(status_code=502, detail="Digio returned an invalid signed PDF.")
+            response = None
+            for attempt in range(2):
+                response = _digio_request("GET", f"/v2/client/document/download/{document_id}")
+                if response.content.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"%PDF"):
+                    break
+                if attempt == 0:
+                    time.sleep(0.5)
+            else:
+                raise HTTPException(status_code=502, detail="The signed PDF is not ready from Digio yet. Refresh status again shortly.")
             filename = f"signed-{kind}-{document_id}.pdf"
             grid_id = gridfs.GridFS(db).put(response.content, filename=filename, content_type="application/pdf")
             signed_document_id = db.documents.insert_one({
