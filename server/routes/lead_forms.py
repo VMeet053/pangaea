@@ -33,6 +33,30 @@ FORM_CATALOG = {
         "title": "Form 1006",
         "description": "Application for a Bridging visa B to seek permission to travel",
     },
+    "1023": {
+        "title": "Form 1023",
+        "description": "Notification of incorrect answer(s)",
+    },
+    "956a": {
+        "title": "Form 956A",
+        "description": "Appointment or withdrawal of an authorised recipient",
+    },
+    "888": {
+        "title": "Form 888",
+        "description": "Supporting statement in relation to a Partner or Prospective Marriage visa application",
+    },
+    "40": {
+        "title": "Form 40",
+        "description": "Sponsorship for migration to Australia (parent, aged dependent relative, remaining relative, carer)",
+    },
+    "80": {
+        "title": "Form 80",
+        "description": "Personal particulars for assessment including character assessment",
+    },
+    "1229": {
+        "title": "Form 1229",
+        "description": "Consent to grant an Australian visa to a child under 18 years of age",
+    },
 }
 SHARE_EXPIRY_DAYS = 30
 MAX_ANSWER_FIELDS = 220
@@ -322,8 +346,15 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
         if status == "open" and _as_utc(share.get("expiresAt")) <= now:
             status = "expired"
         answer_count = share.get("answerCount")
+        answers_unavailable = False
         if answer_count is None:
-            answer_count = _answer_count(_decrypt_answers(share.get("answersEncrypted", "")))
+            try:
+                answer_count = _answer_count(_decrypt_answers(share.get("answersEncrypted", "")))
+            except HTTPException:
+                # A legacy record encrypted with a retired key must not block the
+                # rest of the client's form activity from loading.
+                answer_count = 0
+                answers_unavailable = True
         form = FORM_CATALOG.get(share.get("formType"), {})
         results.append({
             "id": str(share["_id"]),
@@ -335,6 +366,7 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
             "status": status,
             "source": share.get("source", "client"),
             "answerCount": answer_count,
+            "answersUnavailable": answers_unavailable,
             "createdAt": _iso(share.get("createdAt")),
             "updatedAt": _iso(share.get("updatedAt")),
             "submittedAt": _iso(share.get("submittedAt")),

@@ -16,6 +16,7 @@ const UsefulLinks = lazy(() => import('./pages/UsefulLinks'));
 const ImpForms = lazy(() => import('./pages/ImpForms'));
 const Form1002 = lazy(() => import('./pages/Form1002'));
 const Form1006 = lazy(() => import('./pages/Form1006'));
+const AdditionalImmigrationForm = lazy(() => import('./pages/AdditionalImmigrationForm'));
 const FormReplies = lazy(() => import('./pages/FormReplies'));
 const FormReplyDetail = lazy(() => import('./pages/FormReplyDetail'));
 const ClientLeads = lazy(() => import('./pages/ClientLeads'));
@@ -96,6 +97,7 @@ function App() {
               <Route path="/imp-forms/replies/:submissionId" element={<FormReplyDetail />} />
               <Route path="/imp-forms/1002" element={<Form1002 />} />
               <Route path="/imp-forms/1006" element={<Form1006 />} />
+              <Route path="/imp-forms/:formType" element={<AdditionalImmigrationForm />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/announcements" element={<Announcements />} />

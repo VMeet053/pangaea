@@ -3,6 +3,7 @@ import { Check, Clock3, Copy, ExternalLink, Eye, FileText, Inbox, Link2, LoaderC
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import { ADDITIONAL_IMMIGRATION_FORMS } from './additionalImmigrationForms';
 
 const AVAILABLE_FORMS = [{
   formType: '1002',
@@ -16,7 +17,7 @@ const AVAILABLE_FORMS = [{
   title: 'Application for a Bridging visa B',
   description: 'Working copy covering personal and passport details, travel reasons and dates, additional applicants, health and character questions, payment and declarations.',
   officialPdf: 'https://immi.homeaffairs.gov.au/form-listing/forms/1006.pdf',
-}];
+}, ...Object.entries(ADDITIONAL_IMMIGRATION_FORMS).map(([formType, form]) => ({ ...form, formType }))];
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '—';
 const statusLabel = status => ({ open: 'Link active', completed: 'Submitted', saved: 'Saved in CRM', revoked: 'Revoked', expired: 'Expired' }[status] || status);
@@ -256,8 +257,9 @@ export default function ImpForms() {
                   </span></td>
                   <td className="px-4 py-3 text-xs text-slate-600">{formatDate(item.updatedAt)}</td>
                   <td className="px-4 py-3"><div className="flex items-center gap-2">
-                    {Number(item.answerCount) > 0 && <Link to={`/imp-forms/replies/${encodeURIComponent(item.id)}`} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-800 hover:underline"><Eye size={14} aria-hidden="true" /> Filled form</Link>}
-                    {Number(item.answerCount) === 0 && <button type="button" onClick={() => setSelectedSubmission(item.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:underline"><Eye size={14} aria-hidden="true" /> View status</button>}
+                    {item.answersUnavailable && <span className="text-xs font-medium text-rose-700" title="This legacy record cannot be decrypted with the current form-storage key.">Saved answers unavailable</span>}
+                    {!item.answersUnavailable && Number(item.answerCount) > 0 && <Link to={`/imp-forms/replies/${encodeURIComponent(item.id)}`} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-800 hover:underline"><Eye size={14} aria-hidden="true" /> Filled form</Link>}
+                    {!item.answersUnavailable && Number(item.answerCount) === 0 && <button type="button" onClick={() => setSelectedSubmission(item.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:underline"><Eye size={14} aria-hidden="true" /> View status</button>}
                     {item.status === 'open' && <button type="button" onClick={() => revokeShare(item)} disabled={revokingId === item.id} className="text-xs font-semibold text-rose-700 hover:underline disabled:opacity-50">{revokingId === item.id ? 'Revoking…' : 'Revoke link'}</button>}
                   </div></td>
                 </tr>)}
@@ -265,6 +267,7 @@ export default function ImpForms() {
             </table>
           </div>}
         </div>
+        {submissions.some(item => item.answersUnavailable) && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">One or more older saved records cannot be opened because their original encryption key is unavailable. Other form activity remains accessible.</p>}
       </section>}
 
       <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">

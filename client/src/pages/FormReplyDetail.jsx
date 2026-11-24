@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import Form1002 from './Form1002';
 import Form1006 from './Form1006';
+import AdditionalImmigrationForm from './AdditionalImmigrationForm';
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '-';
 
@@ -54,7 +55,7 @@ export default function FormReplyDetail() {
           ? <Form1002 readOnly initialAnswers={submission.answers || {}} backTo="/imp-forms/replies" backLabel="Back to Form Replies" />
           : submission.formType === '1006'
             ? <Form1006 readOnly initialAnswers={submission.answers || {}} backTo="/imp-forms/replies" backLabel="Back to Form Replies" />
-            : <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">This reply belongs to a form type that does not have a full CRM review page yet.</section>}
+            : <AdditionalImmigrationForm formType={submission.formType} readOnly initialAnswers={submission.answers || {}} backTo="/imp-forms/replies" backLabel="Back to Form Replies" />}
       </>}
     </main>
   );

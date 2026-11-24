@@ -26,7 +26,7 @@ export default function FormReplies() {
     setError('');
     try {
       const { data } = await axios.get('/api/lead-forms/submissions');
-      setSubmissions(Array.isArray(data) ? data.filter(item => Number(item.answerCount) > 0) : []);
+      setSubmissions(Array.isArray(data) ? data.filter(item => Number(item.answerCount) > 0 || item.answersUnavailable) : []);
     } catch (requestError) {
       setError(requestError.response?.status === 403
         ? 'Your CRM role does not have access to client form records.'
@@ -64,6 +64,7 @@ export default function FormReplies() {
       </section>}
 
       {canViewReplies && !loading && !error && submissions.length > 0 && <section aria-label="Saved client form replies" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {submissions.some(item => item.answersUnavailable) && <p className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">Some older saved answers were encrypted with a key that is no longer configured. They cannot be restored without the original key.</p>}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
@@ -76,9 +77,9 @@ export default function FormReplies() {
                 return <tr key={submission.id}>
                   <td className="px-4 py-3 font-medium text-slate-800">{submission.leadName}{submission.leadCode && <span className="ml-2 text-xs font-normal text-slate-500">{submission.leadCode}</span>}</td>
                   <td className="px-4 py-3 text-slate-700">{submission.formTitle}</td>
-                  <td className="px-4 py-3"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${status.style}`}><StatusIcon size={13} aria-hidden="true" />{status.label}</span></td>
+                  <td className="px-4 py-3"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${submission.answersUnavailable ? 'bg-rose-100 text-rose-800' : status.style}`}><StatusIcon size={13} aria-hidden="true" />{submission.answersUnavailable ? 'Answers unavailable' : status.label}</span></td>
                   <td className="px-4 py-3 text-xs text-slate-600">{formatDate(submission.updatedAt)}</td>
-                  <td className="px-4 py-3"><Link to={`/imp-forms/replies/${encodeURIComponent(submission.id)}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-800 hover:underline"><Eye size={14} aria-hidden="true" /> Open filled form</Link></td>
+                  <td className="px-4 py-3">{submission.answersUnavailable ? <span className="text-xs text-rose-700">Original encryption key required</span> : <Link to={`/imp-forms/replies/${encodeURIComponent(submission.id)}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-800 hover:underline"><Eye size={14} aria-hidden="true" /> Open filled form</Link>}</td>
                 </tr>;
               })}
             </tbody>
