@@ -279,14 +279,19 @@ export const ADDITIONAL_IMMIGRATION_FORMS = {
     sections: [
       section("Part A - Child's or children's details", [
         field('transactionReferenceNumber', 'Transaction Reference Number (if electronic application)'),
-        field('child1Details', 'Child A: family name, given names, date of birth, passport country and passport number', 'textarea'),
-        field('child2Details', 'Child B: family name, given names, date of birth, passport country and passport number', 'textarea'),
-        field('child3Details', 'Child C: family name, given names, date of birth, passport country and passport number', 'textarea'),
-        field('child4Details', 'Child D: family name, given names, date of birth, passport country and passport number', 'textarea'),
+        ...[1, 2, 3, 4].flatMap((number, index) => [
+          field(`child${number}FamilyName`, `Child ${String.fromCharCode(65 + index)} family name`),
+          field(`child${number}GivenNames`, `Child ${String.fromCharCode(65 + index)} given names`),
+          field(`child${number}DateOfBirth`, `Child ${String.fromCharCode(65 + index)} date of birth`, 'date'),
+          field(`child${number}PassportCountry`, `Child ${String.fromCharCode(65 + index)} country of passport`),
+          field(`child${number}PassportNumber`, `Child ${String.fromCharCode(65 + index)} passport number`),
+        ]),
       ]),
       section('Part B - Parent or person with parental responsibility 1', [
-        field('parent1FamilyName', '2. Family name'), field('parent1GivenNames', '2. Given names'), field('parent1Address', '2. Residential address and postcode', 'textarea'),
-        field('parent1Telephone', '2. Telephone with country and area codes'), field('parent1Mobile', '2. Mobile phone'),
+        field('parent1FamilyName', '2. Family name'), field('parent1GivenNames', '2. Given names'),
+        field('parent1AddressStreet', '2. Residential street address'), field('parent1AddressSuburb', '2. Suburb and city'),
+        field('parent1AddressCountry', '2. Country'), field('parent1AddressPostcode', '2. Postcode'),
+        field('parent1TelephoneCountryCode', '2. Telephone country code'), field('parent1TelephoneAreaCode', '2. Telephone area code'), field('parent1TelephoneNumber', '2. Telephone number'), field('parent1Mobile', '2. Mobile phone'),
         field('parent1Relationship', '2. Relationship to child/children', 'select', ['Father', 'Mother', 'Other']),
         field('parent1IdNumber', '2. Passport, identity card or driver licence number'),
         field('parent1TravelPurpose', '3. Purpose of travel', 'select', ['Temporary visit', 'Permanent residence', 'Both']),
@@ -294,8 +299,10 @@ export const ADDITIONAL_IMMIGRATION_FORMS = {
         field('parent1Signature', 'Parent/person 1 typed signature'), field('parent1SignatureDate', 'Date', 'date'),
       ]),
       section('Parent or person with parental responsibility 2 (if applicable)', [
-        field('parent2FamilyName', '4. Family name'), field('parent2GivenNames', '4. Given names'), field('parent2Address', '4. Residential address and postcode', 'textarea'),
-        field('parent2Telephone', '4. Telephone with country and area codes'), field('parent2Mobile', '4. Mobile phone'),
+        field('parent2FamilyName', '4. Family name'), field('parent2GivenNames', '4. Given names'),
+        field('parent2AddressStreet', '4. Residential street address'), field('parent2AddressSuburb', '4. Suburb and city'),
+        field('parent2AddressCountry', '4. Country'), field('parent2AddressPostcode', '4. Postcode'),
+        field('parent2TelephoneCountryCode', '4. Telephone country code'), field('parent2TelephoneAreaCode', '4. Telephone area code'), field('parent2TelephoneNumber', '4. Telephone number'), field('parent2Mobile', '4. Mobile phone'),
         field('parent2Relationship', '4. Relationship to child/children', 'select', ['Father', 'Mother', 'Other']),
         field('parent2IdNumber', '4. Passport, identity card or driver licence number'),
         field('parent2TravelPurpose', '5. Purpose of travel', 'select', ['Temporary visit', 'Permanent residence', 'Both']),

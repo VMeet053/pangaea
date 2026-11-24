@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from middleware.auth import get_current_user, get_lead_scope_query
 from utils.db import db
 from utils.rate_limiter import limiter
+from utils.filled_immigration_forms import fill_official_immigration_pdf
 
 
 router = APIRouter(prefix="/api/lead-forms", tags=["lead-forms"])
@@ -184,10 +185,44 @@ def _encrypt_answers(answers: dict) -> str:
 
 
 def _decrypt_answers(encrypted: str) -> dict:
+    candidates: list[Fernet] = []
+    active_key_error = None
     try:
-        return json.loads(_fernet().decrypt(encrypted.encode("ascii")).decode("utf-8"))
-    except (InvalidToken, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=503, detail="The saved form could not be opened securely.") from exc
+        candidates.append(_fernet())
+    except HTTPException as exc:
+        active_key_error = exc
+
+    # Keep old keys in the server secret store during a planned key rotation.
+    for key in os.environ.get("FORM_DATA_ENCRYPTION_KEY_PREVIOUS", "").split(","):
+        key = key.strip()
+        if not key:
+            continue
+        try:
+            candidates.append(Fernet(key.encode("ascii")))
+        except (ValueError, UnicodeEncodeError):
+            continue
+
+    # Older replies used a key derived from SESSION_SECRET. Continue accepting
+    # it while that secret remains configured, even after a dedicated key is added.
+    session_secret = os.environ.get("SESSION_SECRET", "").strip()
+    if session_secret and len(session_secret) >= 32 and not hmac.compare_digest(session_secret, INSECURE_SESSION_FALLBACK):
+        legacy_key = hmac.new(session_secret.encode("utf-8"), b"pangaea:lead-form-data:v1", hashlib.sha256).digest()
+        candidates.append(Fernet(base64.urlsafe_b64encode(legacy_key)))
+
+    if not candidates:
+        raise HTTPException(status_code=503, detail="Secure form storage is not configured.") from active_key_error
+    try:
+        encrypted_bytes = encrypted.encode("ascii") if isinstance(encrypted, str) else b""
+        for cipher in candidates:
+            try:
+                answers = json.loads(cipher.decrypt(encrypted_bytes).decode("utf-8"))
+                if isinstance(answers, dict):
+                    return answers
+            except (InvalidToken, ValueError, UnicodeDecodeError, json.JSONDecodeError, TypeError):
+                continue
+    except (AttributeError, TypeError):
+        pass
+    raise HTTPException(status_code=503, detail="The saved answers are unavailable with the configured form-storage keys.")
 
 
 def _answer_count(answers: dict) -> int:
@@ -212,6 +247,20 @@ def _public_share(authorization: str | None) -> dict:
     if share.get("formType") not in FORM_CATALOG:
         raise HTTPException(status_code=410, detail="This form link is no longer supported.")
     return share
+
+
+def _pdf_response(form_type: str, answers: dict[str, Any]) -> Response:
+    try:
+        pdf_bytes = fill_official_immigration_pdf(form_type, answers)
+    except Exception as exc:
+        # A malformed/updated source PDF should fail as a clear API response,
+        # never as an HTML traceback or broken download.
+        raise HTTPException(status_code=503, detail="The official PDF could not be generated. Please contact your representative.") from exc
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="Form-{form_type}-filled.pdf"', "Cache-Control": "no-store, private", "Pragma": "no-cache"},
+    )
 
 
 def _find_scoped_lead(lead_id: ObjectId, current_user: dict):
@@ -292,6 +341,35 @@ def get_public_form(
     }
 
 
+@router.get("/public/{form_type}/pdf")
+def download_public_form_pdf(
+    form_type: str,
+    response: Response,
+    authorization: str | None = Header(default=None),
+    _rl=Depends(limiter.limit(60, 60)),
+):
+    _disable_caching(response)
+    if form_type not in FORM_CATALOG:
+        raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
+    token = _read_token(authorization)
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    share = db.leadFormShares.find_one({"tokenHash": token_hash})
+    if not share or share.get("formType") != form_type or share.get("status") not in {"open", "completed"}:
+        raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
+    if _as_utc(share.get("expiresAt")) <= _now():
+        raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
+    answers = _decrypt_answers(share.get("answersEncrypted", ""))
+    return _pdf_response(form_type, answers)
+
+
+@router.post("/pdf/{form_type}")
+def download_staff_form_pdf(form_type: str, payload: FormAnswersRequest, response: Response, current_user=Depends(get_current_user)):
+    _disable_caching(response)
+    if form_type not in FORM_CATALOG:
+        raise HTTPException(status_code=404, detail="This immigration form is not available.")
+    return _pdf_response(form_type, payload.answers)
+
+
 @router.put("/public/{form_type}")
 def save_public_form(
     form_type: str,
@@ -336,42 +414,45 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
     lead_map = {lead["_id"]: lead for lead in accessible_leads}
     cursor = db.leadFormShares.find(
         {"leadId": {"$in": list(lead_map)}, "formType": {"$in": list(FORM_CATALOG)}},
-        {"tokenHash": 0, "answersEncrypted": 0},
+        {"tokenHash": 0},
     ).sort("createdAt", -1).limit(200)
     now = _now()
     results = []
     for share in cursor:
-        lead = lead_map.get(share["leadId"], {})
-        status = share.get("status", "open")
-        if status == "open" and _as_utc(share.get("expiresAt")) <= now:
-            status = "expired"
-        answer_count = share.get("answerCount")
-        answers_unavailable = False
-        if answer_count is None:
+        try:
+            lead = lead_map.get(share.get("leadId"), {})
+            status = share.get("status", "open")
+            if status == "open" and _as_utc(share.get("expiresAt")) <= now:
+                status = "expired"
+            answer_count = share.get("answerCount")
+            answers_unavailable = False
             try:
-                answer_count = _answer_count(_decrypt_answers(share.get("answersEncrypted", "")))
+                readable_answers = _decrypt_answers(share.get("answersEncrypted", ""))
+                if answer_count is None:
+                    answer_count = _answer_count(readable_answers)
             except HTTPException:
-                # A legacy record encrypted with a retired key must not block the
-                # rest of the client's form activity from loading.
-                answer_count = 0
+                answer_count = answer_count if isinstance(answer_count, int) else 0
                 answers_unavailable = True
-        form = FORM_CATALOG.get(share.get("formType"), {})
-        results.append({
-            "id": str(share["_id"]),
-            "leadId": str(share["leadId"]),
-            "leadName": lead.get("fullName") or "Client",
-            "leadCode": lead.get("leadCode"),
-            "formType": share.get("formType"),
-            "formTitle": form.get("title", "Immigration form"),
-            "status": status,
-            "source": share.get("source", "client"),
-            "answerCount": answer_count,
-            "answersUnavailable": answers_unavailable,
-            "createdAt": _iso(share.get("createdAt")),
-            "updatedAt": _iso(share.get("updatedAt")),
-            "submittedAt": _iso(share.get("submittedAt")),
-            "expiresAt": _iso(share.get("expiresAt")),
-        })
+            form = FORM_CATALOG.get(share.get("formType"), {})
+            results.append({
+                "id": str(share.get("_id", "")),
+                "leadId": str(share.get("leadId", "")),
+                "leadName": str(lead.get("fullName")) if lead.get("fullName") is not None else "Client",
+                "leadCode": str(lead.get("leadCode")) if lead.get("leadCode") is not None else None,
+                "formType": share.get("formType"),
+                "formTitle": form.get("title", "Immigration form"),
+                "status": status,
+                "source": share.get("source", "client"),
+                "answerCount": answer_count if isinstance(answer_count, int) else 0,
+                "answersUnavailable": answers_unavailable,
+                "createdAt": _iso(share.get("createdAt")),
+                "updatedAt": _iso(share.get("updatedAt")),
+                "submittedAt": _iso(share.get("submittedAt")),
+                "expiresAt": _iso(share.get("expiresAt")),
+            })
+        except Exception:
+            # Isolate malformed legacy records so one row cannot break Form Replies.
+            continue
     return results
 
 
@@ -418,21 +499,46 @@ def get_submission(share_id: str, response: Response, current_user=Depends(get_c
     status = share.get("status", "open")
     if status == "open" and _as_utc(share.get("expiresAt")) <= _now():
         status = "expired"
+    answers_unavailable = False
+    try:
+        answers = _decrypt_answers(share.get("answersEncrypted", ""))
+    except HTTPException:
+        # Let the reply page explain a retired/lost key instead of returning a
+        # server error or pretending the old answers were recovered.
+        answers = {}
+        answers_unavailable = True
     return {
         "id": str(share["_id"]),
         "leadId": str(share["leadId"]),
-        "leadName": lead.get("fullName") or "Client",
-        "leadCode": lead.get("leadCode"),
+        "leadName": str(lead.get("fullName")) if lead.get("fullName") is not None else "Client",
+        "leadCode": str(lead.get("leadCode")) if lead.get("leadCode") is not None else None,
         "formType": share["formType"],
         "formTitle": form["title"],
         "status": status,
         "source": share.get("source", "client"),
-        "answers": _decrypt_answers(share.get("answersEncrypted", "")),
+        "answers": answers,
+        "answersUnavailable": answers_unavailable,
         "createdAt": _iso(share.get("createdAt")),
         "updatedAt": _iso(share.get("updatedAt")),
         "submittedAt": _iso(share.get("submittedAt")),
         "expiresAt": _iso(share.get("expiresAt")),
     }
+
+
+@router.get("/submissions/{share_id}/pdf")
+def download_submission_pdf(share_id: str, response: Response, current_user=Depends(get_current_user)):
+    _disable_caching(response)
+    if not ObjectId.is_valid(share_id):
+        raise HTTPException(status_code=404, detail="Form submission not found.")
+    share = db.leadFormShares.find_one({"_id": ObjectId(share_id), "formType": {"$in": list(FORM_CATALOG)}})
+    if not share:
+        raise HTTPException(status_code=404, detail="Form submission not found.")
+    _find_scoped_lead(share["leadId"], current_user)
+    try:
+        answers = _decrypt_answers(share.get("answersEncrypted", ""))
+    except HTTPException as exc:
+        raise HTTPException(status_code=503, detail="This saved reply cannot be downloaded until its original form-storage key is restored.") from exc
+    return _pdf_response(share["formType"], answers)
 
 
 @router.patch("/shares/{share_id}/revoke")

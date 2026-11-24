@@ -5,6 +5,7 @@ import axios from 'axios';
 import Form1002 from './Form1002';
 import Form1006 from './Form1006';
 import AdditionalImmigrationForm from './AdditionalImmigrationForm';
+import DownloadOfficialFormPdf from '../components/DownloadOfficialFormPdf';
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '-';
 
@@ -47,15 +48,19 @@ export default function FormReplyDetail() {
               <p className="mt-1 text-xs text-slate-500">Last saved {formatDate(submission.updatedAt)}{submission.submittedAt ? ` · Submitted ${formatDate(submission.submittedAt)}` : ''}</p>
             </div>
           </div>
-          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${submitted ? 'bg-emerald-100 text-emerald-800' : submission.source === 'staff' ? 'bg-violet-100 text-violet-800' : 'bg-sky-100 text-sky-800'}`}>
-            {submitted ? <CheckCircle2 size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}{replyStatus}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {!submission.answersUnavailable && <DownloadOfficialFormPdf formType={submission.formType} submissionId={submission.id} label="Download filled official PDF" />}
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${submission.answersUnavailable ? 'bg-amber-100 text-amber-900' : submitted ? 'bg-emerald-100 text-emerald-800' : submission.source === 'staff' ? 'bg-violet-100 text-violet-800' : 'bg-sky-100 text-sky-800'}`}>
+              {submission.answersUnavailable ? 'Saved answers unavailable' : <>{submitted ? <CheckCircle2 size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}{replyStatus}</>}
+            </span>
+          </div>
         </section>
-        {submission.formType === '1002'
+        {submission.answersUnavailable && <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950" role="alert">These saved answers were encrypted with a key that is not configured on this server. Restore the original form-storage key (or configure it as a previous key) to recover and download this reply.</section>}
+        {!submission.answersUnavailable && (submission.formType === '1002'
           ? <Form1002 readOnly initialAnswers={submission.answers || {}} backTo="/imp-forms/replies" backLabel="Back to Form Replies" />
           : submission.formType === '1006'
             ? <Form1006 readOnly initialAnswers={submission.answers || {}} backTo="/imp-forms/replies" backLabel="Back to Form Replies" />
-            : <AdditionalImmigrationForm formType={submission.formType} readOnly initialAnswers={submission.answers || {}} backTo="/imp-forms/replies" backLabel="Back to Form Replies" />}
+            : <AdditionalImmigrationForm formType={submission.formType} readOnly initialAnswers={submission.answers || {}} backTo="/imp-forms/replies" backLabel="Back to Form Replies" />)}
       </>}
     </main>
   );

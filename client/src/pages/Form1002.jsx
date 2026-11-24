@@ -1,8 +1,9 @@
 import { createContext, useContext, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, LoaderCircle, Printer, Save, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, LoaderCircle, Save, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import DownloadOfficialFormPdf from '../components/DownloadOfficialFormPdf';
 import './Form1002.css';
 
 const OFFICIAL_FORM = 'https://immi.homeaffairs.gov.au/form-listing/forms/1002.pdf';
@@ -264,14 +265,15 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete, readOnly, ba
     setSaving(true);
     setSaveError('');
     try {
+      const answers = serializeForm(formRef.current);
       const { data } = await axios.put('/api/lead-forms/public/1002', {
-        answers: serializeForm(formRef.current),
+        answers,
         complete,
       }, { headers: { Authorization: `Bearer ${shareToken}` } });
       setSavedAt(data.savedAt || new Date().toISOString());
       if (complete) {
         setFormCompleted(true);
-        onComplete?.();
+        onComplete?.(answers);
       }
     } catch (error) {
       setSaveError(error.response?.data?.detail || 'The form could not be saved. Please try again.');
@@ -316,9 +318,7 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete, readOnly, ba
         </div>
         {!shareToken && <div className="flex shrink-0 flex-wrap gap-2 print:hidden">
           {canSaveToCrm && <button type="button" onClick={() => { setCrmSaveError(''); setSaveDialogOpen(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-900 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2"><Save size={16} aria-hidden="true" /> Save to Form Replies</button>}
-          <button type="button" onClick={() => window.print()} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">
-            <Printer size={16} aria-hidden="true" /> Print / Save working copy
-          </button>
+          {!readOnly && <DownloadOfficialFormPdf formType="1002" getAnswers={() => serializeForm(formRef.current)} label="Download filled PDF" />}
           <a href={OFFICIAL_FORM} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2">
             Official PDF <ExternalLink size={15} aria-hidden="true" />
           </a>
@@ -340,7 +340,6 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete, readOnly, ba
       {!formCompleted && <form ref={formRef} className="space-y-5" onSubmit={event => {
         event.preventDefault();
         if (shareToken) saveClientForm(true);
-        else window.print();
       }} onReset={() => {
         setParentElectronic('');
         setChildElectronic('');
@@ -620,9 +619,10 @@ function Form1002Contents({ shareToken, initialAnswers, onComplete, readOnly, ba
           <div className="flex gap-2">
             {!shareToken && !readOnly && <button type="reset" className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear entries</button>}
             {shareToken && <button type="button" onClick={() => saveClientForm(false)} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{saving ? 'Saving…' : 'Save progress'}</button>}
-            {shareToken
-              ? <button type="submit" disabled={saving} className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">{saving ? 'Saving…' : 'Submit form'}</button>
-              : <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800"><Printer size={15} aria-hidden="true" /> Print</button>}
+            {shareToken && <>
+              <DownloadOfficialFormPdf formType="1002" shareToken={shareToken} getAnswers={() => serializeForm(formRef.current)} label="Download filled PDF" />
+              <button type="submit" disabled={saving} className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">Submit form</button>
+            </>}
           </div>
         </footer>
       </form>}

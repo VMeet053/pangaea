@@ -4,6 +4,7 @@ import axios from 'axios';
 import Form1002 from './Form1002';
 import Form1006 from './Form1006';
 import AdditionalImmigrationForm from './AdditionalImmigrationForm';
+import DownloadOfficialFormPdf from '../components/DownloadOfficialFormPdf';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{40,64}$/;
 
@@ -11,6 +12,7 @@ export default function SharedClientForm() {
   const [token, setToken] = useState('');
   const [formData, setFormData] = useState(null);
   const [completed, setCompleted] = useState(false);
+  const [completedAnswers, setCompletedAnswers] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -34,7 +36,8 @@ export default function SharedClientForm() {
     }).finally(() => setLoading(false));
   }, []);
 
-  const handleComplete = () => {
+  const handleComplete = answers => {
+    setCompletedAnswers(answers || {});
     setCompleted(true);
     window.history.replaceState(null, '', window.location.pathname);
   };
@@ -69,6 +72,9 @@ export default function SharedClientForm() {
         {!loading && completed && <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6" role="status">
           <h2 className="text-lg font-bold text-emerald-900">Form submitted</h2>
           <p className="mt-2 text-sm leading-6 text-emerald-900">Your information has been saved securely. This link is now closed and cannot be used to open other CRM pages.</p>
+          <div className="mt-4">
+            <DownloadOfficialFormPdf formType={formData.formType} shareToken={token} completed answers={completedAnswers} label="Download completed official PDF" />
+          </div>
         </section>}
       </div>
     </div>

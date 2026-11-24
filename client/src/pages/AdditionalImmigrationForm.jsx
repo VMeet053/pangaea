@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, FileText, LoaderCircle, Printer, Save, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Check, FileText, LoaderCircle, Save, ShieldCheck } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { ADDITIONAL_IMMIGRATION_FORMS } from './additionalImmigrationForms';
+import DownloadOfficialFormPdf from '../components/DownloadOfficialFormPdf';
 import './Form1002.css';
 
 function StaffSaveDialog({ form, answers, onClose, onSaved }) {
@@ -76,10 +77,11 @@ export default function AdditionalImmigrationForm({ formType: suppliedFormType, 
     if (complete) setSubmitting(true);
     else setSavingProgress(true);
     try {
-      const { data } = await axios.put(`/api/lead-forms/public/${formType}`, { answers, complete }, { headers: { Authorization: `Bearer ${shareToken}` } });
+      const currentAnswers = { ...answers };
+      const { data } = await axios.put(`/api/lead-forms/public/${formType}`, { answers: currentAnswers, complete }, { headers: { Authorization: `Bearer ${shareToken}` } });
       if (complete) {
         setFormCompleted(true);
-        onComplete?.();
+        onComplete?.(currentAnswers);
       } else setSavedMessage(`Progress saved ${data.savedAt ? new Date(data.savedAt).toLocaleString() : 'successfully'}.`);
     } catch (requestError) {
       setError(requestError.response?.data?.detail || 'The form could not be saved. Check your connection and try again.');
@@ -123,9 +125,10 @@ export default function AdditionalImmigrationForm({ formType: suppliedFormType, 
     <footer className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
       <p className="max-w-2xl text-xs leading-5 text-slate-500">{readOnly ? `Saved ${form.label} response. Fields are locked; the original answers remain in CRM.` : shareToken ? 'Your answers are stored securely in CRM. Only this form is available from the private link.' : 'This form is a CRM working copy and does not submit an application to Home Affairs.'}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => window.print()} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700"><Printer size={15} /> Print</button>
+        {!shareToken && !readOnly && <DownloadOfficialFormPdf formType={formType} answers={answers} label="Download filled PDF" />}
         {!readOnly && !shareToken && <button type="button" onClick={() => setSaveDialog(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-900"><Save size={15} /> Save to CRM</button>}
         {!readOnly && shareToken && <>
+          <DownloadOfficialFormPdf formType={formType} shareToken={shareToken} answers={answers} label="Download filled PDF" />
           <button type="button" onClick={() => savePublicProgress(false)} disabled={savingProgress || submitting} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-sky-300 bg-white px-3 py-2 text-sm font-semibold text-sky-900 disabled:opacity-50">{savingProgress ? <LoaderCircle size={15} className="animate-spin" /> : <Save size={15} />}{savingProgress ? 'Saving.' : 'Save progress'}</button>
           <button type="button" onClick={() => savePublicProgress(true)} disabled={savingProgress || submitting} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{submitting && <LoaderCircle size={15} className="animate-spin" />}{submitting ? 'Submitting.' : <><Check size={15} /> Submit form</>}</button>
         </>}
