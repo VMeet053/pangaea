@@ -170,6 +170,7 @@ export default function LeadDetail() {
   const [documents, setDocuments] = useState([]);
   const downloadedSignedDocuments = useRef(new Set());
   const digioSyncInFlight = useRef(new Set());
+  const [agreementSyncErrors, setAgreementSyncErrors] = useState({});
   const [signingKind, setSigningKind] = useState('');
   const [syncingAgreementKind, setSyncingAgreementKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
@@ -983,7 +984,13 @@ export default function LeadDetail() {
     digioSyncInFlight.current.add(kind);
     try {
       const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+      const syncError = data.syncError || data.pdfSyncError || '';
+      setAgreementSyncErrors(current => ({ ...current, [kind]: syncError }));
       return data;
+    } catch (error) {
+      const detail = error.response?.data?.detail || error.message || 'Could not refresh signing status.';
+      setAgreementSyncErrors(current => ({ ...current, [kind]: detail }));
+      throw error;
     } finally {
       digioSyncInFlight.current.delete(kind);
     }
@@ -996,7 +1003,7 @@ export default function LeadDetail() {
       downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
     }
     await fetchData();
-    return data.status;
+    return data;
   };
 
   // Email eSign completes outside the CRM tab. Check pending agreements while
@@ -1011,7 +1018,7 @@ export default function LeadDetail() {
       const documentId = doc.digio?.documentId;
       const status = String(doc.digio?.status || '').toLowerCase();
       return !doc.sourceDigioId && documentId && !signedSourceIds.has(documentId)
-        && !['rejected', 'expired', 'cancelled', 'failed'].includes(status);
+        && !['rejected', 'expired', 'cancelled', 'failed', 'not_found'].includes(status);
     });
     if (!pendingAgreements.length) return undefined;
 
@@ -1031,9 +1038,19 @@ export default function LeadDetail() {
           setDocuments(current => {
             let changed = false;
             const next = current.map(item => {
-              if (item._id !== doc._id || item.digio?.status === data.status) return item;
+              if (item._id !== doc._id) return item;
+              const pdfSyncError = data.pdfSyncError || '';
+              const syncError = data.syncError || '';
+              if (item.digio?.status === data.status
+                && (item.digio?.pdfSyncError || '') === pdfSyncError
+                && (item.digio?.syncError || '') === syncError) return item;
               changed = true;
-              return { ...item, digio: { ...item.digio, status: data.status } };
+              return { ...item, digio: {
+                ...item.digio,
+                status: data.status,
+                pdfSyncError: pdfSyncError || undefined,
+                syncError: syncError || undefined,
+              } };
             });
             if (data.signedDocumentId && !next.some(item => item.sourceDigioId === data.documentId)) {
               next.unshift({
@@ -2416,6 +2433,8 @@ export default function LeadDetail() {
                       <ul className="space-y-2">
                         {catDocs.map(doc => {
                           const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
+                          const agreementKind = cat === 'Client Agreement' ? 'client' : cat === 'Payment Agreement' ? 'payment' : '';
+                          const syncError = doc.digio?.syncError || doc.digio?.pdfSyncError || (agreementKind && agreementSyncErrors[agreementKind]);
                           const signedDoc = isAgreement && !doc.sourceDigioId && doc.digio?.documentId
                             ? catDocs.find(item => item.sourceDigioId === doc.digio.documentId)
                             : null;
@@ -2434,7 +2453,8 @@ export default function LeadDetail() {
                                   {doc.name || doc.originalFileName}
                                 </a>
                                 {signedDoc && <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Signed PDF</span>}
-                                {!signedDoc && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
+                                {!signedDoc && syncError && <span className="ml-2 shrink-0 text-[10px] font-semibold text-rose-700" title={syncError}>Sync issue · hover for details</span>}
+                                {!signedDoc && !syncError && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
                               </div>
                               {isAgreement && !doc.sourceDigioId && !!doc.gridFsId && doc._id === catDocs.find(item => !item.sourceDigioId && item.gridFsId)?._id && (
                                 <div className="flex shrink-0 items-center gap-2">
@@ -2445,21 +2465,21 @@ export default function LeadDetail() {
                                       <button type="button" disabled={!!signingKind}
                                         onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
                                         className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                        {signingKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Starting eSign...' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
+                                        {signingKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Starting eSign...' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
                                       </button>
                                       {doc.digio?.documentId && (
                                         <button type="button" disabled={!!syncingAgreementKind} onClick={async () => {
                                           const kind = cat === 'Client Agreement' ? 'client' : 'payment';
                                           setSyncingAgreementKind(kind);
                                           try {
-                                            const status = await syncDigioAgreement(kind);
-                                            if (!status) alert('A status check is already running. Try again in a moment.');
-                                          } catch (error) {
-                                            alert(error.response?.data?.detail || 'Could not refresh signing status.');
+                                            const result = await syncDigioAgreement(kind);
+                                            if (!result) setAgreementSyncErrors(current => ({ ...current, [kind]: 'A status check is already running. Try again in a moment.' }));
+                                          } catch {
+                                            // The inline status next to the agreement keeps provider details available without a popup.
                                           } finally {
                                             setSyncingAgreementKind('');
                                           }
-                                        }} className="text-xs font-semibold text-sky-700 disabled:opacity-50">{syncingAgreementKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Checking...' : 'Refresh status'}</button>
+                                        }} className="text-xs font-semibold text-sky-700 disabled:opacity-50">{syncingAgreementKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Checking...' : doc.digio?.status === 'not_found' ? 'Retry status' : 'Refresh status'}</button>
                                       )}
                                       {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
                                     </>

@@ -80,10 +80,10 @@ def _signing_contact(lead):
     return sign_type, email
 
 
-def _digio_request(method, path, **kwargs):
+def _digio_request(method, path, *, operation="the request", **kwargs):
     base, auth, environment = _config()
     retryable_get = method.upper() == "GET"
-    retryable_statuses = {404, 409, 425, 429, 500, 502, 503, 504}
+    retryable_statuses = {409, 425, 429, 500, 502, 503, 504}
     response = None
     for attempt in range(2 if retryable_get else 1):
         try:
@@ -92,7 +92,7 @@ def _digio_request(method, path, **kwargs):
             if retryable_get and attempt == 0:
                 time.sleep(0.4)
                 continue
-            raise HTTPException(status_code=502, detail="Could not reach Digio.")
+            raise HTTPException(status_code=502, detail=f"Could not reach Digio during {operation}.")
         if retryable_get and attempt == 0 and response.status_code in retryable_statuses:
             time.sleep(0.4)
             continue
@@ -135,13 +135,13 @@ def _digio_request(method, path, **kwargs):
                 ))
         if response.status_code in (401, 403):
             detail = (
-                f"Digio {environment} denied API access (HTTP {response.status_code}). "
+                f"Digio {environment} denied API access during {operation} (HTTP {response.status_code}). "
                 "Check that deployed DIGIO_ENV, DIGIO_CLIENT_ID and DIGIO_CLIENT_SECRET "
                 "belong to the same Digio environment. If they match, ask Digio to verify "
                 "Aadhaar eSign API access and any IP restrictions for this account."
             )
             raise HTTPException(status_code=502, detail=detail + diagnostic)
-        raise HTTPException(status_code=502, detail=f"Digio rejected the request (HTTP {response.status_code})." + diagnostic)
+        raise HTTPException(status_code=502, detail=f"Digio rejected {operation} (HTTP {response.status_code})." + diagnostic)
     return response
 
 
@@ -194,7 +194,7 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
     lead = _lead(lead_id, current_user)
     doc, pdf_bytes = _document(lead, kind)
     existing = doc.get("digio") or {}
-    if existing.get("documentId"):
+    if existing.get("documentId") and str(existing.get("status") or "").casefold() != "not_found":
         return {"documentId": existing["documentId"], "identifier": existing.get("identifier"),
                 "token": existing.get("accessToken"), "environment": _config()[2],
                 "signType": existing.get("signType", "aadhaar"),
@@ -253,6 +253,7 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
     }
     response = _digio_request(
         "POST", "/v2/client/document/uploadpdf",
+        operation="creation of the signing request",
         json=request_data,
     )
     result = response.json()
@@ -281,34 +282,84 @@ def sync_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)
     document_id = (doc.get("digio") or {}).get("documentId")
     if not document_id or not re.fullmatch(r"DID[A-Za-z0-9]+", document_id):
         raise HTTPException(status_code=404, detail="No valid Digio signing request exists.")
-    result = _digio_request("GET", f"/v2/client/document/{document_id}").json()
+    try:
+        result = _digio_request(
+            "GET", f"/v2/client/document/{document_id}", operation="the signing status check"
+        ).json()
+    except HTTPException as error:
+        detail = str(error.detail)
+        if error.status_code == 502 and "HTTP 404" in detail:
+            sync_error = (
+                "Digio could not find this signing request during the status check. "
+                f"{detail}"
+            )
+            db.documents.update_one(
+                {"_id": doc["_id"]},
+                {
+                    "$set": {"digio.status": "not_found", "digio.syncError": sync_error},
+                    "$unset": {"digio.pdfSyncError": ""},
+                },
+            )
+            return {
+                "status": "not_found",
+                "documentId": document_id,
+                "signedDocumentId": None,
+                "signedDocumentName": None,
+                "syncError": sync_error,
+                "pdfSyncError": None,
+            }
+        raise
     status = str(result.get("agreement_status") or result.get("status") or "requested").strip()
-    db.documents.update_one({"_id": doc["_id"]}, {"$set": {"digio.status": status}})
+    db.documents.update_one(
+        {"_id": doc["_id"]},
+        {"$set": {"digio.status": status}, "$unset": {"digio.syncError": ""}},
+    )
     signed_document = None
+    pdf_sync_error = None
     if status.casefold() in ("completed", "signed"):
         signed_document = db.documents.find_one({"leadId": lead["_id"], "sourceDigioId": document_id})
         if not signed_document:
             response = None
             for attempt in range(2):
-                response = _digio_request("GET", f"/v2/client/document/download/{document_id}")
+                try:
+                    response = _digio_request(
+                        "GET", f"/v2/client/document/download/{document_id}",
+                        operation="download of the signed PDF",
+                    )
+                except HTTPException as error:
+                    detail = str(error.detail)
+                    if error.status_code == 502 and "HTTP 404" in detail:
+                        pdf_sync_error = f"Digio has not made the signed PDF available yet. Sync will retry. {detail}"
+                        response = None
+                        break
+                    raise
                 if response.content.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"%PDF"):
                     break
                 if attempt == 0:
                     time.sleep(0.5)
-            else:
-                raise HTTPException(status_code=502, detail="The signed PDF is not ready from Digio yet. Refresh status again shortly.")
-            filename = f"signed-{kind}-{document_id}.pdf"
-            grid_id = gridfs.GridFS(db).put(response.content, filename=filename, content_type="application/pdf")
-            signed_document_id = db.documents.insert_one({
-                "leadId": lead["_id"], "name": f"Signed {CATEGORIES[kind]}",
-                "category": CATEGORIES[kind], "originalFileName": filename,
-                "gridFsId": grid_id, "sourceDigioId": document_id,
-                "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
-            }).inserted_id
-            signed_document = {"_id": signed_document_id, "originalFileName": filename}
+                else:
+                    pdf_sync_error = "Digio has not returned a valid signed PDF yet. Sync will retry shortly."
+            if response is not None and not pdf_sync_error:
+                filename = f"signed-{kind}-{document_id}.pdf"
+                grid_id = gridfs.GridFS(db).put(response.content, filename=filename, content_type="application/pdf")
+                signed_document_id = db.documents.insert_one({
+                    "leadId": lead["_id"], "name": f"Signed {CATEGORIES[kind]}",
+                    "category": CATEGORIES[kind], "originalFileName": filename,
+                    "gridFsId": grid_id, "sourceDigioId": document_id,
+                    "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
+                }).inserted_id
+                signed_document = {"_id": signed_document_id, "originalFileName": filename}
+
+    if signed_document:
+        db.documents.update_one({"_id": doc["_id"]}, {"$unset": {"digio.pdfSyncError": ""}})
+    elif pdf_sync_error:
+        db.documents.update_one({"_id": doc["_id"]}, {"$set": {"digio.pdfSyncError": pdf_sync_error}})
+    elif status.casefold() not in ("completed", "signed"):
+        db.documents.update_one({"_id": doc["_id"]}, {"$unset": {"digio.pdfSyncError": ""}})
     return {
         "status": status,
         "documentId": document_id,
         "signedDocumentId": str(signed_document["_id"]) if signed_document else None,
         "signedDocumentName": signed_document.get("originalFileName") if signed_document else None,
+        "pdfSyncError": pdf_sync_error,
     }
