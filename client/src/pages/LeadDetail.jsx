@@ -10,6 +10,7 @@ import {
   Download, Award, GraduationCap, Folder, MessageSquare, Clock, Eye
 } from 'lucide-react';
 import FollowUpModal from '../components/FollowUpModal';
+import ManualAgreementSignatureModal from '../components/ManualAgreementSignatureModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { countries as defaultCountries } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
@@ -54,6 +55,19 @@ const downloadSignedDocument = (documentId, downloadedIds) => {
   document.body.appendChild(link);
   link.click();
   link.remove();
+};
+
+const clientAddressCountry = lead => {
+  const addresses = Array.isArray(lead?.addresses) ? lead.addresses : [];
+  const address = addresses.find(item => item?.isDefault)
+    || addresses.find(item => item?.isPreferred)
+    || addresses[0];
+  return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
+};
+
+const requiresManualAgreementSignatures = lead => {
+  const country = clientAddressCountry(lead).toLowerCase().replace(/[^a-z]/g, '');
+  return Boolean(country && !['india', 'ind', 'in', 'republicofindia'].includes(country));
 };
 
 const serviceLabels = {
@@ -153,6 +167,7 @@ export default function LeadDetail() {
   const [lead, setLead] = useState(null);
   const rootIsTraLead = isTraService(lead);
   const hasTraService = isTraLead(lead);
+  const manualAgreementFlow = requiresManualAgreementSignatures(lead);
   const showTraWorkspace = (serviceView === 'TRA' && hasTraService) || (!serviceView && rootIsTraLead);
   const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
   const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
@@ -172,6 +187,7 @@ export default function LeadDetail() {
   const digioSyncInFlight = useRef(new Set());
   const [agreementSyncErrors, setAgreementSyncErrors] = useState({});
   const [signingKind, setSigningKind] = useState('');
+  const [manualSigningKind, setManualSigningKind] = useState('');
   const [syncingAgreementKind, setSyncingAgreementKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
   const [agreementPayment, setAgreementPayment] = useState({
@@ -970,7 +986,7 @@ export default function LeadDetail() {
       const response = await axios.post(`/api/digio/lead/${id}/prepare`, { ...agreementPayment, regenerate: true });
       await fetchData();
       if (response.data.preserved?.length) {
-        alert(`Already sent for signing; kept unchanged: ${response.data.preserved.join(', ')}`);
+        alert(`Already signed or sent for signing; kept unchanged: ${response.data.preserved.join(', ')}`);
       }
     } catch (error) {
       alert(error.response?.data?.detail || 'Could not generate agreements.');
@@ -1010,6 +1026,7 @@ export default function LeadDetail() {
   // this lead is open, then save and download the signed PDF as soon as Digio
   // reports completion. Aadhaar eSign also downloads from its completion callback.
   useEffect(() => {
+    if (manualAgreementFlow) return undefined;
     const signedSourceIds = new Set(
       documents.filter(doc => doc.sourceDigioId).map(doc => doc.sourceDigioId)
     );
@@ -1079,13 +1096,18 @@ export default function LeadDetail() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [documents, id]);
+  }, [documents, id, manualAgreementFlow]);
 
   const handleSignAgreement = async (kind) => {
     if (signingKind) return;
     setSigningKind(kind);
     try {
       const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start`);
+      if (data.manualRequired) {
+        setSigningKind('');
+        setManualSigningKind(kind);
+        return;
+      }
       await fetchData();
       setSigningKind('');
       const clientMethod = data.signType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
@@ -1096,6 +1118,15 @@ export default function LeadDetail() {
       setSigningKind('');
       alert(error.response?.data?.detail || error.message || 'Could not start eSign.');
     }
+  };
+
+  const completeManualAgreementSigning = async payload => {
+    const kind = manualSigningKind;
+    if (!kind) throw new Error('Choose an agreement to sign.');
+    const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-sign`, payload);
+    setManualSigningKind('');
+    downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+    await fetchData();
   };
 
   // Document management inside Document tab
@@ -2388,7 +2419,7 @@ export default function LeadDetail() {
 
               <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4">
                 <h4 className="text-sm font-bold text-sky-900">Generate latest client and payment agreements</h4>
-                <p className="mt-1 text-xs text-slate-600">Use the latest Global agreement PDFs with these payment details. Agreements already sent for signing are kept unchanged.</p>
+                <p className="mt-1 text-xs text-slate-600">Use the latest Global agreement PDFs with these payment details. Agreements already signed or sent for signing are kept unchanged.</p>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
                   {[
                     ['paymentCurrency', 'Agreed payment currency'],
@@ -2434,10 +2465,13 @@ export default function LeadDetail() {
                         {catDocs.map(doc => {
                           const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
                           const agreementKind = cat === 'Client Agreement' ? 'client' : cat === 'Payment Agreement' ? 'payment' : '';
-                          const syncError = doc.digio?.syncError || doc.digio?.pdfSyncError || (agreementKind && agreementSyncErrors[agreementKind]);
-                          const signedDoc = isAgreement && !doc.sourceDigioId && doc.digio?.documentId
-                            ? catDocs.find(item => item.sourceDigioId === doc.digio.documentId)
+                          const manualAgreement = isAgreement && manualAgreementFlow;
+                          const syncError = !manualAgreement && (doc.digio?.syncError || doc.digio?.pdfSyncError || (agreementKind && agreementSyncErrors[agreementKind]));
+                          const signedDoc = isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId
+                            ? (doc.manualSigning?.signedDocumentId && catDocs.find(item => item._id === doc.manualSigning.signedDocumentId))
+                              || (doc.digio?.documentId && catDocs.find(item => item.sourceDigioId === doc.digio.documentId))
                             : null;
+                          const baseAgreementDoc = catDocs.find(item => !item.sourceDigioId && !item.sourceAgreementId && item.gridFsId);
                           const downloadDoc = signedDoc || doc;
                           return (
                             <li key={doc._id} className="flex items-center justify-between group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
@@ -2454,9 +2488,9 @@ export default function LeadDetail() {
                                 </a>
                                 {signedDoc && <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Signed PDF</span>}
                                 {!signedDoc && syncError && <span className="ml-2 shrink-0 text-[10px] font-semibold text-rose-700" title={syncError}>Sync issue · hover for details</span>}
-                                {!signedDoc && !syncError && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
+                                {!manualAgreement && !signedDoc && !syncError && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
                               </div>
-                              {isAgreement && !doc.sourceDigioId && !!doc.gridFsId && doc._id === catDocs.find(item => !item.sourceDigioId && item.gridFsId)?._id && (
+                              {isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId && !!doc.gridFsId && doc._id === baseAgreementDoc?._id && (
                                 <div className="flex shrink-0 items-center gap-2">
                                   {signedDoc ? (
                                     <span className="text-xs font-semibold text-emerald-700">Both signatures complete</span>
@@ -2465,9 +2499,9 @@ export default function LeadDetail() {
                                       <button type="button" disabled={!!signingKind}
                                         onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
                                         className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                        {signingKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Starting eSign...' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
+                                        {signingKind === agreementKind ? (manualAgreement ? 'Preparing manual sign...' : 'Starting eSign...') : manualAgreement ? 'Sign manually' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
                                       </button>
-                                      {doc.digio?.documentId && (
+                                      {!manualAgreement && doc.digio?.documentId && (
                                         <button type="button" disabled={!!syncingAgreementKind} onClick={async () => {
                                           const kind = cat === 'Client Agreement' ? 'client' : 'payment';
                                           setSyncingAgreementKind(kind);
@@ -2481,7 +2515,7 @@ export default function LeadDetail() {
                                           }
                                         }} className="text-xs font-semibold text-sky-700 disabled:opacity-50">{syncingAgreementKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Checking...' : doc.digio?.status === 'not_found' ? 'Retry status' : 'Refresh status'}</button>
                                       )}
-                                      {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
+                                      {!manualAgreement && doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
                                     </>
                                   )}
                                 </div>
@@ -3945,6 +3979,16 @@ export default function LeadDetail() {
           </div>
         </div>
       )}
+
+      <ManualAgreementSignatureModal
+        open={!!manualSigningKind}
+        kind={manualSigningKind}
+        country={clientAddressCountry(lead)}
+        clientName={lead?.fullName || `${lead?.firstName || ''} ${lead?.lastName || ''}`.trim() || 'Client'}
+        consultantName={user?.name || user?.email || 'Pangaea Pathways'}
+        onClose={() => setManualSigningKind('')}
+        onSubmit={completeManualAgreementSigning}
+      />
 
     </div>
   );

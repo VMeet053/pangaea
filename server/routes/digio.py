@@ -1,4 +1,5 @@
 import base64
+import io
 import os
 import re
 import time
@@ -8,7 +9,11 @@ import requests
 import gridfs
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+from PIL import Image
 
 from middleware.auth import get_current_user, get_lead_scope_query
 from utils.db import db
@@ -45,12 +50,113 @@ def _document(lead, kind):
     if kind not in CATEGORIES:
         raise HTTPException(status_code=404, detail="Unknown agreement.")
     doc = db.documents.find_one(
-        {"leadId": lead["_id"], "category": CATEGORIES[kind], "sourceDigioId": {"$exists": False}},
+        {"leadId": lead["_id"], "category": CATEGORIES[kind],
+         "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}},
         sort=[("uploadedAt", -1)],
     )
     if not doc:
         raise HTTPException(status_code=404, detail="Save the filled agreement before signing.")
     return doc, agreement_bytes(doc)
+
+
+def _client_address_country(lead):
+    addresses = [address for address in (lead.get("addresses") or []) if isinstance(address, dict)]
+    address = next((item for item in addresses if item.get("isDefault")), None)
+    address = address or next((item for item in addresses if item.get("isPreferred")), None)
+    address = address or (addresses[0] if addresses else {})
+    return str(address.get("country") or lead.get("addressCountry") or lead.get("country") or "").strip()
+
+
+def _is_india_country(country):
+    normalized = re.sub(r"[^a-z]", "", str(country or "").casefold())
+    return normalized in {"india", "ind", "in", "republicofindia"}
+
+
+def _decode_signature_image(data_url, label):
+    match = re.fullmatch(r"data:image/(png|jpeg);base64,([A-Za-z0-9+/=\r\n]+)", str(data_url or ""))
+    if not match:
+        raise HTTPException(status_code=400, detail=f"{label} must be a PNG or JPG signature image.")
+    try:
+        image_bytes = base64.b64decode(match.group(2), validate=True)
+        if not image_bytes or len(image_bytes) > 2 * 1024 * 1024:
+            raise ValueError("image size")
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            if image.format not in {"PNG", "JPEG"} or image.width < 2 or image.height < 2 or image.width * image.height > 16_000_000:
+                raise ValueError("image dimensions")
+            image.verify()
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            normalized = image.convert("RGBA")
+        alpha = normalized.getchannel("A")
+        if alpha.getextrema() == (255, 255):
+            grayscale = normalized.convert("RGB").convert("L")
+            normalized.putalpha(grayscale.point(lambda shade: 0 if shade >= 248 else 255))
+        bounds = normalized.getchannel("A").getbbox()
+        if not bounds:
+            raise ValueError("empty signature")
+        left, top, right, bottom = bounds
+        padding = 12
+        normalized = normalized.crop((max(0, left - padding), max(0, top - padding), min(normalized.width, right + padding), min(normalized.height, bottom + padding)))
+        normalized_bytes = io.BytesIO()
+        normalized.save(normalized_bytes, format="PNG", optimize=True)
+        return normalized_bytes.getvalue()
+    except Exception:
+        raise HTTPException(status_code=400, detail=f"{label} is not a valid PNG or JPG image.")
+
+
+def _clamp(value, minimum, maximum, default):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
+
+
+def _stamp_manual_signatures(kind, pdf_bytes, client_signature, consultant_signature, client_placement, consultant_placement):
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    if not reader.pages:
+        raise HTTPException(status_code=400, detail="The agreement PDF has no pages.")
+    try:
+        coordinates = signature_coordinates(kind, pdf_bytes, "manual-client", "manual-consultant")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Cannot place signatures in this PDF. Generate the latest agreement and retry.")
+
+    writer = PdfWriter()
+    writer.clone_document_from_reader(reader)
+    for signer_key, signature_bytes, placement in (
+        ("manual-client", client_signature, client_placement),
+        ("manual-consultant", consultant_signature, consultant_placement),
+    ):
+        page_number = int(next(iter(coordinates[signer_key])))
+        rect = coordinates[signer_key][str(page_number)][0]
+        page = writer.pages[page_number - 1]
+        page_width = float(page.mediabox.width)
+        page_height = float(page.mediabox.height)
+        box_width = rect["urx"] - rect["llx"]
+        box_height = rect["ury"] - rect["lly"]
+        scale = _clamp(placement.get("scale"), 0.5, 1.1, 0.9)
+        offset_x = _clamp(placement.get("xOffset"), -18, 18, 0)
+        offset_y = _clamp(placement.get("yOffset"), -18, 18, 0)
+        image = ImageReader(io.BytesIO(signature_bytes))
+        image_width, image_height = image.getSize()
+        max_width = box_width * scale
+        max_height = box_height * 0.92 * scale
+        draw_width = min(max_width, max_height * image_width / image_height)
+        draw_height = draw_width * image_height / image_width
+        x = rect["llx"] + (box_width - draw_width) / 2 + offset_x
+        y = rect["lly"] + (box_height - draw_height) / 2 + offset_y
+        x = max(rect["llx"], min(x, rect["urx"] - draw_width))
+        y = max(rect["lly"], min(y, rect["ury"] - draw_height))
+
+        overlay = io.BytesIO()
+        layer = canvas.Canvas(overlay, pagesize=(page_width, page_height))
+        layer.drawImage(image, x, y, width=draw_width, height=draw_height, mask="auto")
+        layer.save()
+        overlay.seek(0)
+        page.merge_page(PdfReader(overlay).pages[0])
+
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
 
 
 def _signing_contact(lead):
@@ -156,6 +262,17 @@ class PrepareAgreementRequest(BaseModel):
     regenerate: bool = False
 
 
+class ManualAgreementSignRequest(BaseModel):
+    clientSignature: str
+    consultantSignature: str
+    clientName: str = ""
+    consultantName: str = ""
+    clientConfirmed: bool = False
+    consultantConfirmed: bool = False
+    clientPlacement: dict = Field(default_factory=dict)
+    consultantPlacement: dict = Field(default_factory=dict)
+
+
 @router.post("/lead/{lead_id}/prepare")
 def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
@@ -167,10 +284,11 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
     for kind, category in CATEGORIES.items():
         existing = db.documents.find_one(
             {"leadId": lead["_id"], "category": category, "gridFsId": {"$exists": True},
-             "sourceDigioId": {"$exists": False}},
+             "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}},
             sort=[("uploadedAt", -1)],
         )
-        if existing and (not payment.regenerate or existing.get("digio")):
+        manually_signed = (existing or {}).get("manualSigning", {}).get("status") == "completed"
+        if existing and (not payment.regenerate or existing.get("digio") or manually_signed):
             preserved.append(category)
             continue
         filename = f"{kind}-agreement-{lead_id}.pdf"
@@ -193,6 +311,9 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
 def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
     doc, pdf_bytes = _document(lead, kind)
+    client_country = _client_address_country(lead)
+    if client_country and not _is_india_country(client_country):
+        return {"method": "manual", "manualRequired": True, "clientCountry": client_country}
     existing = doc.get("digio") or {}
     if existing.get("documentId") and str(existing.get("status") or "").casefold() != "not_found":
         return {"documentId": existing["documentId"], "identifier": existing.get("identifier"),
@@ -275,10 +396,63 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
             "senderEmail": sender_identifier, "reused": False}
 
 
+@router.post("/lead/{lead_id}/{kind}/manual-sign")
+def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSignRequest, current_user=Depends(get_current_user)):
+    lead = _lead(lead_id, current_user)
+    client_country = _client_address_country(lead)
+    if not client_country or _is_india_country(client_country):
+        raise HTTPException(status_code=400, detail="Manual signatures are enabled for client addresses outside India.")
+    if not payload.clientConfirmed or not payload.consultantConfirmed:
+        raise HTTPException(status_code=400, detail="Confirm both authorised signatures before completing the agreement.")
+
+    base_document, pdf_bytes = _document(lead, kind)
+    existing_signed = db.documents.find_one({"leadId": lead["_id"], "sourceAgreementId": base_document["_id"]})
+    if existing_signed and existing_signed.get("gridFsId"):
+        return {
+            "status": "completed", "signedDocumentId": str(existing_signed["_id"]),
+            "signedDocumentName": existing_signed.get("originalFileName"), "reused": True,
+        }
+    client_signature = _decode_signature_image(payload.clientSignature, "Client signature")
+    consultant_signature = _decode_signature_image(payload.consultantSignature, "Pangaea consultant signature")
+    signed_pdf = _stamp_manual_signatures(
+        kind, pdf_bytes, client_signature, consultant_signature,
+        payload.clientPlacement, payload.consultantPlacement,
+    )
+
+    signed_name = f"signed-{kind}-agreement-{lead['_id']}-{int(time.time())}.pdf"
+    grid_id = gridfs.GridFS(db).put(signed_pdf, filename=signed_name, content_type="application/pdf")
+    signed_record = {
+        "leadId": lead["_id"], "name": f"Signed {CATEGORIES[kind]}",
+        "category": CATEGORIES[kind], "originalFileName": signed_name,
+        "gridFsId": grid_id, "sourceAgreementId": base_document["_id"],
+        "signatureMethod": "manual", "signatureNames": {
+            "client": str(payload.clientName or lead.get("fullName") or "Client").strip()[:120],
+            "consultant": str(payload.consultantName or current_user.get("name") or "Pangaea Pathways").strip()[:120],
+        },
+        "signedAt": datetime.now(timezone.utc),
+        "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
+    }
+    signed_document_id = db.documents.insert_one(signed_record).inserted_id
+
+    db.documents.update_one({"_id": base_document["_id"]}, {"$set": {
+        "manualSigning": {
+            "status": "completed", "signedDocumentId": signed_document_id,
+            "signedAt": datetime.now(timezone.utc), "signedBy": ObjectId(current_user["_id"]),
+            "clientName": signed_record["signatureNames"]["client"],
+            "consultantName": signed_record["signatureNames"]["consultant"],
+            "clientCountry": client_country,
+        }
+    }})
+    return {"status": "completed", "signedDocumentId": str(signed_document_id), "signedDocumentName": signed_name}
+
+
 @router.post("/lead/{lead_id}/{kind}/sync")
 def sync_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
     doc, _ = _document(lead, kind)
+    client_country = _client_address_country(lead)
+    if client_country and not _is_india_country(client_country):
+        raise HTTPException(status_code=400, detail="This client address uses manual signatures, not Digio.")
     document_id = (doc.get("digio") or {}).get("documentId")
     if not document_id or not re.fullmatch(r"DID[A-Za-z0-9]+", document_id):
         raise HTTPException(status_code=404, detail="No valid Digio signing request exists.")
