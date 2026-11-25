@@ -182,7 +182,13 @@ def get_all_invoices(current_user = Depends(get_current_user)):
     expected_currency = {"australia": "AUD", "india": "INR"}.get(user_country)
     if not is_global and not user_country:
         return []
-    cursor = db.invoices.find().sort("createdAt", -1)
+    invoice_query = {}
+    if current_user.get("activeBranchId"):
+        visible_lead_ids = [lead["_id"] for lead in db.leads.find(get_lead_scope_query(current_user), {"_id": 1})]
+        if not visible_lead_ids:
+            return []
+        invoice_query["leadId"] = {"$in": visible_lead_ids}
+    cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
     invs = []
     for inv in cursor:
         issuer_country = inv.get("issuerCountry")

@@ -32,7 +32,7 @@ def get_branches(current_user=Depends(get_current_user)):
     if role == "CEO":
         cursor = db.branches.find().sort("country", 1)
     elif role == "DIRECTOR":
-        branch_id = current_user.get("branchId")
+        branch_id = current_user.get("assignedBranchId", current_user.get("branchId"))
         if branch_id:
             try:
                 cursor = db.branches.find({"_id": ObjectId(branch_id)})
@@ -41,7 +41,7 @@ def get_branches(current_user=Depends(get_current_user)):
         else:
             cursor = db.branches.find({"country": current_user.get("country")}).sort("name", 1)
     elif role == "HR":
-        branch_id = current_user.get("branchId")
+        branch_id = current_user.get("assignedBranchId", current_user.get("branchId"))
         if branch_id:
             try:
                 cursor = db.branches.find({"_id": ObjectId(branch_id)})
@@ -51,8 +51,8 @@ def get_branches(current_user=Depends(get_current_user)):
             cursor = db.branches.find({"country": current_user.get("country")}).sort("name", 1)
         else:
             cursor = db.branches.find().sort("country", 1)
-    elif role == "BRANCH_ADMIN":
-        branch_id = current_user.get("branchId")
+    elif role in ("BRANCH_ADMIN", "ADMIN"):
+        branch_id = current_user.get("assignedBranchId", current_user.get("branchId"))
         if branch_id:
             try:
                 cursor = db.branches.find({"_id": ObjectId(branch_id)})
@@ -60,8 +60,10 @@ def get_branches(current_user=Depends(get_current_user)):
                 cursor = db.branches.find({"_id": branch_id})
         else:
             return []
+    elif current_user.get("accessRoleId") and current_user.get("country"):
+        cursor = db.branches.find({"country": current_user["country"]}).sort("name", 1)
     else:
-        cursor = db.branches.find()
+        cursor = db.branches.find({"_id": {"$exists": False}})
 
     branches = []
     for b in cursor:

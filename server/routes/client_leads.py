@@ -120,6 +120,9 @@ def _ensure_indexes():
 
 
 def _branch_ids_for_user(user: dict) -> list[ObjectId]:
+    active_branch_id = user.get("activeBranchId")
+    if active_branch_id and ObjectId.is_valid(str(active_branch_id)):
+        return [ObjectId(str(active_branch_id))]
     if user.get("role") == "CEO":
         return [branch["_id"] for branch in db.branches.find({}, {"_id": 1})]
     branch_id = user.get("branchId")

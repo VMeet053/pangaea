@@ -135,6 +135,40 @@
   white-space: nowrap;
 }
 
+.layout-branch-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: min(360px, 38vw);
+  min-height: 34px;
+  padding: 3px 10px;
+  border: 1px solid #bae6fd;
+  border-radius: 9999px;
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: 0.75rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.layout-branch-switcher > span,
+.layout-branch-switcher select {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout-branch-switcher select {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
 .layout-shortcut-menu {
   position: relative;
   z-index: 80;
@@ -498,6 +532,13 @@
   .layout-scope-indicator {
     font-size: 0.65rem;
     padding: 2px 8px;
+  }
+
+  .layout-branch-switcher {
+    max-width: 135px;
+    min-height: 32px;
+    padding: 2px 7px;
+    font-size: 0.65rem;
   }
 
   .layout-content {

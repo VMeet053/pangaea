@@ -55,6 +55,35 @@ def get_current_user(request: Request):
         user["systemRole"] = "MASTER_ADMIN"
         user["role"] = "CEO"
 
+    requested_branch_id = str(request.headers.get("X-Active-Branch") or "").strip()
+    if requested_branch_id:
+        if not ObjectId.is_valid(requested_branch_id):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The selected branch is invalid.")
+        active_branch = db.branches.find_one({"_id": ObjectId(requested_branch_id), "isDeleted": {"$ne": True}}, {"_id": 1, "country": 1})
+        if not active_branch:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The selected branch is no longer available.")
+
+        assigned_branch_id = user.get("branchId")
+        is_ceo = user.get("role") == "CEO"
+        if assigned_branch_id:
+            allowed_branch = str(assigned_branch_id) == requested_branch_id
+        elif is_ceo:
+            allowed_branch = True
+        else:
+            assigned_country = str(user.get("country") or "").strip().casefold()
+            branch_country = str(active_branch.get("country") or "").strip().casefold()
+            allowed_branch = bool(assigned_country and assigned_country == branch_country and user.get("role") in {"DIRECTOR", "HR"})
+            if user.get("accessRoleId") and assigned_country and assigned_country == branch_country:
+                allowed_branch = True
+        if not allowed_branch:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to the selected branch.")
+
+        # Keep the stored assignment separate while allowing existing branch-aware
+        # routes to read the effective branch for this request.
+        user["assignedBranchId"] = assigned_branch_id
+        user["activeBranchId"] = active_branch["_id"]
+        user["branchId"] = active_branch["_id"]
+
     enforce_request_permission(request, user)
 
     return user
@@ -108,6 +137,14 @@ def get_lead_scope_query(current_user: dict) -> dict:
     """Enforce branch permissions within the user's profile country."""
     role = current_user.get("role")
     branch_id = current_user.get("branchId")
+
+    active_branch_id = current_user.get("activeBranchId")
+    if active_branch_id:
+        ids = [ObjectId(str(active_branch_id)), str(active_branch_id)]
+        return {"$or": [
+            {"branchId": {"$in": ids}},
+            {"sharedBranchIds": {"$in": ids}},
+        ]}
 
     if role == "CEO":
         return {}

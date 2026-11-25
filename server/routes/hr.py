@@ -55,6 +55,14 @@ def serialize_breaks(record):
                 pause[key] = pause[key].replace(tzinfo=timezone.utc).isoformat()
 
 
+def _active_branch_user_ids(current_user):
+    branch_id = current_user.get("activeBranchId")
+    if not branch_id:
+        return None
+    branch_ids = [ObjectId(str(branch_id)), str(branch_id)]
+    return [user["_id"] for user in db.users.find({"branchId": {"$in": branch_ids}}, {"_id": 1})]
+
+
 @router.post("/attendance/clock-in")
 def clock_in(current_user=Depends(get_current_user)):
     user_oid = ObjectId(current_user["_id"])
@@ -120,7 +128,8 @@ def list_attendance(current_user: dict = Depends(get_current_user)):
 
     # CEO sees all attendance records
     if current_user["role"] == "CEO":
-        query = {}
+        active_branch_users = _active_branch_user_ids(current_user)
+        query = {"userId": {"$in": active_branch_users}} if active_branch_users is not None else {}
     elif current_user["role"] == "DIRECTOR":
         # Director sees ONLY non-Director users in their branch
         # (Branch Admins, Admins, HR) — NOT other Directors
@@ -180,7 +189,8 @@ def list_leaves(current_user: dict = Depends(get_current_user)):
 
     # CEO sees ALL leave requests (including Directors)
     if current_user["role"] == "CEO":
-        query = {}
+        active_branch_users = _active_branch_user_ids(current_user)
+        query = {"userId": {"$in": active_branch_users}} if active_branch_users is not None else {}
     elif current_user["role"] == "DIRECTOR":
         # Director sees ONLY non-Director users in their branch
         # (Branch Admins, Admins, HR) — NOT other Directors
@@ -248,6 +258,9 @@ def update_leave_status(leave_id: str, payload: dict, current_user: dict = Depen
 
     requester_role = requester.get("role", "")
 
+    if current_user.get("activeBranchId") and str(requester.get("branchId")) != str(current_user["activeBranchId"]):
+        raise HTTPException(status_code=404, detail="Leave request not found in the active branch")
+
     if current_user["role"] == "DIRECTOR":
         # Director can ONLY approve non-Director users in their country
         # Directors cannot approve other Directors' leaves — only CEO can
@@ -300,6 +313,9 @@ def update_attendance_status(record_id: str, payload: dict, current_user: dict =
         raise HTTPException(status_code=404, detail="Requester not found")
 
     requester_role = requester.get("role", "")
+
+    if current_user.get("activeBranchId") and str(requester.get("branchId")) != str(current_user["activeBranchId"]):
+        raise HTTPException(status_code=404, detail="Attendance record not found in the active branch")
 
     if current_user["role"] == "DIRECTOR":
         # Director can ONLY approve non-Director users in their country

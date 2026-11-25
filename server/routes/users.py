@@ -196,7 +196,8 @@ def list_users(current_user=Depends(get_current_user)):
     user_id = current_user["_id"]
 
     if role == "CEO":
-        query = {}
+        active_branch_id = current_user.get("activeBranchId")
+        query = {"branchId": {"$in": [ObjectId(str(active_branch_id)), str(active_branch_id)]}} if active_branch_id else {}
     elif role == "DIRECTOR" and branch_id:
         query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
     elif role == "DIRECTOR":
@@ -237,7 +238,10 @@ def list_directors(current_user=Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="CEO access required")
 
     query = {"role": "DIRECTOR"}
-    if current_user["role"] != "CEO":
+    if current_user.get("activeBranchId"):
+        branch_id = current_user["activeBranchId"]
+        query["branchId"] = {"$in": [ObjectId(str(branch_id)), str(branch_id)]}
+    elif current_user["role"] != "CEO":
         if current_user.get("branchId"):
             query["branchId"] = current_user["branchId"]
         elif current_user.get("country"):
@@ -266,7 +270,10 @@ def list_branch_admins(current_user=Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Access denied")
 
     query = {"role": {"$in": ["BRANCH_ADMIN", "ADMIN"]}}
-    if role == "DIRECTOR" or (current_user.get("accessRoleId") and role != "CEO"):
+    if role == "CEO" and current_user.get("activeBranchId"):
+        branch_id = current_user["activeBranchId"]
+        query["branchId"] = {"$in": [ObjectId(str(branch_id)), str(branch_id)]}
+    elif role == "DIRECTOR" or (current_user.get("accessRoleId") and role != "CEO"):
         branch_id = current_user.get("branchId")
         if branch_id:
             query["branchId"] = branch_id

@@ -579,7 +579,7 @@ def get_me(current_user=Depends(get_current_user)):
         "accessRoleName": current_user.get("accessRoleName"),
         "permissions": current_user.get("permissions"),
         "country": current_user.get("country"),
-        "branchId": str(current_user["branchId"]) if current_user.get("branchId") else None,
+        "branchId": str(current_user.get("assignedBranchId", current_user.get("branchId"))) if current_user.get("assignedBranchId", current_user.get("branchId")) else None,
         "totpEnabled": current_user.get("totpEnabled", False),
         "isActive": current_user.get("isActive", True),
         "hasProfilePhoto": has_profile_photo,

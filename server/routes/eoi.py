@@ -50,6 +50,9 @@ def _check_access(current_user):
 
 def _record_scope(current_user):
     _check_access(current_user)
+    active_branch_id = current_user.get("activeBranchId")
+    if active_branch_id:
+        return {"branchId": str(active_branch_id)}
     # CEO and Directors share the full EOI workspace; general CRM data remains scoped separately.
     if current_user.get("role") in {"CEO", "DIRECTOR"}:
         return {}

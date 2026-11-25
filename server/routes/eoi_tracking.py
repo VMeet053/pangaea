@@ -121,7 +121,7 @@ def _visible_leads(user):
 
 
 def _record_query(user):
-    if user.get("role") in {"CEO", "DIRECTOR"}:
+    if user.get("role") in {"CEO", "DIRECTOR"} and not user.get("activeBranchId"):
         return {}
 
     lead_ids = [lead["_id"] for lead in _visible_leads(user)]
@@ -1430,7 +1430,9 @@ async def confirm_skillselect_update(record_id: str, file: UploadFile = File(...
 
 def _refresh_daily(user):
     today_key = _now().date().isoformat()
-    if user.get("role") == "CEO":
+    if user.get("activeBranchId"):
+        scope_key = f"branch:{user.get('activeBranchId')}"
+    elif user.get("role") == "CEO":
         scope_key = "ceo"
     elif user.get("branchId"):
         scope_key = f"branch:{user.get('branchId')}"
@@ -1492,10 +1494,14 @@ def _validate_assignee(assignee_id, current_user):
     target = db.users.find_one({"_id": target_id, "isActive": {"$ne": False}})
     if not target:
         raise HTTPException(status_code=400, detail="The selected staff member is unavailable.")
-    if current_user.get("role") == "CEO":
+    if current_user.get("role") == "CEO" and not current_user.get("activeBranchId"):
         return target
     same_branch = current_user.get("branchId") and str(target.get("branchId")) == str(current_user.get("branchId"))
     same_country = current_user.get("country") and (target.get("country") or "").casefold() == (current_user.get("country") or "").casefold()
+    if current_user.get("activeBranchId"):
+        if not same_branch:
+            raise HTTPException(status_code=403, detail="You can only assign this EOI to staff in the active branch.")
+        return target
     if str(target["_id"]) != str(current_user["_id"]) and not same_branch and not same_country:
         raise HTTPException(status_code=403, detail="You can only assign this EOI to staff in your branch or country.")
     return target

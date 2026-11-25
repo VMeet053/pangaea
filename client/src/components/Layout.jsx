@@ -31,7 +31,7 @@ const SHORTCUTS = [
 ];
 
 export default function Layout() {
-  const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission } = useAuth();
+  const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission, accessibleBranches, activeBranchId, switchActiveBranch } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
@@ -42,6 +42,7 @@ export default function Layout() {
   const shortcutsRef = useRef(null);
   const profileMenuRef = useRef(null);
   const canSeeAnnouncements = !isMasterAdmin && hasPermission('announcements', 'list');
+  const activeBranch = accessibleBranches.find(branch => String(branch._id) === String(activeBranchId));
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
@@ -444,10 +445,21 @@ export default function Layout() {
             </h2>
           </div>
           <div className="layout-header-right">
-            {!isMasterAdmin && <span className="layout-scope-indicator">
-              <Globe size={14} aria-hidden="true" />
-              {isCEO ? 'Global Access' : user?.country || 'Unknown Country'}
-            </span>}
+            <div className="layout-branch-switcher" title={activeBranch ? `${activeBranch.name}${activeBranch.country ? ` · ${activeBranch.country}` : ''}` : 'Branch access'}>
+              {activeBranch ? <Building2 size={14} aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}
+              {accessibleBranches.length > 1 || isCEO ? <select
+                aria-label="Active branch"
+                value={activeBranchId || ''}
+                onChange={event => switchActiveBranch(event.target.value)}
+              >
+                {isCEO && <option value="">Global Access · All branches</option>}
+                {accessibleBranches.map(branch => <option key={branch._id} value={branch._id}>
+                  {[branch.name, branch.city, branch.country].filter(Boolean).join(' · ')}
+                </option>)}
+              </select> : <span>
+                {activeBranch?.name || (isCEO ? 'Global Access' : user?.country || 'Unknown Country')}
+              </span>}
+            </div>
             {!isMasterAdmin && <div className="layout-shortcut-menu" ref={shortcutsRef}>
               <button
                 type="button"
