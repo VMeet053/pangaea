@@ -1,4 +1,5 @@
-import { ExternalLink, Link2, Mail } from 'lucide-react';
+import { useState } from 'react';
+import { ExternalLink, Link2, Mail, Search, X } from 'lucide-react';
 
 const LINK_GROUPS = [
   {
@@ -82,19 +83,51 @@ const LINK_GROUPS = [
 ];
 
 export default function UsefulLinks() {
+  const [searchQuery, setSearchQuery] = useState('');
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleGroups = LINK_GROUPS.map(group => {
+    const groupMatches = normalizedQuery && group.title.toLowerCase().includes(normalizedQuery);
+    return {
+      ...group,
+      links: groupMatches
+        ? group.links
+        : group.links.filter(item => `${item.name} ${item.url}`.toLowerCase().includes(normalizedQuery)),
+    };
+  }).filter(group => group.links.length > 0);
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <header className="flex items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
-          <Link2 size={24} aria-hidden="true" />
-        </span>
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Useful Links</h1>
-          <p className="mt-1 text-sm text-slate-500">Quick access to government, visa and skills assessment resources.</p>
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+            <Link2 size={24} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold text-slate-900">Useful Links</h1>
+            <p className="mt-1 text-sm text-slate-500">Quick access to government, visa and skills assessment resources.</p>
+          </div>
+        </div>
+        <div className="relative w-full sm:w-72 lg:w-80">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={event => setSearchQuery(event.target.value)}
+            placeholder="Search useful links..."
+            aria-label="Search useful links"
+            autoComplete="off"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
+          />
+          {searchQuery && <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Clear link search"
+            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+          ><X size={15} aria-hidden="true" /></button>}
         </div>
       </header>
 
-      {LINK_GROUPS.map((group, index) => (
+      {visibleGroups.length ? visibleGroups.map((group, index) => (
         <section key={group.title} className="space-y-3" aria-labelledby={`useful-links-group-${index}`}>
           <h2 id={`useful-links-group-${index}`} className="text-lg font-semibold text-slate-800">{group.title}</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -117,7 +150,9 @@ export default function UsefulLinks() {
             })}
           </div>
         </section>
-      ))}
+      )) : <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500" role="status">
+        No useful links found for “{searchQuery.trim()}”.
+      </p>}
     </div>
   );
 }
