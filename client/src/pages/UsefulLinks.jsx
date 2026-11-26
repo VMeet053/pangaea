@@ -12,6 +12,11 @@ const LINK_GROUPS = [
       { name: 'Skilled occupation list', url: 'https://immi.homeaffairs.gov.au/visas/working-in-australia/skill-occupation-list' },
       { name: 'Global visa processing times', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-processing-times/global-visa-processing-times' },
       { name: 'Home Affairs complaints, compliments and suggestions', url: 'https://www.homeaffairs.gov.au/help-and-support/departmental-forms/online-forms/complaints-compliments-and-suggestions' },
+      { name: 'ANZSCO search', url: 'https://www.anzscosearch.com/search/' },
+      { name: 'Administrative Review Tribunal (ART)', url: 'https://www.art.gov.au/' },
+      { name: 'Federal Circuit and Family Court of Australia', url: 'https://www.fcfcoa.gov.au/' },
+      { name: 'Skills assessment authorities', url: 'https://immi.homeaffairs.gov.au/visas/working-in-australia/skills-assessment/assessing-authorities' },
+      { name: 'CRICOS course search', url: 'https://cricos.education.gov.au/' },
     ],
   },
   {
