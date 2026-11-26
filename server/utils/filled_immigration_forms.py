@@ -7,17 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from pypdf import PdfReader, PdfWriter
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 
 FORM_PDF_DIR = Path(__file__).resolve().parents[1] / "assets" / "immigration-forms"
 
-# Answer-key -> official PDF field name. Unmapped answers are included in a
-# continuation page appended to the original PDF so no client-entered detail is lost.
+# Answer-key -> official PDF field name. Only mapped answers are written into the official PDF.
 FORM_FIELD_MAPS: dict[str, dict[str, str]] = {
     "1002": {
         "parentFamilyName": "ap.name fam", "parentGivenNames": "ap.name giv 01",
@@ -293,11 +287,9 @@ def _button_states(field: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(states))
 
 
-def _answer_map(form_type: str, answers: dict[str, Any], fields: dict[str, Any]) -> tuple[dict[str, str], set[str], dict[str, list[str]]]:
+def _answer_map(form_type: str, answers: dict[str, Any], fields: dict[str, Any]) -> dict[str, str]:
     direct = FORM_FIELD_MAPS.get(form_type, {})
     mapped: dict[str, str] = {}
-    consumed: set[str] = set()
-    answer_fields: dict[str, list[str]] = {}
     for answer_key, value in answers.items():
         target = direct.get(answer_key)
         choice_override = None
@@ -309,19 +301,11 @@ def _answer_map(form_type: str, answers: dict[str, Any], fields: dict[str, Any])
                 "document_2": r"identity|passport|driver|licen[cs]e|id card|signature",
                 "document_3": r"sole responsibility|sole respons|court order|travel order|legal order",
             }
-            checked_any = False
             for suffix, pattern in document_patterns.items():
                 if re.search(pattern, text_value):
                     field_name = f"{prefix}.{suffix}"
                     if field_name in fields:
                         mapped[field_name] = "/on"
-                        checked_any = True
-            if checked_any:
-                consumed.add(answer_key)
-                answer_fields[answer_key] = [
-                    f"{prefix}.{suffix}" for suffix, pattern in document_patterns.items()
-                    if re.search(pattern, text_value) and f"{prefix}.{suffix}" in fields
-                ]
             continue
         if form_type == "956a" and answer_key == "recipientTitle" and _normal(_text(value)) == "other":
             target = "ar.title other"
@@ -358,15 +342,10 @@ def _answer_map(form_type: str, answers: dict[str, Any], fields: dict[str, Any])
                 "date of birth": f"m{child_index}.dob", "passport country": f"m{child_index}.pass cntry",
                 "passport number": f"m{child_index}.pass no",
             }
-            added = False
             for label, child_field in keys.items():
                 text_value = parts.get(label)
                 if text_value and child_field in fields:
                     mapped[child_field] = _pdf_date(text_value)
-                    added = True
-            if added:
-                consumed.add(answer_key)
-                answer_fields[answer_key] = [field for field in keys.values() if field in mapped]
             continue
         if not target:
             if form_type in CHARACTER_MAPS:
@@ -430,74 +409,21 @@ def _answer_map(form_type: str, answers: dict[str, Any], fields: dict[str, Any])
         else:
             continue
         mapped[target] = raw
-        consumed.add(answer_key)
-        answer_fields[answer_key] = [target]
-    return mapped, consumed, answer_fields
-
-
-def _answer_label(key: str) -> str:
-    return re.sub(r"(?<!^)(?=[A-Z])", " ", key).replace("_", " ").strip().capitalize()
-
-
-def _make_continuation(form_type: str, answers: dict[str, Any], unmapped: set[str]) -> bytes | None:
-    rows = [(key, _text(value)) for key, value in answers.items() if key in unmapped and _text(value)]
-    if not rows:
-        return None
-    output = io.BytesIO()
-    styles = getSampleStyleSheet()
-    title_style = styles["Title"]
-    title_style.textColor = colors.HexColor("#0b3b63")
-    body = styles["BodyText"]
-    body.fontName = "Helvetica"
-    body.fontSize = 9
-    body.leading = 12
-    story = [Paragraph(f"Form {form_type} — additional CRM answers", title_style), Spacer(1, 6 * mm)]
-    story.append(Paragraph("These answers did not have a matching fillable field in the supplied official PDF. They are included here as a continuation so the entered information is preserved with the form.", body))
-    story.append(Spacer(1, 5 * mm))
-    for key, value in rows:
-        escaped_value = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
-        story.append(Paragraph(f"<b>{_answer_label(key)}</b>", body))
-        story.append(Paragraph(escaped_value, body))
-        story.append(Spacer(1, 3 * mm))
-    doc = SimpleDocTemplate(output, pagesize=A4, rightMargin=18 * mm, leftMargin=18 * mm, topMargin=17 * mm, bottomMargin=17 * mm)
-    doc.build(story)
-    return output.getvalue()
+    return mapped
 
 
 def fill_official_immigration_pdf(form_type: str, answers: dict[str, Any]) -> bytes:
-    """Return the supplied official form with mapped fields filled and unmatched data attached."""
+    """Return the supplied official form PDF with CRM answers mapped into its fields."""
     template_path = FORM_PDF_DIR / f"{form_type}.pdf"
     if form_type not in FORM_FIELD_MAPS or not template_path.is_file():
         raise ValueError("This official form PDF is not available.")
     source = template_path.read_bytes()
     reader = PdfReader(io.BytesIO(source))
     fields = reader.get_fields() or {}
-    values, consumed, answer_fields = _answer_map(form_type, answers, fields)
+    values = _answer_map(form_type, answers, fields)
     writer = PdfWriter(clone_from=reader)
     if values:
         writer.update_page_form_field_values(None, values, auto_regenerate=True)
-    continuation_answers = set(answers) - consumed
-    if form_type == "1229":
-        continuation_answers.update(key for key in consumed if key in {"parent1Documents", "parent2Documents"})
-    for key in consumed:
-        value = answers.get(key)
-        if not isinstance(value, str):
-            continue
-        if len(value) > 120 or "\n" in value:
-            continuation_answers.add(key)
-            continue
-        for field_name in answer_fields.get(key, []):
-            field = fields.get(field_name, {})
-            max_length = field.get("/MaxLen")
-            try:
-                if max_length and len(value) > int(max_length):
-                    continuation_answers.add(key)
-                    break
-            except (TypeError, ValueError):
-                continue
-    continuation = _make_continuation(form_type, answers, continuation_answers)
-    if continuation:
-        writer.append(PdfReader(io.BytesIO(continuation)))
     output = io.BytesIO()
     writer.write(output)
     return output.getvalue()
