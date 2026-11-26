@@ -43,6 +43,7 @@ export default function Layout() {
   const profileMenuRef = useRef(null);
   const canSeeAnnouncements = !isMasterAdmin && hasPermission('announcements', 'list');
   const activeBranch = accessibleBranches.find(branch => String(branch._id) === String(activeBranchId));
+  const canSwitchBranches = accessibleBranches.length > 1 || isCEO;
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
@@ -445,20 +446,27 @@ export default function Layout() {
             </h2>
           </div>
           <div className="layout-header-right">
-            <div className="layout-branch-switcher" title={activeBranch ? `${activeBranch.name}${activeBranch.country ? ` · ${activeBranch.country}` : ''}` : 'Branch access'}>
-              {activeBranch ? <Building2 size={14} aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}
-              {accessibleBranches.length > 1 || isCEO ? <select
+            <div className="layout-branch-switcher" title={activeBranch ? `${activeBranch.name}${activeBranch.country ? ` · ${activeBranch.country}` : ''}` : isCEO ? 'Global access across all branches' : 'Branch access'}>
+              <span className="layout-branch-switcher-icon" aria-hidden="true">
+                {activeBranch ? <Building2 size={16} /> : <Globe size={16} />}
+              </span>
+              <div className="layout-branch-switcher-copy">
+                <span className="layout-branch-switcher-label">{activeBranch ? 'ACTIVE BRANCH' : isCEO ? 'GLOBAL ACCESS' : 'BRANCH ACCESS'}</span>
+                {canSwitchBranches ? <select
                 aria-label="Active branch"
                 value={activeBranchId || ''}
                 onChange={event => switchActiveBranch(event.target.value)}
+                className="layout-branch-switcher-select"
               >
-                {isCEO && <option value="">Global Access · All branches</option>}
+                {isCEO && <option value="">All branches</option>}
                 {accessibleBranches.map(branch => <option key={branch._id} value={branch._id}>
                   {[branch.name, branch.city, branch.country].filter(Boolean).join(' · ')}
                 </option>)}
-              </select> : <span>
-                {activeBranch?.name || (isCEO ? 'Global Access' : user?.country || 'Unknown Country')}
-              </span>}
+                </select> : <span className="layout-branch-switcher-name">
+                  {activeBranch?.name || (isCEO ? 'Global Access' : user?.country || 'Unknown Country')}
+                </span>}
+              </div>
+              {canSwitchBranches && <ChevronDown className="layout-branch-switcher-chevron" size={15} aria-hidden="true" />}
             </div>
             {!isMasterAdmin && <div className="layout-shortcut-menu" ref={shortcutsRef}>
               <button
