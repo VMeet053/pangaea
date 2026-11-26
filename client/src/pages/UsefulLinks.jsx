@@ -20,6 +20,52 @@ const LINK_GROUPS = [
     ],
   },
   {
+    title: 'Australian skills assessment authorities',
+    links: [
+      { name: 'AACA - Architects Accreditation Council of Australia', url: 'http://www.aaca.org.au' },
+      { name: 'AASW - Australian Association of Social Workers', url: 'http://www.aasw.asn.au' },
+      { name: 'ACECQA - Australian Children’s Education and Care Quality Authority', url: 'https://www.acecqa.gov.au/' },
+      { name: 'ACPSEM - Australasian College of Physical Scientists and Engineers in Medicine', url: 'http://www.acpsem.org.au' },
+      { name: 'ACS - Australian Computer Society', url: 'http://www.acs.org.au' },
+      { name: 'ACS - Data Scientist assessments', url: 'http://www.acs.org.au' },
+      { name: 'ADC - Australian Dental Council', url: 'http://www.adc.org.au' },
+      { name: 'AIMS - Australian Institute of Medical Scientists', url: 'http://www.aims.org.au' },
+      { name: 'AIQS - Australian Institute of Quantity Surveyors', url: 'http://www.aiqs.com.au' },
+      { name: 'AITSL - Australian Institute for Teaching and School Leadership', url: 'http://www.aitsl.edu.au' },
+      { name: 'AMSA - Australian Maritime Safety Authority', url: 'http://www.amsa.gov.au' },
+      { name: 'ANMAC - Australian Nursing and Midwifery Accreditation Council', url: 'http://www.anmac.org.au' },
+      { name: 'ANZSNM - Australian and New Zealand Society of Nuclear Medicine', url: 'http://www.anzsnm.org.au' },
+      { name: 'AOAC - Australasian Osteopathic Accreditation Council', url: 'http://www.osteopathiccouncil.org.au' },
+      { name: 'AOPA - Australian Orthotic Prosthetic Association', url: 'https://www.aopa.org.au' },
+      { name: 'APC - Australian Physiotherapy Council', url: 'http://www.physiocouncil.com.au' },
+      { name: 'APharmC - Australian Pharmacy Council', url: 'https://www.pharmacycouncil.org.au' },
+      { name: 'APS - Australian Psychological Society', url: 'http://www.psychology.org.au' },
+      { name: 'ASMIRT - Australian Society of Medical Imaging and Radiation Therapy', url: 'http://www.asmirt.org' },
+      { name: 'AVBC - Australasian Veterinary Boards Council', url: 'http://www.avbc.asn.au' },
+      { name: 'CAANZ - Chartered Accountants Australia and New Zealand', url: 'https://www.charteredaccountantsanz.com/' },
+      { name: 'CASA - Civil Aviation Safety Authority', url: 'http://www.casa.gov.au' },
+      { name: 'CCEA - Council on Chiropractic Education Australasia', url: 'http://www.ccea.com.au' },
+      { name: 'CMBA - Chinese Medicine Board of Australia', url: 'http://www.chinesemedicineboard.gov.au' },
+      { name: 'Community Work Australia', url: 'https://communitywork.org.au' },
+      { name: 'CPAA - CPA Australia', url: 'http://www.cpaaustralia.com.au' },
+      { name: 'DAA - Dietitians Association of Australia', url: 'http://daa.asn.au' },
+      { name: 'Engineers Australia', url: 'http://www.engineersaustralia.org.au' },
+      { name: 'IML - Institute of Managers and Leaders', url: 'https://managersandleaders.com.au/' },
+      { name: 'IPA - Institute of Public Accountants', url: 'http://www.publicaccountants.org.au' },
+      { name: 'ISNSW - Institution of Surveyors NSW', url: 'https://www.surveyors.org.au' },
+      { name: 'MedBA - Medical Board of Australia (AHPRA)', url: 'http://www.ahpra.gov.au' },
+      { name: 'NAATI - National Accreditation Authority for Translators and Interpreters', url: 'http://www.naati.com.au' },
+      { name: 'OCANZ - Optometry Council of Australia and New Zealand', url: 'http://www.ocanz.org' },
+      { name: 'OTC - Occupational Therapy Council of Australia', url: 'http://www.otcouncil.com.au' },
+      { name: 'PodBA - Podiatry Board of Australia', url: 'https://www.podiatryboard.gov.au/' },
+      { name: 'SPA - Speech Pathology Australia', url: 'http://www.speechpathologyaustralia.org.au' },
+      { name: 'TRA - Trades Recognition Australia', url: 'http://tradesrecognitionaustralia.gov.au' },
+      { name: 'TRA - Trades assessments', url: 'http://tradesrecognitionaustralia.gov.au' },
+      { name: 'VETASSESS', url: 'https://www.vetassess.com.au' },
+      { name: 'VETASSESS - Non-trades assessments', url: 'https://www.vetassess.com.au/' },
+    ],
+  },
+  {
     title: 'Indian government links',
     links: [
       { name: 'Passport Seva', url: 'https://www.passportindia.gov.in/psp' },
@@ -37,7 +83,7 @@ export default function UsefulLinks() {
         </span>
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Useful Links</h1>
-          <p className="mt-1 text-sm text-slate-500">Quick access to Australian and Indian government and visa resources.</p>
+          <p className="mt-1 text-sm text-slate-500">Quick access to government, visa and skills assessment resources.</p>
         </div>
       </header>
 
