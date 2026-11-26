@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Clock3, Copy, ExternalLink, Eye, FileText, Inbox, Link2, LoaderCircle, ShieldCheck, X } from 'lucide-react';
+import { Check, Clock3, Copy, ExternalLink, Eye, FileText, Inbox, Link2, LoaderCircle, Mail, ShieldCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
@@ -22,6 +22,11 @@ const AVAILABLE_FORMS = [{
 const formatDate = value => value ? new Date(value).toLocaleString() : '—';
 const statusLabel = status => ({ open: 'Link active', completed: 'Submitted', saved: 'Saved in CRM', revoked: 'Revoked', expired: 'Expired' }[status] || status);
 const answerLabel = value => String(value).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').replace(/\b\d+\b/g, ' $& ').replace(/^./, char => char.toUpperCase()).trim();
+const registeredLeadEmail = lead => {
+  const addresses = Array.isArray(lead?.emailAddresses) ? lead.emailAddresses : [];
+  const preferred = addresses.find(item => item?.isPreferred && item?.emailAddress)?.emailAddress;
+  return String(preferred || lead?.email || addresses.find(item => item?.emailAddress)?.emailAddress || '').trim();
+};
 
 function ShareFormDialog({ form, onClose, onCreated }) {
   const [leads, setLeads] = useState([]);
@@ -31,10 +36,15 @@ function ShareFormDialog({ form, onClose, onCreated }) {
   const [error, setError] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
+  const [emailSent, setEmailSent] = useState(null);
+  const [emailRecipient, setEmailRecipient] = useState('');
+  const [emailMessage, setEmailMessage] = useState('');
   const [copied, setCopied] = useState(false);
+  const selectedClient = leads.find(lead => lead._id === selectedLead);
+  const selectedClientEmail = registeredLeadEmail(selectedClient);
 
   useEffect(() => {
-    axios.get('/api/leads?scope=all&view=lookup').then(response => {
+    axios.get('/api/leads?scope=all&view=email-lookup').then(response => {
       setLeads((response.data || []).filter(lead => !lead.isDeleted));
     }).catch(requestError => {
       setError(requestError.response?.data?.detail || 'Clients could not be loaded. Check your lead access and try again.');
@@ -47,10 +57,13 @@ function ShareFormDialog({ form, onClose, onCreated }) {
     setCreating(true);
     setError('');
     try {
-      const { data } = await axios.post('/api/lead-forms/shares', { leadId: selectedLead, formType: form.formType });
-      const link = `${window.location.origin}/shared/forms#${data.token}`;
+      const { data } = await axios.post('/api/lead-forms/shares', { leadId: selectedLead, formType: form.formType, sendEmail: true });
+      const link = data.shareUrl || `${window.location.origin}/shared/forms#${data.token}`;
       setShareUrl(link);
       setExpiresAt(data.expiresAt);
+      setEmailSent(data.emailSent === true);
+      setEmailRecipient(data.emailRecipient || selectedClientEmail);
+      setEmailMessage(data.emailSent === false ? data.emailMessage || 'The form link was created, but the email could not be sent.' : '');
       onCreated();
     } catch (requestError) {
       setError(requestError.response?.data?.detail || 'The secure form link could not be created.');
@@ -87,21 +100,27 @@ function ShareFormDialog({ form, onClose, onCreated }) {
               {leads.map(lead => <option key={lead._id} value={lead._id}>{lead.fullName || 'Unnamed client'}{lead.leadCode ? ` · ${lead.leadCode}` : ''}</option>)}
             </select>
           </label>
+          {selectedLead && <p className={`text-xs ${selectedClientEmail ? 'text-slate-500' : 'font-medium text-rose-700'}`}>
+            {selectedClientEmail ? <>The secure form link will be emailed to <strong>{selectedClientEmail}</strong>.</> : 'This client has no registered email address. Add a valid email to the client record before sending.'}
+          </p>}
           <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-950">
             Creating a fresh link revokes any unfinished link for this client and form. Previously saved client answers remain in the CRM. The client cannot browse CRM pages or remove the saved form.
           </div>
           {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">{error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-            <button type="submit" disabled={loadingLeads || !selectedLead || creating} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50">
-              {creating && <LoaderCircle size={16} className="animate-spin" />} {creating ? 'Creating…' : 'Create secure link'}
+            <button type="submit" disabled={loadingLeads || !selectedLead || !selectedClientEmail || creating} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50">
+              {creating ? <LoaderCircle size={16} className="animate-spin" /> : <Mail size={16} />} {creating ? 'Sending secure link…' : 'Send link to client'}
             </button>
           </div>
         </form> : <div className="mt-5 space-y-4">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-            <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900"><ShieldCheck size={17} /> Secure client link created</p>
-            <p className="mt-2 text-xs text-emerald-900">Expires {formatDate(expiresAt)}. The token is shown once; save or share this link now.</p>
+            <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900"><ShieldCheck size={17} /> {emailSent ? 'Secure form link sent to client' : 'Secure client link created'}</p>
+            {emailSent
+              ? <p className="mt-2 text-xs text-emerald-900">Sent to {emailRecipient}. The link expires {formatDate(expiresAt)}.</p>
+              : <p className="mt-2 text-xs text-emerald-900">The link expires {formatDate(expiresAt)}. Copy the link below to share it manually.</p>}
           </div>
+          {!emailSent && emailMessage && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950" role="alert">Email could not be sent: {emailMessage}</p>}
           <label className="block space-y-1.5">
             <span className="text-sm font-medium text-slate-700">Private form link</span>
             <input readOnly value={shareUrl} onFocus={event => event.target.select()} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-800" />

@@ -1514,8 +1514,11 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
     ).split()
     projection = {field: 1 for field in summary_fields} if view == "summary" else None
-    if view == "lookup":
+    if view in {"lookup", "email-lookup"}:
         projection = {field: 1 for field in ("fullName", "country", "leadCode", "isDeleted")}
+        if view == "email-lookup":
+            projection["email"] = 1
+            projection.update({"emailAddresses.emailAddress": 1, "emailAddresses.isPreferred": 1})
     elif projection is not None:
         detail_fields = (
             "collegeName college institutionName institution providerName courseName course courseTitle programName qualification "
@@ -1559,13 +1562,21 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
     lead_documents = list(db.leads.find(query, projection).sort("createdAt", -1))
     if module in {"tra", "skill_assessment"}:
         lead_documents = [lead for lead in lead_documents if lead_matches_module(lead, module)]
-    if view == "lookup":
+    if view in {"lookup", "email-lookup"}:
         return [{
             "_id": str(lead["_id"]),
             "fullName": lead.get("fullName"),
             "country": lead.get("country"),
             "leadCode": lead.get("leadCode"),
             "isDeleted": lead.get("isDeleted"),
+            **({
+                "email": lead.get("email"),
+                "emailAddresses": [
+                    {"emailAddress": item.get("emailAddress"), "isPreferred": bool(item.get("isPreferred"))}
+                    for item in (lead.get("emailAddresses") or [])
+                    if isinstance(item, dict) and item.get("emailAddress")
+                ],
+            } if view == "email-lookup" else {}),
         } for lead in lead_documents]
 
     # Resolve owners and branches in batches rather than issuing two queries

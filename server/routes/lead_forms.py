@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+from html import escape
 import json
 import os
 import re
@@ -20,6 +21,8 @@ from pydantic import BaseModel, Field, field_validator
 from middleware.auth import get_current_user, get_lead_scope_query
 from utils.db import db
 from utils.rate_limiter import limiter
+from utils.email_utils import send_reminder_email
+from utils.lead_email import registered_email
 from utils.filled_immigration_forms import fill_official_immigration_pdf
 
 
@@ -73,6 +76,7 @@ _INDEXES_LOCK = threading.Lock()
 class CreateShareRequest(BaseModel):
     leadId: str = Field(min_length=24, max_length=24)
     formType: str = Field(min_length=1, max_length=20)
+    sendEmail: bool = False
 
 
 class FormAnswersRequest(BaseModel):
@@ -263,10 +267,13 @@ def _pdf_response(form_type: str, answers: dict[str, Any]) -> Response:
     )
 
 
-def _find_scoped_lead(lead_id: ObjectId, current_user: dict):
+def _find_scoped_lead(lead_id: ObjectId, current_user: dict, include_email: bool = False):
+    projection = {"_id": 1, "fullName": 1, "leadCode": 1, "branchId": 1}
+    if include_email:
+        projection.update({"email": 1, "emailAddresses.emailAddress": 1, "emailAddresses.isPreferred": 1})
     lead = db.leads.find_one(
         {"_id": lead_id, "isDeleted": {"$ne": True}, **get_lead_scope_query(current_user)},
-        {"_id": 1, "fullName": 1, "leadCode": 1, "branchId": 1},
+        projection,
     )
     if not lead:
         raise HTTPException(status_code=404, detail="Client not found.")
@@ -285,8 +292,12 @@ def create_share(payload: CreateShareRequest, response: Response, current_user=D
     _fernet()
     _ensure_indexes()
     lead_id = ObjectId(payload.leadId)
-    lead = _find_scoped_lead(lead_id, current_user)
+    lead = _find_scoped_lead(lead_id, current_user, include_email=payload.sendEmail)
     now = _now()
+    recipient_email = registered_email(lead) if payload.sendEmail else None
+    public_app_url = os.environ.get("PUBLIC_APP_URL", "https://crm.pangaeapathways.com").strip().rstrip("/")
+    if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::\d{1,5})?", public_app_url):
+        raise HTTPException(status_code=503, detail="The public CRM link URL is not configured correctly.")
 
     # A newly generated link replaces any unfinished links for this client/form.
     db.leadFormShares.update_many(
@@ -296,10 +307,11 @@ def create_share(payload: CreateShareRequest, response: Response, current_user=D
 
     token = secrets.token_urlsafe(32)
     expires_at = now + timedelta(days=SHARE_EXPIRY_DAYS)
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
     db.leadFormShares.insert_one({
         "leadId": lead_id,
         "formType": payload.formType,
-        "tokenHash": hashlib.sha256(token.encode("ascii")).hexdigest(),
+        "tokenHash": token_hash,
         "status": "open",
         "answersEncrypted": _encrypt_answers({}),
         "answerCount": 0,
@@ -308,11 +320,41 @@ def create_share(payload: CreateShareRequest, response: Response, current_user=D
         "updatedAt": now,
         "expiresAt": expires_at,
     })
+    share_url = f"{public_app_url}/shared/forms#{token}"
+    email_sent = None
+    email_message = None
+    if recipient_email:
+        form = FORM_CATALOG[payload.formType]
+        form_title = form["title"]
+        client_name = escape(str(lead.get("fullName") or "Client"))
+        safe_form_title = escape(form_title)
+        safe_share_url = escape(share_url, quote=True)
+        html_content = (
+            f"<p>Dear {client_name},</p>"
+            f"<p>Pangaea Pathways has shared <strong>{safe_form_title}</strong> with you. "
+            f"Use the secure link below to open and complete the form:</p>"
+            f'<p><a href="{safe_share_url}">Open your secure form</a></p>'
+            f"<p>This private link expires in {SHARE_EXPIRY_DAYS} days.</p>"
+            "<p>Regards,<br><strong>Pangaea Pathways</strong></p>"
+        )
+        text_content = (
+            f"Dear {lead.get('fullName') or 'Client'},\n\n"
+            f"Pangaea Pathways has shared {form_title} with you. Open and complete it here:\n"
+            f"{share_url}\n\nThis private link expires in {SHARE_EXPIRY_DAYS} days.\n\n"
+            "Regards,\nPangaea Pathways"
+        )
+        email_sent, email_message = send_reminder_email(
+            recipient_email, f"Complete {form_title} - Pangaea Pathways", html_content, text_content,
+        )
     return {
         "token": token,
         "formType": payload.formType,
         "expiresAt": expires_at.isoformat(),
         "expiryDays": SHARE_EXPIRY_DAYS,
+        "shareUrl": share_url,
+        "emailSent": email_sent,
+        "emailRecipient": recipient_email,
+        "emailMessage": email_message,
     }
 
 
