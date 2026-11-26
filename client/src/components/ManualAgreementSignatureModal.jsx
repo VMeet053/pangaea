@@ -136,7 +136,7 @@ function SignaturePad({ label, value, onChange }) {
   );
 }
 
-function PlacementControls({ label, value, onChange }) {
+function PlacementControls({ label, value, signature, onChange }) {
   const update = (key, next) => onChange(current => ({ ...current, [key]: Number(next) }));
   return (
     <section className="mt-3 rounded-xl border border-sky-100 bg-sky-50/60 p-3">
@@ -149,9 +149,19 @@ function PlacementControls({ label, value, onChange }) {
           <input type="range" min="-18" max="18" step="1" value={value.yOffset} onChange={event => update('yOffset', event.target.value)} className="mt-1 block w-full accent-sky-700" />
         </label>
         <label className="text-xs font-medium text-slate-600">Size: {Math.round(value.scale * 100)}%
-          <input type="range" min="0.5" max="1.1" step="0.05" value={value.scale} onChange={event => update('scale', event.target.value)} className="mt-1 block w-full accent-sky-700" />
+          <input type="range" min="0.5" max="1.5" step="0.05" value={value.scale} onChange={event => update('scale', event.target.value)} className="mt-1 block w-full accent-sky-700" />
         </label>
       </div>
+      <div className="mt-3 flex h-16 items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-white">
+        {signature ? (
+          <img src={signature} alt="" className="object-contain" style={{
+            maxWidth: `${Math.min(90, 60 * value.scale)}%`,
+            maxHeight: `${Math.min(90, 60 * value.scale)}%`,
+            transform: `translate(${value.xOffset * 0.5}px, ${value.yOffset * -0.5}px)`,
+          }} />
+        ) : <span className="text-xs text-slate-400">Sign or upload above to preview placement</span>}
+      </div>
+      <p className="mt-1 text-[11px] text-slate-500">Live preview of the size and position on the PDF.</p>
     </section>
   );
 }
@@ -163,8 +173,8 @@ export default function ManualAgreementSignatureModal({ open, kind, country, cli
   const [consultantConfirmed, setConsultantConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [clientPlacement, setClientPlacement] = useState({ xOffset: 0, yOffset: 0, scale: 0.9 });
-  const [consultantPlacement, setConsultantPlacement] = useState({ xOffset: 0, yOffset: 0, scale: 0.9 });
+  const [clientPlacement, setClientPlacement] = useState({ xOffset: 0, yOffset: 0, scale: 1 });
+  const [consultantPlacement, setConsultantPlacement] = useState({ xOffset: 0, yOffset: 0, scale: 1 });
 
   useEffect(() => {
     if (!open) return;
@@ -174,8 +184,8 @@ export default function ManualAgreementSignatureModal({ open, kind, country, cli
     setConsultantConfirmed(false);
     setSubmitting(false);
     setError('');
-    setClientPlacement({ xOffset: 0, yOffset: 0, scale: 0.9 });
-    setConsultantPlacement({ xOffset: 0, yOffset: 0, scale: 0.9 });
+    setClientPlacement({ xOffset: 0, yOffset: 0, scale: 1 });
+    setConsultantPlacement({ xOffset: 0, yOffset: 0, scale: 1 });
   }, [open, kind]);
 
   if (!open) return null;
@@ -212,9 +222,9 @@ export default function ManualAgreementSignatureModal({ open, kind, country, cli
 
         <form onSubmit={submit} className="max-h-[calc(100vh-10rem)] space-y-5 overflow-y-auto p-5 sm:p-7">
           <SignaturePad label={`Client signature - ${clientName || 'Client'}`} value={clientSignature} onChange={setClientSignature} />
-          <PlacementControls label="client" value={clientPlacement} onChange={setClientPlacement} />
+          <PlacementControls label="client" value={clientPlacement} signature={clientSignature} onChange={setClientPlacement} />
           <SignaturePad label={`Pangaea consultant signature - ${consultantName || 'Consultant'}`} value={consultantSignature} onChange={setConsultantSignature} />
-          <PlacementControls label="consultant" value={consultantPlacement} onChange={setConsultantPlacement} />
+          <PlacementControls label="consultant" value={consultantPlacement} signature={consultantSignature} onChange={setConsultantPlacement} />
 
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
             <label className="flex items-start gap-3"><input type="checkbox" checked={clientConfirmed} onChange={event => setClientConfirmed(event.target.checked)} className="mt-1 accent-sky-700" /><span>I confirm the client has signed or provided this authorised signature for this agreement.</span></label>

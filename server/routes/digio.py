@@ -133,15 +133,23 @@ def _stamp_manual_signatures(kind, pdf_bytes, client_signature, consultant_signa
         page_height = float(page.mediabox.height)
         box_width = rect["urx"] - rect["llx"]
         box_height = rect["ury"] - rect["lly"]
-        scale = _clamp(placement.get("scale"), 0.5, 1.1, 0.9)
+        scale = _clamp(placement.get("scale"), 0.5, 1.5, 1.0)
         offset_x = _clamp(placement.get("xOffset"), -18, 18, 0)
         offset_y = _clamp(placement.get("yOffset"), -18, 18, 0)
         image = ImageReader(io.BytesIO(signature_bytes))
         image_width, image_height = image.getSize()
-        max_width = box_width * scale
-        max_height = box_height * 0.92 * scale
-        draw_width = min(max_width, max_height * image_width / image_height)
-        draw_height = draw_width * image_height / image_width
+        # Use a consistent baseline fit, then apply the requested size factor.
+        # The old calculation capped the slider at 110%, so the visible change
+        # was minimal for signatures constrained by the PDF's short signature box.
+        aspect_ratio = image_width / image_height
+        fit_width = min(box_width * 0.92, box_height * 0.92 * aspect_ratio)
+        fit_height = fit_width / aspect_ratio
+        draw_width = fit_width * scale
+        draw_height = fit_height * scale
+        # Keep the scaled signature fully inside the designated signature area.
+        fit_limit = min(1.0, box_width * 0.96 / draw_width, box_height * 0.92 / draw_height)
+        draw_width *= fit_limit
+        draw_height *= fit_limit
         x = rect["llx"] + (box_width - draw_width) / 2 + offset_x
         y = rect["lly"] + (box_height - draw_height) / 2 + offset_y
         x = max(rect["llx"], min(x, rect["urx"] - draw_width))

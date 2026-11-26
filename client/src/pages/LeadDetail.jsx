@@ -184,6 +184,9 @@ export default function LeadDetail() {
   const [activities, setActivities] = useState([]);
   const [documents, setDocuments] = useState([]);
   const downloadedSignedDocuments = useRef(new Set());
+  const signedPdfPreviewUrl = useRef('');
+  const signedPdfPreviewRequest = useRef(0);
+  const [signedPdfPreview, setSignedPdfPreview] = useState(null);
   const digioSyncInFlight = useRef(new Set());
   const [agreementSyncErrors, setAgreementSyncErrors] = useState({});
   const [signingKind, setSigningKind] = useState('');
@@ -198,6 +201,40 @@ export default function LeadDetail() {
   const [usersList, setUsersList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+
+  const closeSignedPdfPreview = () => {
+    signedPdfPreviewRequest.current += 1;
+    if (signedPdfPreviewUrl.current) URL.revokeObjectURL(signedPdfPreviewUrl.current);
+    signedPdfPreviewUrl.current = '';
+    setSignedPdfPreview(null);
+  };
+
+  const previewSignedDocument = async (documentId, documentName = 'signed-agreement.pdf') => {
+    if (!documentId) return;
+    const requestId = ++signedPdfPreviewRequest.current;
+    if (signedPdfPreviewUrl.current) URL.revokeObjectURL(signedPdfPreviewUrl.current);
+    signedPdfPreviewUrl.current = '';
+    setSignedPdfPreview({ name: documentName, url: '', loading: true, error: '' });
+    try {
+      const response = await axios.get(`/api/documents/download/${encodeURIComponent(documentId)}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      if (requestId !== signedPdfPreviewRequest.current) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      signedPdfPreviewUrl.current = url;
+      setSignedPdfPreview({ name: documentName, url, loading: false, error: '' });
+    } catch (error) {
+      if (requestId !== signedPdfPreviewRequest.current) return;
+      const detail = error.response?.data?.detail || error.message || 'Could not open the signed PDF.';
+      setSignedPdfPreview({ name: documentName, url: '', loading: false, error: typeof detail === 'string' ? detail : 'Could not open the signed PDF.' });
+    }
+  };
+
+  useEffect(() => () => {
+    signedPdfPreviewRequest.current += 1;
+    if (signedPdfPreviewUrl.current) URL.revokeObjectURL(signedPdfPreviewUrl.current);
+  }, []);
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
@@ -1017,6 +1054,7 @@ export default function LeadDetail() {
     if (!data) return null;
     if (data.signedDocumentId) {
       downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+      await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
     }
     await fetchData();
     return data;
@@ -1051,6 +1089,7 @@ export default function LeadDetail() {
           if (cancelled) return;
           if (data.signedDocumentId) {
             downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+            await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
           }
           setDocuments(current => {
             let changed = false;
@@ -1126,6 +1165,7 @@ export default function LeadDetail() {
     const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-sign`, payload);
     setManualSigningKind('');
     downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+    await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
     await fetchData();
   };
 
@@ -2493,7 +2533,13 @@ export default function LeadDetail() {
                               {isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId && !!doc.gridFsId && doc._id === baseAgreementDoc?._id && (
                                 <div className="flex shrink-0 items-center gap-2">
                                   {signedDoc ? (
-                                    <span className="text-xs font-semibold text-emerald-700">Both signatures complete</span>
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-xs font-semibold text-emerald-700">Both signatures complete</span>
+                                      <button type="button" onClick={() => previewSignedDocument(signedDoc._id, signedDoc.originalFileName || `signed-${agreementKind}-agreement.pdf`)}
+                                        className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50">
+                                        <Eye size={13} /> View signed PDF
+                                      </button>
+                                    </div>
                                   ) : (
                                     <>
                                       <button type="button" disabled={!!signingKind}
@@ -3989,6 +4035,28 @@ export default function LeadDetail() {
         onClose={() => setManualSigningKind('')}
         onSubmit={completeManualAgreementSigning}
       />
+
+      {signedPdfPreview && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/70 p-3 sm:p-6" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) closeSignedPdfPreview(); }}>
+          <section className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Signed agreement PDF">
+            <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-bold text-slate-900">Signed agreement PDF</h2>
+                <p className="truncate text-xs text-slate-500">{signedPdfPreview.name}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {signedPdfPreview.url && <a href={signedPdfPreview.url} download={signedPdfPreview.name || 'signed-agreement.pdf'} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Download size={15} /> Download</a>}
+                <button type="button" onClick={closeSignedPdfPreview} aria-label="Close signed PDF preview" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={20} /></button>
+              </div>
+            </header>
+            <div className="min-h-0 flex-1 bg-slate-100">
+              {signedPdfPreview.loading && <div className="flex h-full items-center justify-center text-sm text-slate-600">Opening signed PDF...</div>}
+              {signedPdfPreview.error && <div className="m-5 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800" role="alert">{signedPdfPreview.error}</div>}
+              {signedPdfPreview.url && <iframe title="Signed agreement PDF preview" src={signedPdfPreview.url} className="h-full w-full border-0" />}
+            </div>
+          </section>
+        </div>
+      )}
 
     </div>
   );
