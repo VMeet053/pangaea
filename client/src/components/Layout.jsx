@@ -3,7 +3,7 @@ import { Outlet, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import {
-  LayoutDashboard, Users, FileText, Calendar, LogOut, History,
+  LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
   ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2
 } from 'lucide-react';
@@ -37,13 +37,44 @@ export default function Layout() {
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [branchSwitcherOpen, setBranchSwitcherOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
   const shortcutsRef = useRef(null);
+  const branchSwitcherRef = useRef(null);
+  const branchSwitcherTriggerRef = useRef(null);
+  const branchSwitcherMenuRef = useRef(null);
   const profileMenuRef = useRef(null);
   const canSeeAnnouncements = !isMasterAdmin && hasPermission('announcements', 'list');
   const activeBranch = accessibleBranches.find(branch => String(branch._id) === String(activeBranchId));
   const canSwitchBranches = accessibleBranches.length > 1 || isCEO;
+  const branchOptions = [
+    ...(isCEO ? [{ id: '', name: 'All branches', detail: 'Global access' }] : []),
+    ...accessibleBranches.map(branch => ({
+      id: String(branch._id),
+      name: branch.name || 'Unnamed branch',
+      detail: [branch.city, branch.country].filter(Boolean).join(' · '),
+    })),
+  ];
+
+  const handleBranchMenuKeyDown = event => {
+    const options = Array.from(branchSwitcherMenuRef.current?.querySelectorAll('[role="menuitemradio"]') || []);
+    if (!options.length) return;
+    const currentIndex = options.indexOf(document.activeElement);
+    let nextIndex = null;
+    if (event.key === 'ArrowDown') nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % options.length;
+    if (event.key === 'ArrowUp') nextIndex = currentIndex < 0 ? options.length - 1 : (currentIndex - 1 + options.length) % options.length;
+    if (event.key === 'Home') nextIndex = 0;
+    if (event.key === 'End') nextIndex = options.length - 1;
+    if (nextIndex !== null && options.length) {
+      event.preventDefault();
+      options[nextIndex].focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setBranchSwitcherOpen(false);
+      branchSwitcherTriggerRef.current?.focus();
+    }
+  };
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
@@ -53,7 +84,29 @@ export default function Layout() {
   useEffect(() => {
     setProfileMenuOpen(false);
     setShortcutsOpen(false);
+    setBranchSwitcherOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!branchSwitcherOpen) return undefined;
+    const closeOnOutsideClick = event => {
+      if (!branchSwitcherRef.current?.contains(event.target)) setBranchSwitcherOpen(false);
+    };
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') {
+        setBranchSwitcherOpen(false);
+        branchSwitcherTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('touchstart', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('touchstart', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [branchSwitcherOpen]);
 
   useEffect(() => {
     if (!shortcutsOpen) return undefined;
@@ -446,27 +499,71 @@ export default function Layout() {
             </h2>
           </div>
           <div className="layout-header-right">
-            <div className="layout-branch-switcher" title={activeBranch ? `${activeBranch.name}${activeBranch.country ? ` · ${activeBranch.country}` : ''}` : isCEO ? 'Global access across all branches' : 'Branch access'}>
+            <div className={`layout-branch-switcher${branchSwitcherOpen ? ' is-open' : ''}`} ref={branchSwitcherRef}>
               <span className="layout-branch-switcher-icon" aria-hidden="true">
                 {activeBranch ? <Building2 size={16} /> : <Globe size={16} />}
               </span>
               <div className="layout-branch-switcher-copy">
                 <span className="layout-branch-switcher-label">{activeBranch ? 'ACTIVE BRANCH' : isCEO ? 'GLOBAL ACCESS' : 'BRANCH ACCESS'}</span>
-                {canSwitchBranches ? <select
-                aria-label="Active branch"
-                value={activeBranchId || ''}
-                onChange={event => switchActiveBranch(event.target.value)}
-                className="layout-branch-switcher-select"
-              >
-                {isCEO && <option value="">All branches</option>}
-                {accessibleBranches.map(branch => <option key={branch._id} value={branch._id}>
-                  {[branch.name, branch.city, branch.country].filter(Boolean).join(' · ')}
-                </option>)}
-                </select> : <span className="layout-branch-switcher-name">
-                  {activeBranch?.name || (isCEO ? 'Global Access' : user?.country || 'Unknown Country')}
-                </span>}
+                <span className="layout-branch-switcher-name">
+                  {activeBranch ? [activeBranch.name, activeBranch.city, activeBranch.country].filter(Boolean).join(' · ') : isCEO ? 'All branches' : user?.country || 'Unknown Country'}
+                </span>
               </div>
-              {canSwitchBranches && <ChevronDown className="layout-branch-switcher-chevron" size={15} aria-hidden="true" />}
+              {canSwitchBranches && <button
+                ref={branchSwitcherTriggerRef}
+                type="button"
+                className="layout-branch-switcher-trigger"
+                aria-label="Change active branch"
+                aria-haspopup="menu"
+                aria-expanded={branchSwitcherOpen}
+                aria-controls="layout-branch-switcher-menu"
+                onClick={() => {
+                  const shouldOpen = !branchSwitcherOpen;
+                  setBranchSwitcherOpen(shouldOpen);
+                  if (shouldOpen) {
+                    window.requestAnimationFrame(() => {
+                      const selectedOption = branchSwitcherMenuRef.current?.querySelector('[aria-checked="true"]');
+                      (selectedOption || branchSwitcherMenuRef.current?.querySelector('[role="menuitemradio"]'))?.focus();
+                    });
+                  }
+                }}
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                  event.preventDefault();
+                  setBranchSwitcherOpen(true);
+                  window.requestAnimationFrame(() => {
+                    const options = branchSwitcherMenuRef.current?.querySelectorAll('[role="menuitemradio"]');
+                    const index = event.key === 'ArrowUp' ? (options?.length || 1) - 1 : 0;
+                    options?.[index]?.focus();
+                  });
+                }}
+              ><ChevronDown className="layout-branch-switcher-chevron" size={15} aria-hidden="true" /></button>}
+              {canSwitchBranches && branchSwitcherOpen && <div id="layout-branch-switcher-menu" className="layout-branch-switcher-menu" role="menu" aria-label="Select branch" ref={branchSwitcherMenuRef} onKeyDown={handleBranchMenuKeyDown}>
+                {branchOptions.map(option => {
+                  const selected = option.id === String(activeBranchId || '');
+                  const isGlobal = option.id === '';
+                  return (
+                    <button
+                      key={option.id || 'all-branches'}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      className={`layout-branch-switcher-option${selected ? ' is-selected' : ''}`}
+                      onClick={() => {
+                        switchActiveBranch(option.id);
+                        setBranchSwitcherOpen(false);
+                      }}
+                    >
+                      <span className={`layout-branch-option-icon${isGlobal ? ' is-global' : ''}`} aria-hidden="true">{isGlobal ? <Globe size={15} /> : <Building2 size={15} />}</span>
+                      <span className="layout-branch-option-copy">
+                        <span className="layout-branch-option-name">{option.name}</span>
+                        {option.detail && <span className="layout-branch-option-detail">{option.detail}</span>}
+                      </span>
+                      {selected && <Check className="layout-branch-option-check" size={16} aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>}
             </div>
             {!isMasterAdmin && <div className="layout-shortcut-menu" ref={shortcutsRef}>
               <button
