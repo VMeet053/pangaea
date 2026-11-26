@@ -191,6 +191,8 @@ export default function LeadDetail() {
   const [agreementSyncErrors, setAgreementSyncErrors] = useState({});
   const [signingKind, setSigningKind] = useState('');
   const [manualSigningKind, setManualSigningKind] = useState('');
+  const [sendingAgreementKind, setSendingAgreementKind] = useState('');
+  const [agreementEmailFeedback, setAgreementEmailFeedback] = useState({});
   const [syncingAgreementKind, setSyncingAgreementKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
   const [agreementPayment, setAgreementPayment] = useState({
@@ -1058,6 +1060,26 @@ export default function LeadDetail() {
     }
     await fetchData();
     return data;
+  };
+
+  const sendSignedAgreementToClient = async kind => {
+    if (sendingAgreementKind) return;
+    setSendingAgreementKind(kind);
+    setAgreementEmailFeedback(current => ({ ...current, [kind]: null }));
+    try {
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/send-signed`);
+      setAgreementEmailFeedback(current => ({
+        ...current,
+        [kind]: { type: 'success', message: `Sent to ${data.recipientEmail}.` },
+      }));
+    } catch (error) {
+      setAgreementEmailFeedback(current => ({
+        ...current,
+        [kind]: { type: 'error', message: error.response?.data?.detail || error.message || 'Could not send the signed PDF.' },
+      }));
+    } finally {
+      setSendingAgreementKind('');
+    }
   };
 
   // Email eSign completes outside the CRM tab. Check pending agreements while
@@ -2514,7 +2536,7 @@ export default function LeadDetail() {
                           const baseAgreementDoc = catDocs.find(item => !item.sourceDigioId && !item.sourceAgreementId && item.gridFsId);
                           const downloadDoc = signedDoc || doc;
                           return (
-                            <li key={doc._id} className="flex items-center justify-between group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
+                            <li key={doc._id} className="flex flex-wrap items-center justify-between gap-2 group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
                               <div className="flex items-center overflow-hidden mr-2">
                                 <FileText className="w-3.5 h-3.5 text-indigo-500 mr-2 flex-shrink-0" />
                                 <a
@@ -2531,14 +2553,21 @@ export default function LeadDetail() {
                                 {!manualAgreement && !signedDoc && !syncError && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
                               </div>
                               {isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId && !!doc.gridFsId && doc._id === baseAgreementDoc?._id && (
-                                <div className="flex shrink-0 items-center gap-2">
+                                <div className="flex max-w-full items-center gap-2">
                                   {signedDoc ? (
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs font-semibold text-emerald-700">Both signatures complete</span>
-                                      <button type="button" onClick={() => previewSignedDocument(signedDoc._id, signedDoc.originalFileName || `signed-${agreementKind}-agreement.pdf`)}
-                                        className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50">
-                                        <Eye size={13} /> View signed PDF
-                                      </button>
+                                    <div className="flex min-w-0 flex-col items-end gap-1">
+                                      <div className="flex flex-wrap items-center justify-end gap-2">
+                                        <span className="text-xs font-semibold text-emerald-700">Both signatures complete</span>
+                                        <button type="button" onClick={() => previewSignedDocument(signedDoc._id, signedDoc.originalFileName || `signed-${agreementKind}-agreement.pdf`)}
+                                          className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50">
+                                          <Eye size={13} /> View signed PDF
+                                        </button>
+                                        <button type="button" disabled={!!sendingAgreementKind} onClick={() => sendSignedAgreementToClient(agreementKind)}
+                                          className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-white px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-60">
+                                          <Mail size={13} /> {sendingAgreementKind === agreementKind ? 'Sending...' : 'Send to client'}
+                                        </button>
+                                      </div>
+                                      {agreementEmailFeedback[agreementKind] && <span role="status" className={`max-w-full text-right text-[11px] font-medium ${agreementEmailFeedback[agreementKind].type === 'success' ? 'text-emerald-700' : 'text-rose-700'}`}>{agreementEmailFeedback[agreementKind].message}</span>}
                                     </div>
                                   ) : (
                                     <>

@@ -1,4 +1,5 @@
 import base64
+from html import escape
 import io
 import os
 import re
@@ -19,6 +20,8 @@ from middleware.auth import get_current_user, get_lead_scope_query
 from utils.db import db
 from routes.documents import agreement_bytes
 from utils.agreements import generate_agreement, signature_coordinates
+from utils.email_utils import send_reminder_email
+from utils.lead_email import registered_email
 
 router = APIRouter(prefix="/api/digio", tags=["digio"])
 CATEGORIES = {"client": "Client Agreement", "payment": "Payment Agreement"}
@@ -452,6 +455,60 @@ def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSig
         }
     }})
     return {"status": "completed", "signedDocumentId": str(signed_document_id), "signedDocumentName": signed_name}
+
+
+@router.post("/lead/{lead_id}/{kind}/send-signed")
+def email_signed_agreement(lead_id: str, kind: str, current_user=Depends(get_current_user)):
+    lead = _lead(lead_id, current_user)
+    base_document, _ = _document(lead, kind)
+    signed_document = None
+
+    manual_signed_id = (base_document.get("manualSigning") or {}).get("signedDocumentId")
+    if manual_signed_id and ObjectId.is_valid(str(manual_signed_id)):
+        signed_document = db.documents.find_one({
+            "_id": ObjectId(str(manual_signed_id)), "leadId": lead["_id"],
+            "category": CATEGORIES[kind], "sourceAgreementId": base_document["_id"],
+            "gridFsId": {"$exists": True},
+        })
+
+    digio_document_id = (base_document.get("digio") or {}).get("documentId")
+    if not signed_document and digio_document_id:
+        signed_document = db.documents.find_one({
+            "leadId": lead["_id"], "category": CATEGORIES[kind],
+            "sourceDigioId": digio_document_id, "gridFsId": {"$exists": True},
+        })
+
+    if not signed_document:
+        raise HTTPException(status_code=409, detail="This agreement does not have a saved signed PDF yet. Complete signing and refresh the agreement status first.")
+
+    pdf_bytes = agreement_bytes(signed_document)
+    if not pdf_bytes.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"%PDF"):
+        raise HTTPException(status_code=409, detail="The saved signed agreement is not a valid PDF.")
+
+    recipient = registered_email(lead)
+    agreement_name = CATEGORIES[kind]
+    filename = signed_document.get("originalFileName") or f"signed-{kind}-agreement.pdf"
+    client_name = escape(str(lead.get("fullName") or "Client"))
+    safe_agreement_name = escape(agreement_name)
+    html_content = (
+        "<p>Dear " + client_name + ",</p>"
+        "<p>Please find your signed " + safe_agreement_name + " attached.</p>"
+        "<p>Regards,<br><strong>Pangaea Pathways</strong></p>"
+    )
+    text_content = (
+        f"Dear {lead.get('fullName') or 'Client'},\n\n"
+        f"Please find your signed {agreement_name} attached.\n\n"
+        "Regards,\nPangaea Pathways"
+    )
+    attachment = [{"filename": filename, "content": base64.b64encode(pdf_bytes).decode("ascii")}]
+    sent, message = send_reminder_email(
+        recipient, f"Your signed {agreement_name} - Pangaea Pathways",
+        html_content, text_content, attachments=attachment,
+    )
+    if not sent:
+        raise HTTPException(status_code=502, detail=message)
+    return {"message": "Signed agreement sent to the client.", "recipientEmail": recipient,
+            "signedDocumentId": str(signed_document["_id"]), "agreement": agreement_name}
 
 
 @router.post("/lead/{lead_id}/{kind}/sync")
