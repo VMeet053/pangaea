@@ -1,4 +1,4 @@
-import { ExternalLink, Link2 } from 'lucide-react';
+import { ExternalLink, Link2, Mail } from 'lucide-react';
 
 const LINK_GROUPS = [
   {
@@ -63,6 +63,13 @@ const LINK_GROUPS = [
       { name: 'TRA - Trades assessments', url: 'http://tradesrecognitionaustralia.gov.au' },
       { name: 'VETASSESS', url: 'https://www.vetassess.com.au' },
       { name: 'VETASSESS - Non-trades assessments', url: 'https://www.vetassess.com.au/' },
+      { name: 'Legal admissions - New South Wales', url: 'mailto:ag_lpab@agd.nsw.gov.au' },
+      { name: 'Legal admissions - Queensland', url: 'mailto:admissions@qls.com.au' },
+      { name: 'Legal admissions - South Australia', url: 'mailto:email@lawsocietysa.asn.au' },
+      { name: 'Legal admissions - Tasmania', url: 'mailto:info@lst.org.au' },
+      { name: 'Legal admissions - Victoria', url: 'mailto:lawadmissions@justice.vic.gov.au' },
+      { name: 'Legal admissions - Western Australia', url: 'mailto:general@lpbwa.com' },
+      { name: 'Legal admissions - Northern Territory', url: 'mailto:dwnsupcrtreg.doj@nt.gov.au' },
     ],
   },
   {
@@ -91,18 +98,23 @@ export default function UsefulLinks() {
         <section key={group.title} className="space-y-3" aria-labelledby={`useful-links-group-${index}`}>
           <h2 id={`useful-links-group-${index}`} className="text-lg font-semibold text-slate-800">{group.title}</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {group.links.map(item => (
-              <a
-                key={`${group.title}-${item.name}`}
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
-              >
-                <span>{item.name}</span>
-                <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-sky-700" aria-hidden="true" />
-              </a>
-            ))}
+            {group.links.map(item => {
+              const isEmailLink = item.url.startsWith('mailto:');
+              return (
+                <a
+                  key={`${group.title}-${item.name}`}
+                  href={item.url}
+                  target={isEmailLink ? undefined : '_blank'}
+                  rel={isEmailLink ? undefined : 'noopener noreferrer'}
+                  className="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+                >
+                  <span>{item.name}</span>
+                  {isEmailLink
+                    ? <Mail className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-sky-700" aria-hidden="true" />
+                    : <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-sky-700" aria-hidden="true" />}
+                </a>
+              );
+            })}
           </div>
         </section>
       ))}
