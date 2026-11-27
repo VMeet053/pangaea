@@ -108,7 +108,7 @@ const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLea
     const merged = {
       ...relatedLead,
       ...serviceRow,
-      id: relatedLead.id,
+      id: relatedLead.id || relatedLead._id,
       serviceType: serviceRow.serviceType || serviceRow.preferredVisa || (isPrimaryService ? relatedLead.serviceType || relatedLead.preferredVisa : '') || '',
       preferredVisa: serviceRow.preferredVisa || (isPrimaryService ? relatedLead.preferredVisa : '') || '',
       productLine: serviceRow.productLine || (isPrimaryService ? relatedLead.productLine : '') || '',
@@ -120,7 +120,7 @@ const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLea
       admissionCountry: serviceRow.admissionCountry || (isPrimaryService ? relatedLead.admissionCountry : '') || '',
       workPermitType: serviceRow.workPermitType || (isPrimaryService ? relatedLead.workPermitType : '') || '',
       serviceIndex,
-      optionKey: `${relatedLead.id}:${serviceIndex}`,
+      optionKey: `${relatedLead.id || relatedLead._id}:${serviceIndex}`,
     };
     return merged;
   });
@@ -152,6 +152,30 @@ const formatRelatedLeadOption = relatedLead => {
   return [label, ...details, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
 };
 
+const getUniqueRelatedServiceOptions = options => {
+  const seenKeys = new Set();
+  const uniqueOptions = options.filter(option => {
+    if (seenKeys.has(option.optionKey)) return false;
+    seenKeys.add(option.optionKey);
+    return true;
+  });
+  const labelCounts = new Map();
+  uniqueOptions.forEach(option => {
+    const label = formatRelatedLeadOption(option);
+    labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
+  });
+  const labelOccurrences = new Map();
+  return uniqueOptions.map(option => {
+    const label = formatRelatedLeadOption(option);
+    const occurrence = (labelOccurrences.get(label) || 0) + 1;
+    labelOccurrences.set(label, occurrence);
+    return {
+      ...option,
+      displayLabel: labelCounts.get(label) > 1 ? `${label} · Service ${occurrence}` : label,
+    };
+  });
+};
+
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -168,7 +192,7 @@ export default function LeadDetail() {
   const manualAgreementFlow = requiresManualAgreementSignatures(lead);
   const showTraWorkspace = (serviceView === 'TRA' && hasTraService) || (!serviceView && rootIsTraLead);
   const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
-  const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
+  const relatedServiceOptions = getUniqueRelatedServiceOptions(getRelatedServiceOptions(relatedLeadRows));
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
   const selectedRelatedService = relatedServiceOptions.find(option => option.id === id && (
     Number.isInteger(requestedServiceIndex)
@@ -1473,7 +1497,7 @@ export default function LeadDetail() {
           >
             {relatedServiceOptions.map(option => (
               <option key={option.optionKey} value={option.optionKey}>
-                {formatRelatedLeadOption(option)}
+                {option.displayLabel}
               </option>
             ))}
           </select>
