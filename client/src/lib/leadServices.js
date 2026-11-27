@@ -31,9 +31,7 @@ const formatServiceLabel = (service, fallback = {}) => {
     || (!normalizedServiceType && Boolean(assessmentBody));
 
   if (isAssessmentService) {
-    if (assessmentBody) return assessmentBody;
-    const label = normalizedServiceType === 'tra' ? 'TRA' : 'Skill Assessment';
-    return `${label}${productLine ? ` - (${getCountryName(productLine)})` : ''}`;
+    return normalizedServiceType === 'tra' ? 'TRA' : 'Skills assessment';
   }
   if (normalizedType === 'English Exams') {
     const exam = service.englishExam || fallback.englishExam || productLine;
@@ -64,6 +62,5 @@ export const getLeadServiceLabel = lead => {
     return formatServiceLabel(lead, lead);
   }
   const uniqueLabels = [...new Set(labels)];
-  const vetassessLabels = uniqueLabels.filter(label => /\bvetassess\b/i.test(label));
-  return (vetassessLabels.length ? vetassessLabels : uniqueLabels).join(' + ');
+  return uniqueLabels.join(' + ');
 };

@@ -16,7 +16,7 @@ export const ACCESS_MODULES = [
   { key: 'admissions', label: 'Admissions', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'passport_expiry', label: 'Passport Expiry', actions: ['list', 'reminder'] },
   { key: 'visa_expiry', label: 'Visa Expiry', actions: ['list', 'reminder'] },
-  { key: 'skill_assessment', label: 'Skill Assessment', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
+  { key: 'skill_assessment', label: 'Skills assessment', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
   { key: 'tra', label: 'TRA', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
   { key: 'eoi', label: 'EOI', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'finance', label: 'Finance', actions: ['entry', 'edit', 'delete', 'list', 'payment'] },

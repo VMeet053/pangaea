@@ -134,15 +134,13 @@ const formatRelatedLeadOption = relatedLead => {
   const country = String(relatedLead.productLine || '').toUpperCase();
   const countryName = ({ CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia' })[country]
     || String(relatedLead.productLine || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
-  const label = traService ? 'TRA' : normalizedServiceType === 'Other' ? relatedLead.customServiceName || 'Other' : normalizedServiceType || 'Service';
+  const isSkillsAssessment = normalizedServiceType.toLowerCase().includes('skill assessment');
+  const label = traService ? 'TRA' : isSkillsAssessment ? 'Skills assessment' : normalizedServiceType === 'Other' ? relatedLead.customServiceName || 'Other' : normalizedServiceType || 'Service';
   const details = [];
 
-  if (traService || normalizedServiceType.toLowerCase().includes('skill assessment')) {
-    const bodyLabel = traService ? body.replace(/^TRA\s*[-–:]\s*/i, '').trim() : body;
-    if (bodyLabel) details.push(bodyLabel);
-    if (countryName && countryName !== bodyLabel) details.push(countryName);
+  if (traService || isSkillsAssessment) {
+    if (countryName) details.push(countryName);
   } else if (normalizedServiceType === 'Admission') {
-    if (relatedLead.admissionCourse) details.push(relatedLead.admissionCourse);
     if (relatedLead.admissionCountry) details.push(relatedLead.admissionCountry);
   } else if (normalizedServiceType === 'English Exams') {
     if (relatedLead.englishExam) details.push(relatedLead.englishExam);
@@ -588,7 +586,7 @@ export default function LeadDetail() {
     const countryMap = new Map(defaultCountries.map(country => [country.code, country]));
     countriesList.forEach(country => countryMap.set(country.code, country));
     const legacyValues = { US: 'USA', GB: 'UK', EU: 'EUROPE' };
-    const assessmentLabel = serviceType === 'TRA' ? (skillsAssessmentBody || 'Skill Assessment') : serviceType;
+    const assessmentLabel = serviceType === 'TRA' ? (skillsAssessmentBody || 'Skills assessment') : serviceType;
     const options = [...countryMap.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(country => ({
@@ -671,8 +669,7 @@ export default function LeadDetail() {
 
       await axios.post(`/api/leads/${id}/duplicate`, payload);
       await fetchData();
-      if (persistedServiceType === 'Skill Assessment') navigate(`/skill-assessment/${id}`);
-      else navigate(`/leads/${id}?serviceType=${persistedServiceType === 'TRA' ? 'TRA' : 'GENERAL'}`);
+      navigate(`/leads/${id}?serviceType=${persistedServiceType === 'TRA' ? 'TRA' : 'GENERAL'}`);
       alert('Service added to the existing lead successfully!');
 
       setShowAddServiceDrawer(false);
@@ -1469,9 +1466,7 @@ export default function LeadDetail() {
               if (!option) return;
               const serviceType = String(option.serviceType || option.preferredVisa || '').toLowerCase();
               const isTra = isTraAssessmentBody(option.skillsAssessmentBody) || serviceType === 'tra';
-              const isSkillAssessment = serviceType.includes('skill assessment') || (option.skillsAssessmentBody && !isTra);
               if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&serviceIndex=${option.serviceIndex}`);
-              else if (isSkillAssessment) navigate(`/skill-assessment/${option.id}?serviceIndex=${option.serviceIndex}`);
               else navigate(`/leads/${option.id}?serviceType=GENERAL&serviceIndex=${option.serviceIndex}`);
             }}
             className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
@@ -3751,7 +3746,7 @@ export default function LeadDetail() {
                     <option value="Visitor Visa">Visitor Visa</option>
                     <option value="PR Visa">PR Visa</option>
                     <option value="Work Permit">Work Permit</option>
-                    <option value="TRA">Skill Assessment</option>
+                    <option value="TRA">Skills assessment</option>
                     <option value="English Exams">English Exams</option>
                     <option value="Admission">Admission</option>
                     <option value="Other">Other</option>
@@ -3760,7 +3755,7 @@ export default function LeadDetail() {
 
                 {serviceType === 'TRA' && <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-500">
-                    <span className="mr-0.5 text-red-500">*</span>Skills Assessment Body
+                    <span className="mr-0.5 text-red-500">*</span>Skills assessment body
                   </label>
                   <select
                     value={skillsAssessmentBody}
@@ -3775,7 +3770,7 @@ export default function LeadDetail() {
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
                     required
                   >
-                    <option value="">Select Skills Assessment Body</option>
+                    <option value="">Select skills assessment body</option>
                     {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                   </select>
                 </div>}

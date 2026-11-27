@@ -87,7 +87,7 @@ export default function SkillAssessment() {
       setLeads(response.data.filter(isSkillAssessmentLead));
     } catch (requestError) {
       const detail = requestError.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : requestError.message || 'Could not load Skill Assessment clients.');
+      setError(typeof detail === 'string' ? detail : requestError.message || 'Could not load skills assessment clients.');
       setLeads([]);
     } finally {
       setLoading(false);
@@ -137,13 +137,13 @@ export default function SkillAssessment() {
   };
 
   const handleRemoveAssessment = async lead => {
-    if (!window.confirm('Remove only the Skill Assessment service for ' + (lead.fullName || 'this client') + '? The client lead will remain.')) return;
+    if (!window.confirm('Remove only the skills assessment service for ' + (lead.fullName || 'this client') + '? The client lead will remain.')) return;
     setRemovingId(lead._id);
     try {
       await axios.delete('/api/leads/' + lead._id + '/services/skill-assessment');
       await fetchSkillAssessmentLeads();
     } catch (requestError) {
-      window.alert(requestError.response?.data?.detail || 'Could not remove the Skill Assessment service.');
+      window.alert(requestError.response?.data?.detail || 'Could not remove the skills assessment service.');
     } finally {
       setRemovingId('');
     }
@@ -154,11 +154,11 @@ export default function SkillAssessment() {
   return <div className="space-y-6">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <div className="mb-2 text-sm text-slate-500">Home / <span className="font-semibold text-slate-800">Skill Assessment</span></div>
+        <div className="mb-2 text-sm text-slate-500">Home / <span className="font-semibold text-slate-800">Skills assessment</span></div>
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-sky-700"><Award className="h-6 w-6" /></span>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Skill Assessment</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Skills assessment</h1>
             <p className="mt-1 text-sm text-slate-600">Review assessment clients, progress, and service actions.</p>
           </div>
         </div>
@@ -225,8 +225,8 @@ export default function SkillAssessment() {
             <tr>{['Client', 'Services', 'Assessment Body', 'Program / Course', 'Progress', 'Lead Status', 'Assigned To', 'Actions'].map(label => <th key={label} className="border-b border-slate-200 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-600">{label}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {loading ? <tr><td colSpan="8" className="px-4 py-12 text-center text-sm text-slate-500">Loading Skill Assessment clients…</td></tr>
-              : visibleLeads.length === 0 ? <tr><td colSpan="8" className="px-4 py-12 text-center text-sm text-slate-500">{error ? 'Unable to load clients.' : 'No Skill Assessment clients found.'}</td></tr>
+            {loading ? <tr><td colSpan="8" className="px-4 py-12 text-center text-sm text-slate-500">Loading skills assessment clients…</td></tr>
+              : visibleLeads.length === 0 ? <tr><td colSpan="8" className="px-4 py-12 text-center text-sm text-slate-500">{error ? 'Unable to load clients.' : 'No skills assessment clients found.'}</td></tr>
                 : visibleLeads.map(lead => {
                   const progressStatus = getAssessmentStatus(lead);
                   const course = getAssessmentValue(lead, ['programName', 'courseName', 'course', 'jobTitle', 'occupation']);

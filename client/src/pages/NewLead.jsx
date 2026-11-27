@@ -630,7 +630,7 @@ export default function NewLead() {
   const validateTab = (tabIndex) => {
     const newErrors = {};
     if (tabIndex === 0 && formData.preferredVisa === 'TRA' && !formData.skillsAssessmentBody) {
-      newErrors.skillsAssessmentBody = 'Select a Skills Assessment Body';
+      newErrors.skillsAssessmentBody = 'Select a skills assessment body';
     }
 
     if (!isEmployer) {
@@ -703,7 +703,7 @@ export default function NewLead() {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
           if (!srv.serviceType) newErrors[`service_${idx}_serviceType`] = 'Required';
-          if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors[`service_${idx}_skillsAssessmentBody`] = 'Select a Skills Assessment Body';
+          if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors[`service_${idx}_skillsAssessmentBody`] = 'Select a skills assessment body';
           else if (srv.serviceType === 'TRA' && !isTraAssessmentBody(srv.skillsAssessmentBody) && !srv.productLine) newErrors[`service_${idx}_productLine`] = 'Select a country';
           else if (srv.serviceType === 'English Exams') {
             if (!srv.englishExam) newErrors[`service_${idx}_englishExam`] = 'Select an English exam';
@@ -746,7 +746,7 @@ export default function NewLead() {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
           if (!srv.serviceType) newErrors[`service_${idx}_serviceType`] = 'Required';
-          if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors[`service_${idx}_skillsAssessmentBody`] = 'Select a Skills Assessment Body';
+          if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors[`service_${idx}_skillsAssessmentBody`] = 'Select a skills assessment body';
           else if (srv.serviceType === 'TRA' && !isTraAssessmentBody(srv.skillsAssessmentBody) && !srv.productLine) newErrors[`service_${idx}_productLine`] = 'Select a country';
           else if (srv.serviceType === 'English Exams') {
             if (!srv.englishExam) newErrors[`service_${idx}_englishExam`] = 'Select an English exam';
@@ -1199,15 +1199,15 @@ export default function NewLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
-                  <option value="TRA">Skill Assessment</option>
+                  <option value="TRA">Skills assessment</option>
                 </select>
               </div>
               {(formData.preferredVisa === 'TRA' || formData.skillsAssessmentBody) && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="md:col-span-2">
-                    <label className={labelClass}>Skills Assessment Body</label>
+                    <label className={labelClass}>Skills assessment body</label>
                     <select name="skillsAssessmentBody" value={formData.skillsAssessmentBody} onChange={handleChange} className={getInputClass('skillsAssessmentBody')} required>
-                      <option value="">Select Skills Assessment Body</option>
+                      <option value="">Select skills assessment body</option>
                       {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                     </select>
                     {errors.skillsAssessmentBody && <p className="mt-1 text-xs text-red-600">{errors.skillsAssessmentBody}</p>}
@@ -1714,7 +1714,7 @@ export default function NewLead() {
                       <option value="Visitor Visa">Visitor Visa</option>
                       <option value="PR Visa">PR Visa</option>
                       <option value="Work Permit">Work Permit</option>
-                      <option value="TRA">Skill Assessment</option>
+                      <option value="TRA">Skills assessment</option>
                       <option value="English Exams">English Exams</option>
                       <option value="Admission">Admission</option>
                       <option value="Other">Other</option>
@@ -1722,11 +1722,11 @@ export default function NewLead() {
                     {errors[`service_${idx}_serviceType`] && <span className="mt-1 text-xs text-red-500">{errors[`service_${idx}_serviceType`]}</span>}
                   </div>
                   <div>
-                    <label className={labelClass}>{srv.serviceType === 'TRA' ? '*Skills Assessment Body' : '*Service'}</label>
+                    <label className={labelClass}>{srv.serviceType === 'TRA' ? '*Skills assessment body' : '*Service'}</label>
                     {srv.serviceType === 'TRA' ? (
                       <div className="space-y-3">
                         <select value={srv.skillsAssessmentBody || ''} onChange={e => handleServiceChange(idx, 'skillsAssessmentBody', e.target.value)} className={getInputClass(`service_${idx}_skillsAssessmentBody`)}>
-                          <option value="">Select Skills Assessment Body</option>
+                          <option value="">Select skills assessment body</option>
                           {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                         </select>
                         {srv.skillsAssessmentBody && !isTraAssessmentBody(srv.skillsAssessmentBody) && <label className={labelClass}>*Country

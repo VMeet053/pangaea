@@ -766,7 +766,7 @@ export default function EditLead() {
   const validateTab = (tabIndex) => {
     const newErrors = {};
     if (tabIndex === 0 && formData.preferredVisa === 'TRA' && !formData.skillsAssessmentBody) {
-      newErrors.skillsAssessmentBody = 'Select a Skills Assessment Body';
+      newErrors.skillsAssessmentBody = 'Select a skills assessment body';
     }
     if (tabIndex === 0) {
       if (formData.visaRejected === 'Yes' && !formData.visaRejectedCountries?.length) newErrors.visaRejectedCountries = 'Select at least one country';
@@ -831,7 +831,7 @@ export default function EditLead() {
       if (!formData.branchId) newErrors.branchId = 'Branch is required';
       formData.services.forEach((srv, idx) => {
         if (!srv.serviceType) newErrors['service_' + idx + '_serviceType'] = 'Required';
-        if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors['service_' + idx + '_skillsAssessmentBody'] = 'Select a Skills Assessment Body';
+        if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors['service_' + idx + '_skillsAssessmentBody'] = 'Select a skills assessment body';
         else if (srv.serviceType === 'TRA' && !isTraAssessmentBody(srv.skillsAssessmentBody) && !srv.productLine) newErrors['service_' + idx + '_productLine'] = 'Select a country';
         if (srv.serviceType === 'English Exams') {
           if (!srv.englishExam) newErrors['service_' + idx + '_englishExam'] = 'Select an English exam';
@@ -1129,15 +1129,15 @@ export default function EditLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
-                  <option value="TRA">Skill Assessment</option>
+                  <option value="TRA">Skills assessment</option>
                 </select>
               </div>
               {(formData.preferredVisa === 'TRA' || formData.skillsAssessmentBody) && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="md:col-span-2">
-                    <label className={labelClass}>Skills Assessment Body</label>
+                    <label className={labelClass}>Skills assessment body</label>
                     <select name="skillsAssessmentBody" value={formData.skillsAssessmentBody} onChange={handleChange} className={getInputClass('skillsAssessmentBody')} required>
-                      <option value="">Select Skills Assessment Body</option>
+                      <option value="">Select skills assessment body</option>
                       {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                     </select>
                     {errors.skillsAssessmentBody && <p className="mt-1 text-xs text-red-600">{errors.skillsAssessmentBody}</p>}
@@ -1638,7 +1638,7 @@ export default function EditLead() {
                     >
                       <option value="">Select Service Type</option>
                       {SERVICE_TYPES.map(type => (
-                        <option key={type} value={type}>{type === 'TRA' ? 'Skill Assessment' : type}</option>
+                        <option key={type} value={type}>{type === 'TRA' ? 'Skills assessment' : type}</option>
                       ))}
                     </select>
                     {errors['service_' + idx + '_serviceType'] && <p className="text-xs text-red-500">{errors['service_' + idx + '_serviceType']}</p>}
@@ -1672,13 +1672,13 @@ export default function EditLead() {
                     </div>}
 
                     {srv.serviceType === 'TRA' && <div className="mt-3">
-                      <label className={labelClass}>*Skills Assessment Body</label>
+                      <label className={labelClass}>*Skills assessment body</label>
                       <select
                         value={srv.skillsAssessmentBody || ''}
                         onChange={e => handleServiceDetailChange(idx, 'skillsAssessmentBody', e.target.value)}
                         className={getInputClass('service_' + idx + '_skillsAssessmentBody')}
                       >
-                        <option value="">Select Skills Assessment Body</option>
+                        <option value="">Select skills assessment body</option>
                         {srv.skillsAssessmentBody && !SKILLS_ASSESSMENT_BODIES.includes(srv.skillsAssessmentBody)
                           && <option value={srv.skillsAssessmentBody}>{srv.skillsAssessmentBody}</option>}
                         {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}

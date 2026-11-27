@@ -237,7 +237,7 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
-      name: 'Skill Assessment',
+      name: 'Skills assessment',
       path: '/skill-assessment',
       icon: Award,
       module: 'skill_assessment',
@@ -413,7 +413,7 @@ export default function Layout() {
             const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
             const isActive = item.name === 'TRA'
               ? isTraRoute
-              : item.name === 'Skill Assessment'
+              : item.name === 'Skills assessment'
                 ? location.pathname === '/skill-assessment' || location.pathname.startsWith('/skill-assessment/')
                 : item.name === 'EOI'
                   ? isEoiRoute
