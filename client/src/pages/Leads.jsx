@@ -145,7 +145,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
     };
   }, [openMenuId, canEdit, canDelete, canReminder]);
   return <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
-    <div className="divide-y divide-slate-200 xl:hidden">
+    <div className="divide-y divide-slate-200 lg:hidden">
       {loading ? <div className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</div> : error ? <div className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></div> : leads.length === 0 ? <div className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</div> : leads.map(lead => {
         const visa = getTraValue(lead, ['currentVisaType', 'visaSubclass', 'visaSubClass', 'visaType', 'visa']);
         const expiryDate = lead.visaExpiryDate ? new Date(lead.visaExpiryDate) : null;
@@ -180,7 +180,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
         </article>;
       })}
     </div>
-    <div className="hidden xl:block">
+    <div className="hidden lg:block">
     <div className="overflow-x-auto overflow-y-visible">
       <table className="w-full min-w-[1180px] border-collapse text-left">
         <thead className="bg-slate-50">
@@ -517,7 +517,7 @@ export default function Leads() {
 
       {/* Table */}
       {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} canEdit={canEditModule} canDelete={canDeleteModule} canReminder={canRemindModule} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="rounded-xl border border-sky-100 bg-white shadow-sm">
-        <div className="hidden xl:grid xl:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] bg-amber-50 border-b border-amber-200 px-4 py-4 2xl:px-5 rounded-t-xl">
+        <div className="hidden lg:grid lg:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] bg-amber-50 border-b border-amber-200 px-4 py-4 2xl:px-5 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Created Date</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Client</div>
@@ -542,11 +542,11 @@ export default function Leads() {
             paginatedLeads.map((lead, idx) => (
               <div
                 key={lead._id}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] px-4 py-5 2xl:px-5 hover:bg-sky-50/60 transition-colors items-start xl:items-center gap-4 xl:gap-2 2xl:gap-3"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] px-4 py-5 2xl:px-5 hover:bg-sky-50/60 transition-colors items-start lg:items-center gap-4 lg:gap-2 2xl:gap-3"
                 style={{ borderLeft: '3px solid #C084FC' }}
               >
                 {/* LEAD */}
-                <div className="xl:col-span-1 space-y-1">
+                <div className="lg:col-span-1 space-y-1">
                   <div className="flex justify-between items-center xl:block">
                     <span className="text-sm font-bold text-slate-800">
                       {lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}
@@ -555,14 +555,14 @@ export default function Leads() {
                 </div>
 
                 {/* CREATED DATE */}
-                <div className="xl:col-span-1 space-y-1">
-                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Created Date</div>
+                <div className="lg:col-span-1 space-y-1">
+                  <div className="lg:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Created Date</div>
                   <div className="text-xs text-slate-600"><span title={lead.createdTimeZone || 'UTC'}>{formatLeadCreatedAt(lead.createdAt, lead.createdTimeZone)}</span></div>
                 </div>
 
                 {/* CLIENT */}
-                <div className="xl:col-span-1 space-y-1 min-w-0">
-                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Client Info</div>
+                <div className="lg:col-span-1 space-y-1 min-w-0">
+                  <div className="lg:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Client Info</div>
                   <div className="flex items-center space-x-2">
                     {/* Star Badge */}
                     <div className="relative flex items-center justify-center flex-shrink-0">
@@ -610,8 +610,8 @@ export default function Leads() {
                 </div>
 
                 {/* SERVICES */}
-                <div className="xl:col-span-1 space-y-1 min-w-0">
-                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Service</div>
+                <div className="lg:col-span-1 space-y-1 min-w-0">
+                  <div className="lg:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Service</div>
                   <div className="flex flex-wrap gap-1.5">
                     {[...new Set([lead, ...(lead.relatedLeads || [])].map(getLeadServiceLabel))].map(service => (
                       <span key={service} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{service}</span>
@@ -620,16 +620,16 @@ export default function Leads() {
                 </div>
 
                 {/* SOURCE */}
-                <div className="xl:col-span-1 space-y-1 min-w-0">
-                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Source</div>
+                <div className="lg:col-span-1 space-y-1 min-w-0">
+                  <div className="lg:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Source</div>
                   <span className="inline-flex max-w-full items-center rounded-full border border-sky-100 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">
                     <span className="truncate">{formatSource(lead.source)}</span>
                   </span>
                 </div>
 
                 {/* STATUS */}
-                <div className="xl:col-span-1 space-y-1" onClick={(e) => e.stopPropagation()}>
-                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status</div>
+                <div className="lg:col-span-1 space-y-1" onClick={(e) => e.stopPropagation()}>
+                  <div className="lg:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status</div>
                   <div className="relative inline-block text-left">
                     {canEditModule ? <>
                     <select
@@ -654,8 +654,8 @@ export default function Leads() {
                 </div>
 
                 {/* QUICK TRANSFER */}
-                <div className="xl:col-span-1" onClick={(e) => e.stopPropagation()}>
-                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Transfer</div>
+                <div className="lg:col-span-1" onClick={(e) => e.stopPropagation()}>
+                  <div className="lg:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Transfer</div>
                   {isCEO || isDirector || canEditModule ? (
                     <button
                       onClick={() => openQuickTransfer(lead)}
@@ -668,8 +668,8 @@ export default function Leads() {
                 </div>
 
                 {/* FOLLOW-UP & ACTIONS */}
-                <div className="xl:col-span-1 flex flex-nowrap items-center justify-between gap-1.5 xl:justify-end w-full min-w-0 relative" onClick={(e) => e.stopPropagation()}>
-                  <div className="xl:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Actions</div>
+                <div className="lg:col-span-1 flex flex-nowrap items-center justify-between gap-1.5 lg:justify-end w-full min-w-0 relative" onClick={(e) => e.stopPropagation()}>
+                  <div className="lg:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider">Actions</div>
                   <div className="flex flex-nowrap items-center gap-1.5 min-w-0">
                     {/* + Add Button */}
                     {canCreateModule && <button
