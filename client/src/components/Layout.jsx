@@ -5,7 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MoreHorizontal
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -34,6 +34,13 @@ export default function Layout() {
   const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission, accessibleBranches, activeBranchId, switchActiveBranch } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem('pangaea-sidebar-collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -56,6 +63,14 @@ export default function Layout() {
       detail: [branch.city, branch.country].filter(Boolean).join(' · '),
     })),
   ];
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('pangaea-sidebar-collapsed', String(sidebarCollapsed));
+    } catch {
+      // Sidebar preference remains usable for the current session if storage is unavailable.
+    }
+  }, [sidebarCollapsed]);
 
   const handleBranchMenuKeyDown = event => {
     const options = Array.from(branchSwitcherMenuRef.current?.querySelectorAll('[role="menuitemradio"]') || []);
@@ -387,7 +402,7 @@ export default function Layout() {
       ></div>
 
       {/* ─── Sidebar ─────────────────────────────────────────────────────────── */}
-      <div className={`layout-sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <div className={`layout-sidebar ${sidebarOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}>
 
         {/* Logo */}
         <a
@@ -404,6 +419,16 @@ export default function Layout() {
             PANGAEA PATHWAYS
           </span>
         </a>
+        <button
+          type="button"
+          className="layout-sidebar-collapse-toggle"
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-pressed={sidebarCollapsed}
+          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          onClick={() => setSidebarCollapsed(value => !value)}
+        >
+          <MoreHorizontal size={18} aria-hidden="true" />
+        </button>
 
         {/* Nav */}
         <nav className="layout-nav">
@@ -423,29 +448,29 @@ export default function Layout() {
             if (item.name === 'Leads') {
               return <div key={item.name}>
                 <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
-                  <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
+                  <Link to={item.path} title={sidebarCollapsed ? item.name : undefined} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
                   <button type="button" aria-label={leadsExpanded ? 'Collapse Leads menu' : 'Expand Leads menu'} aria-expanded={leadsExpanded} onClick={() => setLeadsExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{leadsExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
                 </div>
-                {leadsExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/leads' ? location.pathname === '/leads' && !isTraRoute : location.pathname === child.path || location.pathname.startsWith(`${child.path}/`); return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>; })}</div>}
+                {leadsExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/leads' ? location.pathname === '/leads' && !isTraRoute : location.pathname === child.path || location.pathname.startsWith(`${child.path}/`); return <Link key={child.path} to={child.path} title={sidebarCollapsed ? child.name : undefined} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} /><span>{child.name}</span></Link>; })}</div>}
               </div>;
             }
             if (item.name === 'EOI') {
               return <div key={item.name}>
                 <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
-                  <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
+                  <Link to={item.path} title={sidebarCollapsed ? item.name : undefined} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
                   <button type="button" aria-label={eoiExpanded ? 'Collapse EOI menu' : 'Expand EOI menu'} aria-expanded={eoiExpanded} onClick={() => setEoiExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{eoiExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
                 </div>
-                {eoiExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/eoi' ? location.pathname === '/eoi' : location.pathname === child.path; return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>; })}</div>}
+                {eoiExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/eoi' ? location.pathname === '/eoi' : location.pathname === child.path; return <Link key={child.path} to={child.path} title={sidebarCollapsed ? child.name : undefined} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} /><span>{child.name}</span></Link>; })}</div>}
               </div>;
             }
             if (item.masterAdminOnly) {
               const selectedTab = new URLSearchParams(location.search).get('tab');
               return <div key={item.name}>
-                <Link to="/access-control?tab=roles" className={`layout-nav-link ${isActive && selectedTab !== 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
+                <Link to="/access-control?tab=roles" title={sidebarCollapsed ? item.name : undefined} className={`layout-nav-link ${isActive && selectedTab !== 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
                   <Icon size={18} style={{ flexShrink: 0 }} />
                   <span>{item.name}</span>
                 </Link>
-                <Link to="/access-control?tab=users" className={`layout-nav-link ${selectedTab === 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)} style={{ marginLeft: '0.75rem', paddingLeft: '1.9rem', fontSize: '0.85rem' }}>
+                <Link to="/access-control?tab=users" title={sidebarCollapsed ? 'Users' : undefined} className={`layout-nav-link ${selectedTab === 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)} style={{ marginLeft: '0.75rem', paddingLeft: '1.9rem', fontSize: '0.85rem' }}>
                   <Users size={17} style={{ flexShrink: 0 }} />
                   <span>Users</span>
                 </Link>
@@ -455,11 +480,12 @@ export default function Layout() {
               <Link
                 key={item.name}
                 to={item.path}
+                title={sidebarCollapsed ? item.name : undefined}
                 className={`layout-nav-link ${isActive ? 'active' : ''}`}
                 onClick={() => setSidebarOpen(false)}
               >
                 <Icon size={18} style={{ flexShrink: 0 }} />
-                {item.name}
+                <span>{item.name}</span>
                 {/* Read-only badge for Branch Admin on Leads */}
                 {item.path === '/leads' && !canEditLeads && (
                   <span style={{

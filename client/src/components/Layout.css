@@ -8,14 +8,38 @@
 }
 
 .layout-sidebar {
+  position: relative;
   width: 240px;
   background: linear-gradient(180deg, #0f172a 0%, #1e3a5f 100%);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   box-shadow: 4px 0 20px rgba(0, 0, 0, 0.2);
-  transition: transform 0.3s ease;
+  transition: transform 0.3s ease, width 0.25s ease;
   z-index: 50;
+}
+
+.layout-sidebar-collapse-toggle {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.55rem;
+  z-index: 2;
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.82);
+  cursor: pointer;
+}
+
+.layout-sidebar-collapse-toggle:hover,
+.layout-sidebar-collapse-toggle:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  color: white;
 }
 
 .layout-logo-section {
@@ -650,34 +674,59 @@
   z-index: 40;
 }
 
-/* Give pages the full viewport between tablet and desktop widths. */
+/* Keep page gutters comfortable on medium screens; the sidebar can be collapsed manually. */
 @media (max-width: 1299px) {
-  .layout-sidebar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    width: min(280px, 88vw);
-    height: 100dvh;
-    transform: translateX(-100%);
-  }
-
-  .layout-sidebar.open {
-    transform: translateX(0);
-  }
-
-  .layout-overlay.open {
-    display: block;
-  }
-
-  .layout-mobile-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
   .layout-content {
     padding: 1.25rem;
     padding-bottom: 2.5rem;
+  }
+}
+
+@media (min-width: 769px) {
+  .layout-sidebar.collapsed {
+    width: 72px;
+  }
+
+  .layout-sidebar.collapsed .layout-logo-section {
+    gap: 0;
+    padding: 3rem 0.25rem 0.75rem;
+  }
+
+  .layout-sidebar.collapsed .layout-logo-icon {
+    width: 46px;
+    height: 46px;
+  }
+
+  .layout-sidebar.collapsed .layout-logo-text {
+    display: none;
+  }
+
+  .layout-sidebar.collapsed .layout-nav {
+    padding: 1rem 0.45rem;
+  }
+
+  .layout-sidebar.collapsed .layout-nav-link {
+    justify-content: center;
+    gap: 0;
+    padding: 0.7rem 0.3rem !important;
+    font-size: 0 !important;
+  }
+
+  .layout-sidebar.collapsed .layout-nav-link > a {
+    flex: 1 1 auto;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .layout-sidebar.collapsed .layout-nav-link > span,
+  .layout-sidebar.collapsed .layout-nav-link > a > span,
+  .layout-sidebar.collapsed .layout-nav-link > button,
+  .layout-sidebar.collapsed .layout-nav .ml-3 {
+    display: none !important;
+  }
+
+  .layout-sidebar.collapsed .layout-nav-link svg {
+    flex-shrink: 0;
   }
 }
 
@@ -705,6 +754,10 @@
 
   .layout-sidebar.open {
     transform: translateX(0);
+  }
+
+  .layout-sidebar-collapse-toggle {
+    display: none;
   }
 
   .layout-overlay.open {
