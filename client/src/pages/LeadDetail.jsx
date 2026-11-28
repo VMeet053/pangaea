@@ -153,26 +153,12 @@ const formatRelatedLeadOption = relatedLead => {
 };
 
 const getUniqueRelatedServiceOptions = options => {
-  const seenKeys = new Set();
-  const uniqueOptions = options.filter(option => {
-    if (seenKeys.has(option.optionKey)) return false;
-    seenKeys.add(option.optionKey);
+  const seenLabels = new Set();
+  return options.filter(option => {
+    const label = formatRelatedLeadOption(option).trim().toLowerCase();
+    if (seenLabels.has(label)) return false;
+    seenLabels.add(label);
     return true;
-  });
-  const labelCounts = new Map();
-  uniqueOptions.forEach(option => {
-    const label = formatRelatedLeadOption(option);
-    labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
-  });
-  const labelOccurrences = new Map();
-  return uniqueOptions.map(option => {
-    const label = formatRelatedLeadOption(option);
-    const occurrence = (labelOccurrences.get(label) || 0) + 1;
-    labelOccurrences.set(label, occurrence);
-    return {
-      ...option,
-      displayLabel: labelCounts.get(label) > 1 ? `${label} · Service ${occurrence}` : label,
-    };
   });
 };
 
@@ -1433,14 +1419,14 @@ export default function LeadDetail() {
       </div>
 
       {/* ─── Top CRM Information Header (Pic 2 style) ──────────────────────────────── */}
-      <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-start space-x-4">
-          <div className="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center border-2 border-indigo-200 text-indigo-700 font-bold text-xl uppercase shadow-inner">
+      <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-4 sm:p-6 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-5 xl:gap-6">
+        <div className="flex w-full min-w-0 items-start gap-3 sm:gap-4 xl:w-auto">
+          <div className="h-12 w-12 shrink-0 rounded-full bg-indigo-100 flex items-center justify-center border-2 border-indigo-200 text-indigo-700 font-bold text-lg sm:h-16 sm:w-16 sm:text-xl uppercase shadow-inner">
             {lead.firstName ? lead.firstName[0] : (lead.fullName ? lead.fullName[0] : 'L')}
           </div>
-          <div>
-            <div className="flex items-center space-x-3">
-              <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tight">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+              <h2 className="min-w-0 max-w-full break-words text-xl sm:text-2xl font-black text-slate-800 uppercase tracking-tight">
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
               {lead.services?.length > 1 && hasTraService ? (
@@ -1464,24 +1450,24 @@ export default function LeadDetail() {
               LEAD ID: {lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 mt-4 text-xs font-semibold text-slate-600">
-              <div className="flex items-center text-slate-700">
-                <Phone className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.phone || 'No phone'}
+            <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 sm:grid-cols-2 2xl:grid-cols-4">
+              <div className="flex min-w-0 items-start text-slate-700">
+                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{lead.phone || 'No phone'}</span>
               </div>
-              <div className="flex items-center text-slate-700">
-                <Mail className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.email || 'No email'}
+              <div className="flex min-w-0 items-start text-slate-700">
+                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{lead.email || 'No email'}</span>
               </div>
-              <div className="flex items-center text-slate-700">
-                <Calendar className="w-3.5 h-3.5 mr-2 text-indigo-500" /> DOB: {lead.dateOfBirth || 'N/A'}
+              <div className="flex min-w-0 items-start text-slate-700">
+                <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">DOB: {lead.dateOfBirth || 'N/A'}</span>
               </div>
-              <div className="flex items-center text-slate-700 font-bold">
-                <User className="w-3.5 h-3.5 mr-2 text-indigo-500" /> Gender: {lead.gender || 'N/A'}
+              <div className="flex min-w-0 items-start text-slate-700 font-bold">
+                <User className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">Gender: {lead.gender || 'N/A'}</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="max-w-full self-end md:self-center">
+        <div className="w-full min-w-0 xl:w-[360px] xl:max-w-[38%] xl:self-center">
           <select
             aria-label="Select a client service"
             value={selectedRelatedService?.optionKey || ''}
@@ -1493,11 +1479,11 @@ export default function LeadDetail() {
               if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&serviceIndex=${option.serviceIndex}`);
               else navigate(`/leads/${option.id}?serviceType=GENERAL&serviceIndex=${option.serviceIndex}`);
             }}
-            className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
+            className="w-full max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
             {relatedServiceOptions.map(option => (
               <option key={option.optionKey} value={option.optionKey}>
-                {option.displayLabel}
+                {formatRelatedLeadOption(option)}
               </option>
             ))}
           </select>
