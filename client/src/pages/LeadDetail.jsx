@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import {
@@ -165,27 +165,28 @@ const getUniqueRelatedServiceOptions = options => {
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const serviceView = searchParams.get('serviceType')?.toUpperCase() || '';
+  const requestedModule = searchParams.get('module')?.toLowerCase()
+    || (location.pathname.startsWith('/skill-assessment/') ? 'skill_assessment' : '');
+  const editModule = serviceView === 'TRA' ? 'tra' : requestedModule === 'skill_assessment' ? 'skill_assessment' : 'leads';
   const { user, isCEO, hasPermission } = useAuth();
-  const canEditLeads = hasPermission(serviceView === 'TRA' ? 'tra' : 'leads', 'edit');
-  const editModuleQuery = serviceView === 'TRA' ? '?module=tra' : '';
+  const canEditLeads = hasPermission(editModule, 'edit');
+  const editModuleQuery = editModule === 'leads' ? '' : `?module=${editModule}`;
 
 
   const [lead, setLead] = useState(null);
-  const rootIsTraLead = isTraService(lead);
   const hasTraService = isTraLead(lead);
   const manualAgreementFlow = requiresManualAgreementSignatures(lead);
-  const showTraWorkspace = (serviceView === 'TRA' && hasTraService) || (!serviceView && rootIsTraLead);
+  const showTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' && hasTraService;
   const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
   const relatedServiceOptions = getUniqueRelatedServiceOptions(getRelatedServiceOptions(relatedLeadRows));
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
   const selectedRelatedService = relatedServiceOptions.find(option => option.id === id && (
     Number.isInteger(requestedServiceIndex)
       ? option.serviceIndex === requestedServiceIndex
-      : serviceView === 'TRA'
-        ? isTraAssessmentBody(option.skillsAssessmentBody) || String(option.serviceType).toUpperCase() === 'TRA'
-        : option.serviceIndex === 0
+      : option.serviceIndex === 0
   )) || relatedServiceOptions.find(option => option.id === id);
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
@@ -1433,7 +1434,9 @@ export default function LeadDetail() {
                 <select
                   aria-label="Lead service view"
                   value={showTraWorkspace ? 'TRA' : 'GENERAL'}
-                  onChange={event => navigate(`/leads/${id}?serviceType=${event.target.value}`)}
+                  onChange={event => navigate(event.target.value === 'TRA'
+                    ? `/leads/${id}?serviceType=TRA&workspace=TRA`
+                    : `/leads/${id}?serviceType=GENERAL`)}
                   className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold uppercase text-indigo-700"
                 >
                   <option value="GENERAL">Client / other services</option>

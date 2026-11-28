@@ -491,7 +491,13 @@ export default function Layout() {
         {/* Top bar */}
         <header className="layout-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <button className="layout-mobile-toggle" onClick={() => setSidebarOpen(true)}>
+            <button
+              type="button"
+              className="layout-mobile-toggle"
+              aria-label="Open navigation menu"
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen(true)}
+            >
               <Menu size={24} />
             </button>
             <h2 className="layout-header-title">

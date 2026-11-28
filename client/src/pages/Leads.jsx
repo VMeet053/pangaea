@@ -542,7 +542,7 @@ export default function Leads() {
             paginatedLeads.map((lead, idx) => (
               <div
                 key={lead._id}
-                className="grid grid-cols-1 xl:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] px-4 py-5 2xl:px-5 hover:bg-sky-50/60 transition-colors items-start xl:items-center gap-4 xl:gap-2 2xl:gap-3"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] px-4 py-5 2xl:px-5 hover:bg-sky-50/60 transition-colors items-start xl:items-center gap-4 xl:gap-2 2xl:gap-3"
                 style={{ borderLeft: '3px solid #C084FC' }}
               >
                 {/* LEAD */}

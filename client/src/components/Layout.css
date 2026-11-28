@@ -650,6 +650,37 @@
   z-index: 40;
 }
 
+/* Give pages the full viewport between tablet and desktop widths. */
+@media (max-width: 1299px) {
+  .layout-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: min(280px, 88vw);
+    height: 100dvh;
+    transform: translateX(-100%);
+  }
+
+  .layout-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .layout-overlay.open {
+    display: block;
+  }
+
+  .layout-mobile-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .layout-content {
+    padding: 1.25rem;
+    padding-bottom: 2.5rem;
+  }
+}
+
 /* Responsiveness 395px - 1300px */
 @media (max-width: 1024px) {
   .layout-header {
