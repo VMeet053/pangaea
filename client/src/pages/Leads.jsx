@@ -170,6 +170,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
                   return next;
                 })}
                 className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-emerald-600 bg-emerald-500 text-sm font-bold leading-none text-white shadow-sm hover:bg-emerald-600 lg:hidden"
+                style={{ width: 20, height: 20, minWidth: 20, minHeight: 20, padding: 0, borderRadius: '50%' }}
               >
                 {isExpanded ? '−' : '+'}
               </button>
@@ -584,6 +585,7 @@ export default function Leads() {
                         return next;
                       })}
                       className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-emerald-600 bg-emerald-500 text-sm font-bold leading-none text-white shadow-sm hover:bg-emerald-600 lg:hidden"
+                      style={{ width: 20, height: 20, minWidth: 20, minHeight: 20, padding: 0, borderRadius: '50%' }}
                     >
                       {isCompactExpanded ? '−' : '+'}
                     </button>
