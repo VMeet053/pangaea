@@ -346,7 +346,7 @@ export default function Admissions() {
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-2xl font-bold text-slate-900">Admission</h1><p className="mt-1 text-sm text-slate-500">Four status counts and the student list. Open a name for the full student profile.</p></div>
       <div className="flex gap-2">
-        {hasPermission('admissions', 'entry') && <button type="button" onClick={() => navigate('/leads/new?module=admissions')} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus size={17} />Add Student</button>}
+        {hasPermission('admissions', 'entry') && <button type="button" onClick={() => navigate('/leads/new?module=admissions')} className="inline-flex items-center gap-2 rounded-lg bg-sky-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-900"><Plus size={17} />Add Student</button>}
       </div>
     </div>
 
