@@ -1,9 +1,9 @@
 /* client/src/pages/CreateAccount.css */
 .create-account-container {
   width: 100%;
-  max-width: 1040px;
+  max-width: none;
   margin: 0 auto;
-  padding-inline: clamp(0px, 1vw, 12px);
+  padding-inline: 0;
 }
 
 .create-account-header {
