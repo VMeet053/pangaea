@@ -9,6 +9,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Leads = lazy(() => import('./pages/Leads'));
 const NewLead = lazy(() => import('./pages/NewLead'));
 const LeadDetail = lazy(() => import('./pages/LeadDetail'));
+const SkillAssessmentDetail = lazy(() => import('./pages/SkillAssessmentDetail'));
 const EditLead = lazy(() => import('./pages/EditLead'));
 const Finance = lazy(() => import('./pages/Finance'));
 const Vevo = lazy(() => import('./pages/Vevo'));
@@ -80,7 +81,7 @@ function App() {
               <Route path="/passport-expiry" element={<ExpiryPage kind="passport" />} />
               <Route path="/visa-expiry" element={<ExpiryPage kind="visa" />} />
               <Route path="/skill-assessment" element={<SkillAssessment />} />
-              <Route path="/skill-assessment/:id" element={<LeadDetail />} />
+              <Route path="/skill-assessment/:id" element={<SkillAssessmentDetail />} />
               <Route path="/admissions" element={<Admissions />} />
               <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />

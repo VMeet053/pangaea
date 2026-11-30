@@ -95,7 +95,8 @@ const emptyTraProgress = () => ({
 });
 const isTraService = service => isTraAssessmentBody(
   service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment
-);
+)
+  || String(service?.serviceType || service?.preferredVisa || '').trim().toLowerCase().replace(/[^a-z]/g, '').startsWith('tra');
 const isTraLead = lead => isTraService(lead)
   || (lead?.services || []).some(service => typeof service === 'object' && isTraService(service));
 
@@ -130,7 +131,7 @@ const formatRelatedLeadOption = relatedLead => {
   const serviceType = String(relatedLead.serviceType || relatedLead.preferredVisa || '').trim();
   const normalizedServiceType = ({ STUDENT: 'Student Visa', VISITOR: 'Visitor Visa', PR: 'PR Visa' })[serviceType.toUpperCase()] || serviceType;
   const body = relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment || '';
-  const traService = isTraAssessmentBody(body) || serviceType.toUpperCase() === 'TRA';
+  const traService = body ? isTraAssessmentBody(body) : serviceType.toLowerCase().replace(/[^a-z]/g, '').startsWith('tra');
   const country = String(relatedLead.productLine || '').toUpperCase();
   const countryName = ({ CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia' })[country]
     || String(relatedLead.productLine || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
@@ -1492,8 +1493,15 @@ export default function LeadDetail() {
               const option = relatedServiceOptions.find(item => item.optionKey === event.target.value);
               if (!option) return;
               const serviceType = String(option.serviceType || option.preferredVisa || '').toLowerCase();
-              const isTra = isTraAssessmentBody(option.skillsAssessmentBody) || serviceType === 'tra';
-              if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&serviceIndex=${option.serviceIndex}`);
+              const normalizedServiceType = serviceType.replace(/[^a-z]/g, '');
+              const assessmentBody = option.skillsAssessmentBody || option.assessmentBody || option.mainAssessment || '';
+              const bodyIsTra = isTraAssessmentBody(assessmentBody);
+              const isTra = bodyIsTra || (!assessmentBody && normalizedServiceType.startsWith('tra'));
+              const isSkillsAssessment = !bodyIsTra && (
+                normalizedServiceType.includes('skillassessment') || Boolean(assessmentBody)
+              );
+              if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&workspace=TRA&serviceIndex=${option.serviceIndex}`);
+              else if (isSkillsAssessment) navigate(`/skill-assessment/${option.id}?serviceIndex=${option.serviceIndex}`);
               else navigate(`/leads/${option.id}?serviceType=GENERAL&serviceIndex=${option.serviceIndex}`);
             }}
             className="w-full max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
