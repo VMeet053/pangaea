@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { AlertTriangle, ArrowUpRight, CalendarDays, Clock3, FileText, Plane, RefreshCw, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const PAGE_CONFIG = {
   passport: {
@@ -62,9 +63,10 @@ export default function ExpiryPage({ kind }) {
     return rows.filter(row => [row.clientName, row.leadCode, row.leadNo, row.visaType]
       .some(value => String(value || '').toLocaleLowerCase().includes(query)));
   }, [rows, search]);
+  const pagination = useClientPagination(visibleRows, 10, search.trim());
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="w-full max-w-none space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
@@ -94,7 +96,7 @@ export default function ExpiryPage({ kind }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? <tr><td colSpan={5} className="px-5 py-14 text-center text-slate-500">Loading expiry records…</td></tr>
-                : visibleRows.length ? visibleRows.map(row => (
+                : visibleRows.length ? pagination.pageItems.map(row => (
                   <tr key={`${row._id}:${row.expiryDate}`} className="hover:bg-sky-50/40">
                     <td className="px-5 py-4"><p className="font-bold text-slate-900">{row.clientName}</p><p className="mt-0.5 text-xs text-slate-500">{row.leadCode || (row.leadNo ? `Lead #${row.leadNo}` : 'Client record')}</p></td>
                     <td className="px-5 py-4 text-slate-700">{config.detail(row)}</td>
@@ -106,7 +108,7 @@ export default function ExpiryPage({ kind }) {
             </tbody>
           </table>
         </div>
-        {!loading && visibleRows.length > 0 && <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Showing {visibleRows.length} of {rows.length} records</div>}
+        {!loading && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
       </section>
     </div>
   );

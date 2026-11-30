@@ -3,6 +3,7 @@ import { Check, Clock3, Copy, ExternalLink, Eye, FileText, Inbox, Link2, LoaderC
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import { ADDITIONAL_IMMIGRATION_FORMS } from './additionalImmigrationForms';
 
 const AVAILABLE_FORMS = [{
@@ -182,18 +183,20 @@ export default function ImpForms() {
   const canShareForms = hasPermission('leads', 'entry') && hasPermission('leads', 'list');
   const canViewSubmissions = hasPermission('leads', 'list');
   const [shareForm, setShareForm] = useState(null);
-  const [submissions, setSubmissions] = useState([]);
+  const [allSubmissions, setAllSubmissions] = useState([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(true);
   const [submissionsError, setSubmissionsError] = useState('');
   const [selectedSubmission, setSelectedSubmission] = useState('');
   const [revokingId, setRevokingId] = useState('');
+  const pagination = useClientPagination(allSubmissions);
+  const submissions = pagination.pageItems;
 
   const loadSubmissions = useCallback(async () => {
     setSubmissionsLoading(true);
     setSubmissionsError('');
     try {
       const { data } = await axios.get('/api/lead-forms/submissions');
-      setSubmissions(Array.isArray(data) ? data : []);
+      setAllSubmissions(Array.isArray(data) ? data : []);
     } catch (error) {
       setSubmissionsError(error.response?.status === 403 ? 'Your CRM role does not have access to client form records.' : error.response?.data?.detail || 'Client form records could not be loaded.');
     } finally {
@@ -263,8 +266,8 @@ export default function ImpForms() {
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           {submissionsLoading && <div className="flex items-center gap-2 p-5 text-sm text-slate-500" role="status"><LoaderCircle size={16} className="animate-spin" /> Loading client forms…</div>}
           {!submissionsLoading && submissionsError && <p className="p-5 text-sm text-rose-800" role="alert">{submissionsError}</p>}
-          {!submissionsLoading && !submissionsError && !submissions.length && <p className="p-5 text-sm text-slate-500">No shared forms yet.</p>}
-          {!submissionsLoading && submissions.length > 0 && <div className="overflow-x-auto">
+          {!submissionsLoading && !submissionsError && !allSubmissions.length && <p className="p-5 text-sm text-slate-500">No shared forms yet.</p>}
+          {!submissionsLoading && allSubmissions.length > 0 && <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3 font-semibold">Client</th><th className="px-4 py-3 font-semibold">Form</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Updated</th><th className="px-4 py-3 font-semibold">Actions</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -285,8 +288,9 @@ export default function ImpForms() {
               </tbody>
             </table>
           </div>}
+          {!submissionsLoading && allSubmissions.length > 0 && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={submissionsLoading} />}
         </div>
-        {submissions.some(item => item.answersUnavailable) && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">One or more older saved records cannot be opened because their original encryption key is unavailable. Other form activity remains accessible.</p>}
+        {allSubmissions.some(item => item.answersUnavailable) && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">One or more older saved records cannot be opened because their original encryption key is unavailable. Other form activity remains accessible.</p>}
       </section>}
 
       <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">

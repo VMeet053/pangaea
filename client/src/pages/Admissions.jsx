@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { GraduationCap, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { campusOptionsForCourse, normalizedAdmissionCampus } from '../lib/collegeCampus';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
 const ADMISSION_QUALIFICATIONS = ['Doctoral Degree (PhD)', "Master's Degree (Research)", "Master's Degree", "Bachelor's Degree", 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
@@ -317,7 +318,7 @@ export default function Admissions() {
     closed: students.filter(row => statusFor(row) === 'closed').length,
   }), [students]);
   const colleges = useMemo(() => [...new Set(students.map(row => row.college).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [students]);
-  const filteredStudents = useMemo(() => {
+  const matchingStudents = useMemo(() => {
     const query = filters.query.trim().toLowerCase();
     return students.filter(row => {
       const status = statusFor(row);
@@ -331,6 +332,8 @@ export default function Admissions() {
       return true;
     });
   }, [filters, statusFilter, students]);
+  const pagination = useClientPagination(matchingStudents, 10, `${statusFilter}:${filters.query}:${filters.college}:${filters.from}:${filters.to}`);
+  const filteredStudents = pagination.pageItems;
 
   const statusCards = [
     { id: 'all', title: 'Total Students', count: counts.total, note: statusFilter === 'all' ? 'Showing this list' : 'Click to filter list' },
@@ -368,7 +371,7 @@ export default function Admissions() {
           </tbody>
         </table>
       </div>
-      <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">Showing {filteredStudents.length} of {students.length} admission students</div>
+      <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />
     </div>
     {editingRow && <AdmissionEditModal row={editingRow} saving={saving} collegeCatalog={collegeOptions} onClose={() => !saving && setEditingRow(null)} onSave={saveAdmission} />}
   </div>;

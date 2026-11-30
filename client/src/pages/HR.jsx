@@ -6,6 +6,7 @@ import {
   Search, ShieldAlert, HeartHandshake, User, Check, X, FileText 
 } from 'lucide-react';
 import { format, differenceInMinutes, parseISO } from 'date-fns';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 export default function HR() {
   const { user, resourceCache } = useAuth();
@@ -108,6 +109,8 @@ export default function HR() {
     l.userName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     l.reason?.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const activeRows = activeTab === 'attendance' ? filteredAttendance : filteredLeaves;
+  const pagination = useClientPagination(activeRows, 10, `${activeTab}:${searchTerm}`);
 
   return (
     <div className="space-y-6">
@@ -221,7 +224,7 @@ export default function HR() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-600 bg-white">
-                  {filteredAttendance.map((rec) => (
+                  {pagination.pageItems.map((rec) => (
                     <tr key={rec._id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-6 py-4 font-semibold text-slate-800 flex items-center gap-2">
                         <div className="w-7 h-7 bg-sky-100 text-sky-800 rounded-full flex items-center justify-center text-xs font-bold uppercase">
@@ -299,7 +302,7 @@ export default function HR() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-600 bg-white">
-                  {filteredLeaves.map((leave) => (
+                  {pagination.pageItems.map((leave) => (
                     <tr key={leave._id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-6 py-4 font-semibold text-slate-800 flex items-center gap-2">
                         <div className="w-7 h-7 bg-rose-100 text-rose-800 rounded-full flex items-center justify-center text-xs font-bold uppercase">
@@ -356,6 +359,7 @@ export default function HR() {
             </div>
           )
         )}
+        <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />
       </div>
     </div>
   );

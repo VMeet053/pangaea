@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import { 
   CheckSquare, Plus, Search, Calendar, AlertCircle, 
   Filter, User, Clock, Link2, X, CheckCircle, ClipboardList 
@@ -188,6 +189,7 @@ export default function Tasks() {
   };
 
   const filteredTasks = getFilteredTasks();
+  const pagination = useClientPagination(filteredTasks, 10, `${activeTab}:${searchTerm}:${statusFilter}:${priorityFilter}:${filteredTasks.length}`);
 
   return (
     <div className="space-y-6">
@@ -297,7 +299,7 @@ export default function Tasks() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredTasks.map((task) => {
+          {pagination.pageItems.map((task) => {
             const completed = task.completedAt !== null;
             const overdue = isOverdue(task);
             
@@ -387,6 +389,7 @@ export default function Tasks() {
           })}
         </div>
       )}
+      {!loading && filteredTasks.length > 0 && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
 
       {/* Create Task Modal */}
       {isModalOpen && (

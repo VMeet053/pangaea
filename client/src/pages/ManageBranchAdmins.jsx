@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Building2, Users, UserCheck, UserX, AlertCircle, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageBranchAdmins.css';
 
 export default function ManageBranchAdmins() {
@@ -81,6 +82,7 @@ export default function ManageBranchAdmins() {
     
     return matchesSearch && matchesStatus && matchesBranch && matchesCountry;
   });
+  const pagination = useClientPagination(filteredAdmins, 10, `${searchTerm}:${statusFilter}:${branchFilter}:${countryFilter}:${filteredAdmins.length}`);
 
   return (
     <div>
@@ -169,7 +171,7 @@ export default function ManageBranchAdmins() {
         </div>
       ) : (
         <div className="manage-admins-grid">
-          {filteredAdmins.map(admin => (
+          {pagination.pageItems.map(admin => (
             <div key={admin._id} className={`manage-admins-card ${admin.isActive === false ? 'inactive' : ''}`}>
               <div className="manage-admins-card-left">
                 <div className="manage-admins-avatar">
@@ -226,6 +228,7 @@ export default function ManageBranchAdmins() {
           ))}
         </div>
       )}
+      {!loading && filteredAdmins.length > 0 && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
     </div>
   );
 }

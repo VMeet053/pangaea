@@ -3,6 +3,7 @@ import axios from 'axios';
 import { BookOpen, Building2, Clock3, GraduationCap, MapPin, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { COURSE_CATALOG, COURSE_NAME_SET } from '../data/courseCatalog';
 import { campusLocation, campusNameForCourse } from '../lib/collegeCampus';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const CUSTOM_COURSE = '__custom_course__';
 
@@ -300,7 +301,7 @@ export default function CollegesCourses() {
     .filter(campus => campus.toLocaleLowerCase() !== String(college.collegeName || '').trim().toLocaleLowerCase())
     .map(campus => String(campus || '').trim().toLocaleLowerCase())
     .filter(Boolean))).size;
-  const filteredSavedColleges = useMemo(() => {
+  const matchingSavedColleges = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (!query) return savedColleges;
     return savedColleges.filter(college => [
@@ -310,6 +311,8 @@ export default function CollegesCourses() {
       ...(college.courses || []).flatMap(course => [course.courseName, course.campus]),
     ].join(' ').toLocaleLowerCase().includes(query));
   }, [savedColleges, search]);
+  const pagination = useClientPagination(matchingSavedColleges, 10, search.trim());
+  const filteredSavedColleges = pagination.pageItems;
 
   return <div className="mx-auto max-w-7xl space-y-6 pb-10">
     <header className="relative isolate overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-900 via-slate-800 to-sky-950 px-5 py-6 shadow-sm sm:px-7 sm:py-7">
@@ -347,7 +350,7 @@ export default function CollegesCourses() {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-bold tracking-tight text-slate-900">College catalog</h2>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">{filteredSavedColleges.length} of {savedColleges.length}</span>
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">{matchingSavedColleges.length} of {savedColleges.length}</span>
           </div>
           <p className="mt-1 text-sm text-slate-500">Colleges and course details you’ve added.</p>
         </div>
@@ -391,6 +394,7 @@ export default function CollegesCourses() {
             {!savedColleges.length && <button type="button" onClick={() => setAddCollegeOpen(true)} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 focus:outline-none focus:ring-4 focus:ring-sky-200"><Plus size={16} />Add your first college</button>}
           </div>}
       </div>
+      <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />
     </section>
 
     {(addCollegeOpen || editingCollege) && <AddCollegeModal key={editingCollege?._id || 'new-college'} college={editingCollege} saving={saving} onClose={() => { setAddCollegeOpen(false); setEditingCollege(null); }} onSave={payload => saveCollege(payload, editingCollege?._id || null)} />}

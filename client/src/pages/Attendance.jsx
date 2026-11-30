@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Clock, Calendar as CalendarIcon, CheckCircle, XCircle, LogIn, Zap, Coffee } from 'lucide-react';
 import { format } from 'date-fns';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const SOURCE_LABELS = {
   login: { label: 'Auto (Login)', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
@@ -37,6 +38,7 @@ const sourceBadge = (source) => {
 export default function Attendance() {
   const [attendance, setAttendance] = useState(null);
   const [leaves, setLeaves] = useState([]);
+  const pagination = useClientPagination(leaves);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(null);
   const [elapsed, setElapsed] = useState('');
@@ -337,6 +339,7 @@ export default function Attendance() {
         {leaves.length === 0 ? (
           <p className="text-slate-500 text-sm">No leave requests found.</p>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-sky-100">
               <thead className="bg-sky-50">
@@ -347,7 +350,7 @@ export default function Attendance() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-sky-50">
-                {leaves.map(l => (
+                {pagination.pageItems.map(l => (
                   <tr key={l._id}>
                     <td className="px-4 py-2 text-sm whitespace-nowrap">{l.startDate} to {l.endDate}</td>
                     <td className="px-4 py-2 text-sm text-slate-500">{l.reason}</td>
@@ -361,6 +364,8 @@ export default function Attendance() {
               </tbody>
             </table>
           </div>
+          <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />
+          </>
         )}
       </div>
     </div>
