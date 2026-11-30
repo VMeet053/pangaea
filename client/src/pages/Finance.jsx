@@ -56,8 +56,8 @@ export default function Finance() {
   const formatAmount = (currency, amount) => `${currency} ${Number(amount || 0).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const amountLines = totals => {
     const entries = Object.entries(totals);
-    if (entries.length === 0) return <span className="text-2xl font-semibold text-slate-400">—</span>;
-    return entries.map(([currency, amount]) => <span key={currency} className="block text-xl font-semibold leading-7 text-slate-900">{formatAmount(currency, amount)}</span>);
+    if (entries.length === 0) return <span className="text-lg font-semibold text-slate-400">—</span>;
+    return entries.map(([currency, amount]) => <span key={currency} className="block text-lg font-semibold leading-6 tabular-nums text-slate-900">{formatAmount(currency, amount)}</span>);
   };
   const invoiceUrl = id => '/api/finance/invoices/' + encodeURIComponent(id) + '/pdf?inline=true';
   const openInvoice = id => window.open(invoiceUrl(id), '_blank', 'noopener,noreferrer');
@@ -112,15 +112,15 @@ export default function Finance() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold text-pangaea-deep">Finance Hub</h2>
           <p className="mt-1 text-sm text-slate-500">Invoice totals and outstanding balances by country.</p>
         </div>
         <label className="block w-full text-sm font-medium text-slate-700 sm:w-64">
           Country
-          <select aria-label="Filter invoices by country" value={selectedCountry} onChange={event => setSelectedCountry(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
+          <select aria-label="Filter invoices by country" value={selectedCountry} onChange={event => setSelectedCountry(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
             <option value="">All countries</option>
             {countries.map(country => <option key={country} value={country}>{country}</option>)}
           </select>
@@ -130,21 +130,21 @@ export default function Finance() {
         </label>
       </div>
 
-      <section aria-label="Finance summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <article className="rounded-xl border border-sky-100 bg-white p-5 shadow-sm">
-          <div className="flex items-center gap-3"><span className="rounded-lg bg-sky-50 p-2 text-sky-700"><Landmark className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Total Invoiced</h3></div>
-          <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalInvoiced)}</div>
-          <p className="mt-2 text-xs text-slate-500">Across {activeInvoices.length} active invoice{activeInvoices.length === 1 ? '' : 's'}</p>
+      <section aria-label="Finance summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <article className="rounded-xl border border-sky-100 bg-white p-4 shadow-sm">
+          <div className="flex items-center gap-2.5"><span className="rounded-lg bg-sky-50 p-1.5 text-sky-700"><Landmark className="h-4 w-4" /></span><h3 className="text-sm font-semibold text-slate-600">Total Invoiced</h3></div>
+          <div className="mt-2.5 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalInvoiced)}</div>
+          <p className="mt-1.5 text-xs text-slate-500">Across {activeInvoices.length} active invoice{activeInvoices.length === 1 ? '' : 's'}</p>
         </article>
-        <article className="rounded-xl border border-emerald-100 bg-white p-5 shadow-sm">
-          <div className="flex items-center gap-3"><span className="rounded-lg bg-emerald-50 p-2 text-emerald-700"><CircleDollarSign className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Total Paid</h3></div>
-          <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPaid)}</div>
-          <p className="mt-2 text-xs text-slate-500">Payments received</p>
+        <article className="rounded-xl border border-emerald-100 bg-white p-4 shadow-sm">
+          <div className="flex items-center gap-2.5"><span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700"><CircleDollarSign className="h-4 w-4" /></span><h3 className="text-sm font-semibold text-slate-600">Total Paid</h3></div>
+          <div className="mt-2.5 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPaid)}</div>
+          <p className="mt-1.5 text-xs text-slate-500">Payments received</p>
         </article>
-        <article className="rounded-xl border border-amber-100 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-1">
-          <div className="flex items-center gap-3"><span className="rounded-lg bg-amber-50 p-2 text-amber-700"><Clock3 className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Pending Balance</h3></div>
-          <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPending)}</div>
-          <p className="mt-2 text-xs text-slate-500">Outstanding across {pendingInvoiceCount} invoice{pendingInvoiceCount === 1 ? '' : 's'}</p>
+        <article className="rounded-xl border border-amber-100 bg-white p-4 shadow-sm sm:col-span-2 xl:col-span-1">
+          <div className="flex items-center gap-2.5"><span className="rounded-lg bg-amber-50 p-1.5 text-amber-700"><Clock3 className="h-4 w-4" /></span><h3 className="text-sm font-semibold text-slate-600">Pending Balance</h3></div>
+          <div className="mt-2.5 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPending)}</div>
+          <p className="mt-1.5 text-xs text-slate-500">Outstanding across {pendingInvoiceCount} invoice{pendingInvoiceCount === 1 ? '' : 's'}</p>
         </article>
       </section>
       
