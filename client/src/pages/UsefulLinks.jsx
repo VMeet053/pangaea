@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ExternalLink, Link2, Mail, Search, X } from 'lucide-react';
+import { BadgeCheck, ExternalLink, Flag, Landmark, Link2, Mail, Search, X } from 'lucide-react';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const LINK_GROUPS = [
   {
@@ -82,76 +83,124 @@ const LINK_GROUPS = [
   },
 ];
 
+function linkDomain(url) {
+  if (url.startsWith('mailto:')) return 'Email contact';
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+}
+
 export default function UsefulLinks() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeGroup, setActiveGroup] = useState('all');
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleGroups = LINK_GROUPS.map(group => {
-    const groupMatches = normalizedQuery && group.title.toLowerCase().includes(normalizedQuery);
-    return {
-      ...group,
-      links: groupMatches
-        ? group.links
-        : group.links.filter(item => `${item.name} ${item.url}`.toLowerCase().includes(normalizedQuery)),
-    };
-  }).filter(group => group.links.length > 0);
+  const visibleGroups = LINK_GROUPS
+    .filter(group => activeGroup === 'all' || activeGroup === group.title)
+    .map(group => {
+      const groupMatches = normalizedQuery && group.title.toLowerCase().includes(normalizedQuery);
+      return {
+        ...group,
+        links: (groupMatches ? group.links : group.links.filter(item => `${item.name} ${item.url}`.toLowerCase().includes(normalizedQuery)))
+          .map((item, index) => ({ ...item, groupTitle: group.title, id: `${group.title}-${index}-${item.url}` })),
+      };
+    })
+    .filter(group => group.links.length > 0);
+  const matchingLinks = visibleGroups.flatMap(group => group.links);
+  const pagination = useClientPagination(matchingLinks, 12, `${activeGroup}:${normalizedQuery}`);
+  const pageLinkIds = new Set(pagination.pageItems.map(item => item.id));
+  const pageGroups = visibleGroups
+    .map(group => ({ ...group, links: group.links.filter(item => pageLinkIds.has(item.id)) }))
+    .filter(group => group.links.length > 0);
+  const categoryIcons = [Landmark, BadgeCheck, Flag];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
-            <Link2 size={24} aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-slate-900">Useful Links</h1>
-            <p className="mt-1 text-sm text-slate-500">Quick access to government, visa and skills assessment resources.</p>
+    <div className="mx-auto w-full max-w-7xl space-y-5 pb-8">
+      <header className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-sky-950 to-indigo-950 px-5 py-5 text-white shadow-sm sm:px-7">
+        <div className="pointer-events-none absolute -right-10 -top-16 h-52 w-52 rounded-full border-[24px] border-white/5" aria-hidden="true" />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-sky-200 ring-1 ring-white/10">
+              <Link2 size={23} aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-sky-200">Resource directory</p>
+              <h1 className="mt-0.5 text-2xl font-bold tracking-tight">Useful Links</h1>
+              <p className="mt-1 text-sm text-slate-300">Trusted government, visa and skills assessment resources in one place.</p>
+            </div>
+          </div>
+          <div className="relative w-full lg:max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={event => setSearchQuery(event.target.value)}
+              placeholder="Search by name or website..."
+              aria-label="Search useful links"
+              autoComplete="off"
+              className="w-full rounded-xl border border-white/20 bg-white py-3 pl-10 pr-10 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-300 focus:ring-4 focus:ring-sky-300/20"
+            />
+            {searchQuery && <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear link search"
+              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+            ><X size={15} aria-hidden="true" /></button>}
           </div>
         </div>
-        <div className="relative w-full sm:w-72 lg:w-80">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={event => setSearchQuery(event.target.value)}
-            placeholder="Search useful links..."
-            aria-label="Search useful links"
-            autoComplete="off"
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-sky-400 focus:ring-4 focus:ring-sky-100"
-          />
-          {searchQuery && <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            aria-label="Clear link search"
-            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
-          ><X size={15} aria-hidden="true" /></button>}
+        <div className="relative mt-5 flex flex-wrap gap-2 border-t border-white/10 pt-4 text-xs text-slate-300">
+          <span className="rounded-full bg-white/10 px-3 py-1.5 font-semibold text-white">{LINK_GROUPS.reduce((count, group) => count + group.links.length, 0)} resources</span>
+          <span className="rounded-full bg-white/10 px-3 py-1.5">Official portals and authority contacts</span>
         </div>
       </header>
 
-      {visibleGroups.length ? visibleGroups.map((group, index) => (
-        <section key={group.title} className="space-y-3" aria-labelledby={`useful-links-group-${index}`}>
-          <h2 id={`useful-links-group-${index}`} className="text-lg font-semibold text-slate-800">{group.title}</h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {group.links.map(item => {
-              const isEmailLink = item.url.startsWith('mailto:');
-              return (
-                <a
-                  key={`${group.title}-${item.name}`}
+      <nav aria-label="Useful link categories" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <button type="button" onClick={() => setActiveGroup('all')} aria-pressed={activeGroup === 'all'} className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${activeGroup === 'all' ? 'border-sky-700 bg-sky-800 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50'}`}>
+          <span><span className="block text-sm font-semibold">All resources</span><span className={`mt-0.5 block text-xs ${activeGroup === 'all' ? 'text-sky-100' : 'text-slate-500'}`}>Browse every category</span></span>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${activeGroup === 'all' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'}`}>{LINK_GROUPS.reduce((count, group) => count + group.links.length, 0)}</span>
+        </button>
+        {LINK_GROUPS.map((group, index) => {
+          const Icon = categoryIcons[index] || Link2;
+          const selected = activeGroup === group.title;
+          return <button key={group.title} type="button" onClick={() => setActiveGroup(group.title)} aria-pressed={selected} className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${selected ? 'border-sky-700 bg-sky-800 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50'}`}>
+            <span className="flex min-w-0 items-center gap-2.5"><Icon className={`h-4 w-4 shrink-0 ${selected ? 'text-sky-200' : 'text-sky-700'}`} aria-hidden="true" /><span className="min-w-0"><span className="block text-sm font-semibold leading-5">{group.title}</span><span className={`mt-0.5 block text-xs ${selected ? 'text-sky-100' : 'text-slate-500'}`}>Open category</span></span></span>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${selected ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'}`}>{group.links.length}</span>
+          </button>;
+        })}
+      </nav>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div><h2 className="text-lg font-bold text-slate-900">{activeGroup === 'all' ? 'Browse resources' : activeGroup}</h2><p className="mt-0.5 text-sm text-slate-500">{matchingLinks.length} link{matchingLinks.length === 1 ? '' : 's'}{normalizedQuery ? ` matching “${searchQuery.trim()}”` : ''}</p></div>
+        {activeGroup !== 'all' && <button type="button" onClick={() => setActiveGroup('all')} className="text-sm font-semibold text-sky-800 hover:text-sky-950">Show all categories</button>}
+      </div>
+
+      {pageGroups.length ? <div className="space-y-5">
+        {pageGroups.map((group, index) => {
+          const Icon = categoryIcons[LINK_GROUPS.findIndex(item => item.title === group.title)] || Link2;
+          const fullGroup = visibleGroups.find(item => item.title === group.title);
+          return <section key={group.title} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby={`useful-links-group-${index}`}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3.5 sm:px-5">
+              <div className="flex min-w-0 items-center gap-2.5"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-800"><Icon size={17} aria-hidden="true" /></span><h3 id={`useful-links-group-${index}`} className="font-bold text-slate-900">{group.title}</h3></div>
+              <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">{fullGroup?.links.length || 0} total</span>
+            </div>
+            <div className="grid gap-2.5 p-3 sm:grid-cols-2 sm:p-4 xl:grid-cols-3 2xl:grid-cols-4">
+              {group.links.map(item => {
+                const isEmailLink = item.url.startsWith('mailto:');
+                return <a
+                  key={item.id}
                   href={item.url}
                   target={isEmailLink ? undefined : '_blank'}
                   rel={isEmailLink ? undefined : 'noopener noreferrer'}
-                  className="group flex min-h-16 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+                  title={item.name}
+                  className="group flex min-h-[82px] items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-slate-700 transition hover:border-sky-300 hover:bg-sky-50/70 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
                 >
-                  <span>{item.name}</span>
-                  {isEmailLink
-                    ? <Mail className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-sky-700" aria-hidden="true" />
-                    : <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-sky-700" aria-hidden="true" />}
-                </a>
-              );
-            })}
-          </div>
-        </section>
-      )) : <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500" role="status">
-        No useful links found for “{searchQuery.trim()}”.
+                  <span className="min-w-0"><span className="block text-sm font-semibold leading-5 text-slate-800 group-hover:text-sky-900">{item.name}</span><span className="mt-1.5 block truncate text-xs text-slate-500">{linkDomain(item.url)}</span></span>
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-slate-400 transition group-hover:bg-white group-hover:text-sky-700">{isEmailLink ? <Mail size={15} aria-hidden="true" /> : <ExternalLink size={15} aria-hidden="true" />}</span>
+                </a>;
+              })}
+            </div>
+          </section>;
+        })}
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><PaginationControls {...pagination} onPageChange={pagination.setPage} loading={false} /></div>
+      </div> : <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500" role="status">
+        No useful links found for “{searchQuery.trim()}”. Clear the search or choose another category.
       </p>}
     </div>
   );
