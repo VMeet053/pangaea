@@ -1189,6 +1189,20 @@ export default function LeadDetail() {
     }
   };
 
+  const sendManualClientSigningLink = async kind => {
+    if (signingKind) return;
+    setSigningKind(kind);
+    try {
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-link`);
+      await fetchData();
+      alert(`A secure signing link was emailed to ${data.recipientEmail}. The client must sign first; the Pangaea countersign button will appear after that.`);
+    } catch (error) {
+      alert(error.response?.data?.detail || error.message || 'Could not email the client signing link.');
+    } finally {
+      setSigningKind('');
+    }
+  };
+
   const completeManualAgreementSigning = async payload => {
     const kind = manualSigningKind;
     if (!kind) throw new Error('Choose an agreement to sign.');
@@ -2536,7 +2550,11 @@ export default function LeadDetail() {
                           const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
                           const agreementKind = cat === 'Client Agreement' ? 'client' : cat === 'Payment Agreement' ? 'payment' : '';
                           const manualAgreement = isAgreement && manualAgreementFlow;
+                          const manualState = doc.manualSigning?.status || '';
                           const syncError = !manualAgreement && (doc.digio?.syncError || doc.digio?.pdfSyncError || (agreementKind && agreementSyncErrors[agreementKind]));
+                          const clientSignedDoc = manualAgreement && doc.manualSigning?.clientSignedDocumentId
+                            ? catDocs.find(item => item._id === doc.manualSigning.clientSignedDocumentId)
+                            : null;
                           const signedDoc = isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId
                             ? (doc.manualSigning?.signedDocumentId && catDocs.find(item => item._id === doc.manualSigning.signedDocumentId))
                               || (doc.digio?.documentId && catDocs.find(item => item.sourceDigioId === doc.digio.documentId))
@@ -2578,28 +2596,49 @@ export default function LeadDetail() {
                                       {agreementEmailFeedback[agreementKind] && <span role="status" className={`max-w-full text-right text-[11px] font-medium ${agreementEmailFeedback[agreementKind].type === 'success' ? 'text-emerald-700' : 'text-rose-700'}`}>{agreementEmailFeedback[agreementKind].message}</span>}
                                     </div>
                                   ) : (
-                                    <>
-                                      <button type="button" disabled={!!signingKind}
-                                        onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
-                                        className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                        {signingKind === agreementKind ? (manualAgreement ? 'Preparing manual sign...' : 'Starting eSign...') : manualAgreement ? 'Sign manually' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
-                                      </button>
-                                      {!manualAgreement && doc.digio?.documentId && (
-                                        <button type="button" disabled={!!syncingAgreementKind} onClick={async () => {
-                                          const kind = cat === 'Client Agreement' ? 'client' : 'payment';
-                                          setSyncingAgreementKind(kind);
-                                          try {
-                                            const result = await syncDigioAgreement(kind);
-                                            if (!result) setAgreementSyncErrors(current => ({ ...current, [kind]: 'A status check is already running. Try again in a moment.' }));
-                                          } catch {
-                                            // The inline status next to the agreement keeps provider details available without a popup.
-                                          } finally {
-                                            setSyncingAgreementKind('');
-                                          }
-                                        }} className="text-xs font-semibold text-sky-700 disabled:opacity-50">{syncingAgreementKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Checking...' : doc.digio?.status === 'not_found' ? 'Retry status' : 'Refresh status'}</button>
-                                      )}
-                                      {!manualAgreement && doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
-                                    </>
+                                    manualAgreement ? (
+                                      <>
+                                        {manualState === 'pending_owner' ? (
+                                          <>
+                                            <span className="text-xs font-semibold text-emerald-700">Client signed · awaiting Pangaea</span>
+                                            {clientSignedDoc && <button type="button" onClick={() => previewSignedDocument(clientSignedDoc._id, clientSignedDoc.originalFileName || `client-signed-${agreementKind}-agreement.pdf`)} className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50"><Eye size={13} />View client-signed PDF</button>}
+                                            <button type="button" onClick={() => setManualSigningKind(agreementKind)} className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-800">Sign as Pangaea</button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            {manualState === 'pending_client' && <span className="text-xs text-amber-700">Waiting for client signature</span>}
+                                            {manualState === 'client_signing' && <span className="text-xs text-sky-700">Saving client signature…</span>}
+                                            {manualState === 'owner_signing' && <span className="text-xs text-sky-700">Pangaea signature in progress…</span>}
+                                            <button type="button" disabled={!!signingKind || ['client_signing', 'owner_signing'].includes(manualState)} onClick={() => sendManualClientSigningLink(agreementKind)} className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:cursor-wait disabled:opacity-50">
+                                              {signingKind === agreementKind ? 'Sending link…' : manualState === 'pending_client' ? 'Resend client link' : manualState === 'client_signing' ? 'Client signing…' : 'Email client signing link'}
+                                            </button>
+                                          </>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <>
+                                        <button type="button" disabled={!!signingKind}
+                                          onClick={() => handleSignAgreement(agreementKind)}
+                                          className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
+                                          {signingKind === agreementKind ? 'Starting eSign...' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
+                                        </button>
+                                        {doc.digio?.documentId && (
+                                          <button type="button" disabled={!!syncingAgreementKind} onClick={async () => {
+                                            const kind = agreementKind;
+                                            setSyncingAgreementKind(kind);
+                                            try {
+                                              const result = await syncDigioAgreement(kind);
+                                              if (!result) setAgreementSyncErrors(current => ({ ...current, [kind]: 'A status check is already running. Try again in a moment.' }));
+                                            } catch {
+                                              // The inline status next to the agreement keeps provider details available without a popup.
+                                            } finally {
+                                              setSyncingAgreementKind('');
+                                            }
+                                          }} className="text-xs font-semibold text-sky-700 disabled:opacity-50">{syncingAgreementKind === agreementKind ? 'Checking...' : doc.digio?.status === 'not_found' ? 'Retry status' : 'Refresh status'}</button>
+                                        )}
+                                        {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
+                                      </>
+                                    )
                                   )}
                                 </div>
                               )}
@@ -4067,7 +4106,6 @@ export default function LeadDetail() {
         open={!!manualSigningKind}
         kind={manualSigningKind}
         country={clientAddressCountry(lead)}
-        clientName={lead?.fullName || `${lead?.firstName || ''} ${lead?.lastName || ''}`.trim() || 'Client'}
         consultantName={user?.name || user?.email || 'Pangaea Pathways'}
         onClose={() => setManualSigningKind('')}
         onSubmit={completeManualAgreementSigning}

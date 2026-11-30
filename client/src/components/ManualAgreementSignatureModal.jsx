@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
-function SignaturePad({ label, value, onChange }) {
+export function SignaturePad({ label, value, onChange }) {
   const canvasRef = useRef(null);
   const drawing = useRef(false);
   const [mode, setMode] = useState('draw');
@@ -136,7 +136,7 @@ function SignaturePad({ label, value, onChange }) {
   );
 }
 
-function PlacementControls({ label, value, signature, onChange }) {
+export function PlacementControls({ label, value, signature, onChange }) {
   const update = (key, next) => onChange(current => ({ ...current, [key]: Number(next) }));
   return (
     <section className="mt-3 rounded-xl border border-sky-100 bg-sky-50/60 p-3">
@@ -166,31 +166,25 @@ function PlacementControls({ label, value, signature, onChange }) {
   );
 }
 
-export default function ManualAgreementSignatureModal({ open, kind, country, clientName, consultantName, onClose, onSubmit }) {
-  const [clientSignature, setClientSignature] = useState('');
+export default function ManualAgreementSignatureModal({ open, kind, country, consultantName, onClose, onSubmit }) {
   const [consultantSignature, setConsultantSignature] = useState('');
-  const [clientConfirmed, setClientConfirmed] = useState(false);
   const [consultantConfirmed, setConsultantConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [clientPlacement, setClientPlacement] = useState({ xOffset: 0, yOffset: 0, scale: 1 });
   const [consultantPlacement, setConsultantPlacement] = useState({ xOffset: 0, yOffset: 0, scale: 1 });
 
   useEffect(() => {
     if (!open) return;
-    setClientSignature('');
     setConsultantSignature('');
-    setClientConfirmed(false);
     setConsultantConfirmed(false);
     setSubmitting(false);
     setError('');
-    setClientPlacement({ xOffset: 0, yOffset: 0, scale: 1 });
     setConsultantPlacement({ xOffset: 0, yOffset: 0, scale: 1 });
   }, [open, kind]);
 
   if (!open) return null;
   const agreementName = kind === 'client' ? 'Client Agreement' : 'Payment Agreement';
-  const ready = clientSignature && consultantSignature && clientConfirmed && consultantConfirmed && !submitting;
+  const ready = consultantSignature && consultantConfirmed && !submitting;
 
   const submit = async event => {
     event.preventDefault();
@@ -198,10 +192,7 @@ export default function ManualAgreementSignatureModal({ open, kind, country, cli
     setSubmitting(true);
     setError('');
     try {
-      await onSubmit({
-        clientSignature, consultantSignature, clientName, consultantName,
-        clientConfirmed, consultantConfirmed, clientPlacement, consultantPlacement,
-      });
+      await onSubmit({ consultantSignature, consultantName, consultantConfirmed, consultantPlacement });
     } catch (submitError) {
       setError(submitError.response?.data?.detail || submitError.message || 'Could not save the signed agreement.');
       setSubmitting(false);
@@ -214,27 +205,24 @@ export default function ManualAgreementSignatureModal({ open, kind, country, cli
         <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-7">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-sky-700">Manual e-sign - {country || 'International address'}</p>
-            <h2 id="manual-sign-title" className="mt-1 text-xl font-bold text-slate-900">Sign {agreementName}</h2>
-            <p className="mt-1 text-sm text-slate-600">Capture both signatures and adjust each signature on the agreement PDF before saving.</p>
+            <h2 id="manual-sign-title" className="mt-1 text-xl font-bold text-slate-900">Countersign {agreementName}</h2>
+            <p className="mt-1 text-sm text-slate-600">The client has signed from their email link. Add the Pangaea signature to complete the agreement.</p>
           </div>
           <button type="button" onClick={onClose} disabled={submitting} aria-label="Close signature form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"><X size={20} /></button>
         </header>
 
         <form onSubmit={submit} className="max-h-[calc(100vh-10rem)] space-y-5 overflow-y-auto p-5 sm:p-7">
-          <SignaturePad label={`Client signature - ${clientName || 'Client'}`} value={clientSignature} onChange={setClientSignature} />
-          <PlacementControls label="client" value={clientPlacement} signature={clientSignature} onChange={setClientPlacement} />
           <SignaturePad label={`Pangaea consultant signature - ${consultantName || 'Consultant'}`} value={consultantSignature} onChange={setConsultantSignature} />
           <PlacementControls label="consultant" value={consultantPlacement} signature={consultantSignature} onChange={setConsultantPlacement} />
 
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-            <label className="flex items-start gap-3"><input type="checkbox" checked={clientConfirmed} onChange={event => setClientConfirmed(event.target.checked)} className="mt-1 accent-sky-700" /><span>I confirm the client has signed or provided this authorised signature for this agreement.</span></label>
             <label className="flex items-start gap-3"><input type="checkbox" checked={consultantConfirmed} onChange={event => setConsultantConfirmed(event.target.checked)} className="mt-1 accent-sky-700" /><span>I confirm the Pangaea consultant signature is authorised.</span></label>
           </div>
 
           {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
           <footer className="flex flex-col-reverse justify-end gap-2 border-t border-slate-200 pt-4 sm:flex-row">
             <button type="button" onClick={onClose} disabled={submitting} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50">Cancel</button>
-            <button type="submit" disabled={!ready} className="rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{submitting ? 'Saving signed PDF...' : 'Complete and save signed PDF'}</button>
+            <button type="submit" disabled={!ready} className="rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{submitting ? 'Saving countersigned PDF...' : 'Complete and save signed PDF'}</button>
           </footer>
         </form>
       </div>

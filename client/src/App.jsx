@@ -23,6 +23,7 @@ const ClientLeads = lazy(() => import('./pages/ClientLeads'));
 const ClientLeadReview = lazy(() => import('./pages/ClientLeadReview'));
 const SharedClientLead = lazy(() => import('./pages/SharedClientLead'));
 const SharedClientForm = lazy(() => import('./pages/SharedClientForm'));
+const SharedManualAgreement = lazy(() => import('./pages/SharedManualAgreement'));
 const Agreements = lazy(() => import('./pages/Agreements'));
 const CreateAccount = lazy(() => import('./pages/CreateAccount'));
 const ManageDirectors = lazy(() => import('./pages/ManageDirectors'));
@@ -64,6 +65,7 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/shared/forms" element={<SharedClientForm />} />
           <Route path="/shared/client-lead" element={<SharedClientLead />} />
+          <Route path="/shared/agreement" element={<SharedManualAgreement />} />
 
           {/* All authenticated users */}
           <Route element={<ProtectedRoute />}>

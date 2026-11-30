@@ -204,6 +204,8 @@ def get_lead_documents(lead_id: str, current_user = Depends(get_current_user)):
         d["uploadedBy"] = str(d["uploadedBy"])
         if d.get("gridFsId"):
             d["gridFsId"] = str(d["gridFsId"])
+        if isinstance(d.get("manualSigning"), dict):
+            d["manualSigning"].pop("tokenHash", None)
     return json_safe(docs)
 
 @router.delete("/{doc_id}")
