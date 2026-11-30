@@ -526,11 +526,11 @@ export default function Layout() {
             >
               <Menu size={24} />
             </button>
-            {location.pathname !== '/dashboard' && (
-              <h2 className="layout-header-title">
-                {isMasterAdmin && location.pathname === '/access-control' ? 'Roles & Users' : location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
-              </h2>
-            )}
+            <h2 className={`layout-header-title${location.pathname === '/dashboard' ? ' layout-header-welcome' : ''}`}>
+              {location.pathname === '/dashboard'
+                ? `Welcome back, ${user?.name || 'Pangaea'}`
+                : isMasterAdmin && location.pathname === '/access-control' ? 'Roles & Users' : location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
+            </h2>
           </div>
           <div className="layout-header-right">
             <div className={`layout-branch-switcher${branchSwitcherOpen ? ' is-open' : ''}`} ref={branchSwitcherRef}>

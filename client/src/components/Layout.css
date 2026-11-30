@@ -133,6 +133,10 @@
   white-space: nowrap;
 }
 
+.layout-header-welcome {
+  text-transform: none;
+}
+
 .layout-header > div:first-child {
   min-width: 0;
   flex: 1;
