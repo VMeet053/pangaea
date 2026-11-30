@@ -5,7 +5,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MoreHorizontal
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MoreVertical
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -427,7 +427,7 @@ export default function Layout() {
           title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           onClick={() => setSidebarCollapsed(value => !value)}
         >
-          <MoreHorizontal size={18} aria-hidden="true" />
+          <MoreVertical size={24} strokeWidth={2.5} aria-hidden="true" />
         </button>
 
         {/* Nav */}
