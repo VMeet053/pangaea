@@ -684,10 +684,18 @@
 }
 
 /* Keep page gutters comfortable on medium screens; the sidebar can be collapsed manually. */
-@media (max-width: 1299px) {
+@media (min-width: 769px) and (max-width: 1299px) {
+  .layout-sidebar:not(.collapsed) {
+    width: 220px;
+  }
+
+  .layout-header {
+    padding: 0 1rem;
+  }
+
   .layout-content {
-    padding: 1.25rem;
-    padding-bottom: 2.5rem;
+    padding: 1rem;
+    padding-bottom: 1.5rem;
   }
 }
 

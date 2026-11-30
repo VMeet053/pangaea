@@ -90,6 +90,7 @@ textarea:focus-visible {
 .layout-content,
 .layout-content > *,
 .layout-content [class*='grid-cols-'],
+.layout-content [class*='grid-cols-'] > *,
 .layout-content [class*='flex'] > * {
   min-width: 0;
 }
@@ -106,7 +107,12 @@ textarea:focus-visible {
 }
 
 .layout-content :is(td, th, dd) {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.layout-content td button,
+.layout-content td a[role='button'] {
+  white-space: nowrap;
 }
 
 .layout-content pre,
@@ -144,6 +150,10 @@ textarea:focus-visible {
 
   .layout-content [role='dialog'] {
     max-height: calc(100dvh - 1rem);
+  }
+
+  .layout-content :is(th, td) {
+    padding-inline: 0.65rem;
   }
 }
 
