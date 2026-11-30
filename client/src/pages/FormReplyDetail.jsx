@@ -34,7 +34,7 @@ export default function FormReplyDetail() {
         : submission?.status === 'revoked' ? 'Link revoked' : 'Draft saved';
 
   return (
-    <main className="mx-auto max-w-6xl space-y-5">
+    <main className="w-full max-w-none space-y-5">
       {(loading || error) && <Link to="/imp-forms/replies" className="inline-flex items-center gap-2 text-sm font-semibold text-sky-800 hover:underline"><ArrowLeft size={16} aria-hidden="true" /> Back to Form Replies</Link>}
       {loading && <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-500" role="status"><LoaderCircle size={17} className="animate-spin" /> Opening saved form.</div>}
       {!loading && error && <section className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800" role="alert">{error}</section>}

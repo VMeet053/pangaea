@@ -42,7 +42,7 @@ export default function FormReplies() {
   useEffect(() => { if (canViewReplies) loadReplies(); else setLoading(false); }, [canViewReplies, loadReplies]);
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6">
+    <main className="w-full max-w-none space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800"><FileText size={24} aria-hidden="true" /></span>
