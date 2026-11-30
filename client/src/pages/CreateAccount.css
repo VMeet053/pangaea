@@ -1,7 +1,9 @@
 /* client/src/pages/CreateAccount.css */
 .create-account-container {
-  max-width: 600px;
+  width: 100%;
+  max-width: 1040px;
   margin: 0 auto;
+  padding-inline: clamp(0px, 1vw, 12px);
 }
 
 .create-account-header {
@@ -26,7 +28,7 @@
 }
 
 .create-account-title {
-  font-size: 1.5rem;
+  font-size: clamp(1.35rem, 2vw, 1.75rem);
   font-weight: 700;
   color: #0f172a;
   margin: 0;
@@ -98,12 +100,20 @@
   background: white;
   border-radius: 16px;
   border: 1px solid #e2e8f0;
-  padding: 2rem;
+  padding: clamp(1rem, 3vw, 2rem);
   box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 1.25rem;
 }
 
 .create-account-field {
-  margin-bottom: 1.25rem;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.create-account-card > .create-account-field {
+  align-self: start;
 }
 
 .create-account-label {
@@ -136,9 +146,15 @@
 }
 
 .create-account-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 1.25rem;
+}
+
+.create-account-form > div:nth-child(3),
+.create-account-submit {
+  grid-column: 1 / -1;
 }
 
 .create-account-hint {
@@ -180,15 +196,35 @@
   border-radius: 10px;
 }
 
-/* Responsiveness 395px - 1300px */
-@media (max-width: 600px) {
-  .create-account-card {
-    padding: 1.5rem;
+/* Keep the setup form readable on tablets and phones. */
+@media (max-width: 700px) {
+  .create-account-container {
+    padding-inline: 0;
   }
+
+  .create-account-card,
+  .create-account-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .create-account-form > div:nth-child(3),
+  .create-account-submit {
+    grid-column: auto;
+  }
+
+  .create-account-card {
+    padding: 1.1rem;
+  }
+
   .create-account-subtitle {
     margin-left: 0;
     margin-top: 0.5rem;
   }
+
+  .create-account-title-wrapper {
+    align-items: flex-start;
+  }
+
   .create-account-mode-toggle {
     flex-direction: column;
   }

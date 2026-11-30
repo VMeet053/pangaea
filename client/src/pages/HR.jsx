@@ -1,12 +1,56 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
-import { 
-  Users, CheckCircle, XCircle, Calendar, Clock, 
-  Search, ShieldAlert, HeartHandshake, User, Check, X, FileText 
-} from 'lucide-react';
+import { Calendar, Check, CheckCircle, Clock, FileText, HeartHandshake, Search, X } from 'lucide-react';
 import { format, differenceInMinutes, parseISO } from 'date-fns';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
+
+function FullReportDialog({ attendanceRecords, leaveRequests, calculateTotalTime, onClose }) {
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const isInRange = (start, end = start) => (!dateFrom || end >= dateFrom) && (!dateTo || start <= dateTo);
+  const reportAttendance = attendanceRecords.filter(record => isInRange(record.workDate || ''));
+  const reportLeaves = leaveRequests.filter(leave => isInRange(leave.startDate || '', leave.endDate || leave.startDate || ''));
+  const attendanceCounts = {
+    total: reportAttendance.length,
+    approved: reportAttendance.filter(record => record.approvalStatus === 'APPROVED').length,
+    pending: reportAttendance.filter(record => record.approvalStatus === 'PENDING').length,
+    rejected: reportAttendance.filter(record => record.approvalStatus === 'REJECTED').length,
+  };
+  const leaveCounts = {
+    total: reportLeaves.length,
+    approved: reportLeaves.filter(leave => leave.status === 'APPROVED').length,
+    pending: reportLeaves.filter(leave => leave.status === 'PENDING').length,
+    rejected: reportLeaves.filter(leave => leave.status === 'REJECTED').length,
+  };
+  const statusStyle = status => status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700';
+
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-3 sm:p-6" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section role="dialog" aria-modal="true" aria-labelledby="hr-full-report-title" className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+        <div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-800"><FileText size={20} aria-hidden="true" /></span><div><h2 id="hr-full-report-title" className="text-lg font-bold text-slate-900">Full attendance &amp; leave report</h2><p className="mt-1 text-sm text-slate-500">All available records, grouped by attendance and leave.</p></div></div>
+        <button type="button" onClick={onClose} aria-label="Close full report" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} aria-hidden="true" /></button>
+      </header>
+      <div className="space-y-5 overflow-y-auto p-4 sm:p-6">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-xs font-semibold text-slate-600"><span>From date</span><input type="date" value={dateFrom} onChange={event => setDateFrom(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800" /></label>
+          <label className="space-y-1 text-xs font-semibold text-slate-600"><span>To date</span><input type="date" value={dateTo} onChange={event => setDateTo(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-800" /></label>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[['Attendance total', attendanceCounts.total, 'border-sky-200 bg-sky-50/60 text-sky-800'], ['Attendance approved', attendanceCounts.approved, 'border-emerald-200 bg-emerald-50/60 text-emerald-800'], ['Attendance pending', attendanceCounts.pending, 'border-amber-200 bg-amber-50/60 text-amber-800'], ['Attendance rejected', attendanceCounts.rejected, 'border-rose-200 bg-rose-50/60 text-rose-800'], ['Leave total', leaveCounts.total, 'border-sky-200 bg-sky-50/60 text-sky-800'], ['Leave approved', leaveCounts.approved, 'border-emerald-200 bg-emerald-50/60 text-emerald-800'], ['Leave pending', leaveCounts.pending, 'border-amber-200 bg-amber-50/60 text-amber-800'], ['Leave rejected', leaveCounts.rejected, 'border-rose-200 bg-rose-50/60 text-rose-800']].map(([label, value, style]) => <div key={label} className={`rounded-xl border p-4 ${style}`}><p className="text-xs font-semibold uppercase tracking-wide">{label}</p><p className="mt-1 text-2xl font-bold text-slate-900">{value}</p></div>)}
+        </div>
+        <section className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="border-b border-slate-200 bg-slate-50 px-4 py-3"><h3 className="font-semibold text-slate-900">Attendance by date</h3><p className="mt-0.5 text-xs text-slate-500">{reportAttendance.length} records in the selected date range</p></div>
+          <div className="max-h-80 overflow-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="sticky top-0 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Employee</th><th className="px-4 py-3">Work date</th><th className="px-4 py-3">Check-in</th><th className="px-4 py-3">Check-out</th><th className="px-4 py-3">Total</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{reportAttendance.map(record => <tr key={record._id}><td className="px-4 py-3 font-medium text-slate-800">{record.userName || 'Unknown'}</td><td className="px-4 py-3">{record.workDate || '—'}</td><td className="px-4 py-3">{record.checkInAt ? format(parseISO(record.checkInAt), 'hh:mm a') : '—'}</td><td className="px-4 py-3">{record.checkOutAt ? format(parseISO(record.checkOutAt), 'hh:mm a') : '—'}</td><td className="px-4 py-3 font-semibold">{calculateTotalTime(record.checkInAt, record.checkOutAt)}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle(record.approvalStatus)}`}>{record.approvalStatus || 'PENDING'}</span></td></tr>)}{!reportAttendance.length && <tr><td colSpan="6" className="px-4 py-8 text-center text-slate-500">No attendance records in this date range.</td></tr>}</tbody></table></div>
+        </section>
+        <section className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="border-b border-slate-200 bg-slate-50 px-4 py-3"><h3 className="font-semibold text-slate-900">Leave requests by date</h3><p className="mt-0.5 text-xs text-slate-500">{reportLeaves.length} requests overlapping the selected date range</p></div>
+          <div className="max-h-80 overflow-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="sticky top-0 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Employee</th><th className="px-4 py-3">Leave dates</th><th className="px-4 py-3">Reason</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{reportLeaves.map(leave => <tr key={leave._id}><td className="px-4 py-3 font-medium text-slate-800">{leave.userName || 'Unknown'}</td><td className="px-4 py-3">{leave.startDate || '—'} – {leave.endDate || leave.startDate || '—'}</td><td className="max-w-sm truncate px-4 py-3" title={leave.reason}>{leave.reason || '—'}</td><td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle(leave.status)}`}>{leave.status || 'PENDING'}</span></td></tr>)}{!reportLeaves.length && <tr><td colSpan="4" className="px-4 py-8 text-center text-slate-500">No leave requests in this date range.</td></tr>}</tbody></table></div>
+        </section>
+      </div>
+    </section>
+  </div>;
+}
 
 export default function HR() {
   const { user, resourceCache } = useAuth();
@@ -23,6 +67,9 @@ export default function HR() {
   const [loadError, setLoadError] = useState('');
   const loading = activeTab === 'attendance' ? attendanceLoading : leaveLoading;
   const [searchTerm, setSearchTerm] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [reportOpen, setReportOpen] = useState(false);
   
   // Action Loading State per Item ID
   const [actioningId, setActioningId] = useState(null);
@@ -96,21 +143,23 @@ export default function HR() {
 
   // Metrics calculations
   const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const clockedInToday = attendanceRecords.filter(r => r.workDate === todayStr).length;
+  const clockedInToday = attendanceRecords.filter(r => r.workDate === todayStr && r.checkInAt && !r.checkOutAt).length;
   const pendingLeavesCount = leaveRequests.filter(l => l.status === 'PENDING').length;
   const pendingAttendanceCount = attendanceRecords.filter(r => r.approvalStatus === 'PENDING').length;
 
-  const filteredAttendance = attendanceRecords.filter(r => 
-    r.userName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    r.workDate?.includes(searchTerm)
+  const query = searchTerm.trim().toLowerCase();
+  const filteredAttendance = attendanceRecords.filter(record =>
+    (!dateFrom || record.workDate >= dateFrom) && (!dateTo || record.workDate <= dateTo) &&
+    (!query || record.userName?.toLowerCase().includes(query) || record.workDate?.includes(query))
   );
 
-  const filteredLeaves = leaveRequests.filter(l => 
-    l.userName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    l.reason?.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredLeaves = leaveRequests.filter(leave =>
+    (!dateFrom || (leave.endDate || leave.startDate || '') >= dateFrom) &&
+    (!dateTo || (leave.startDate || '') <= dateTo) &&
+    (!query || leave.userName?.toLowerCase().includes(query) || leave.reason?.toLowerCase().includes(query))
   );
   const activeRows = activeTab === 'attendance' ? filteredAttendance : filteredLeaves;
-  const pagination = useClientPagination(activeRows, 10, `${activeTab}:${searchTerm}`);
+  const pagination = useClientPagination(activeRows, 10, `${activeTab}:${searchTerm}:${dateFrom}:${dateTo}`);
 
   return (
     <div className="space-y-6">
@@ -121,12 +170,15 @@ export default function HR() {
       </div>
 
       {/* Header */}
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
         <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
           <HeartHandshake className="w-7 h-7 text-rose-600" />
           HR Management
         </h2>
         <p className="text-sm text-slate-500">Overview employee attendance, leaves, approvals and logs.</p>
+        </div>
+        <button type="button" onClick={() => setReportOpen(true)} disabled={attendanceLoading || leaveLoading} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 text-sm font-semibold text-sky-900 transition hover:bg-sky-100 disabled:cursor-wait disabled:opacity-50"><FileText size={16} aria-hidden="true" />Full Report</button>
       </div>
 
       {/* Summary Cards */}
@@ -168,7 +220,7 @@ export default function HR() {
       {/* Controls & Tables */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-4 space-y-4">
         {/* Filter bar */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-100 pb-4">
+        <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex bg-slate-100 p-1 rounded-lg">
             <button
               onClick={() => { setActiveTab('attendance'); setSearchTerm(''); }}
@@ -184,15 +236,10 @@ export default function HR() {
             </button>
           </div>
 
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder={activeTab === 'attendance' ? 'Search employee, date...' : 'Search employee, reason...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 pr-4 py-2 w-full border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 bg-slate-50"
-            />
+          <div className="grid w-full gap-2 sm:grid-cols-2 xl:max-w-4xl xl:grid-cols-[minmax(150px,0.7fr)_minmax(150px,0.7fr)_minmax(240px,1.4fr)]">
+            <label className="space-y-1 text-xs font-semibold text-slate-600"><span>From date</span><input type="date" value={dateFrom} onChange={event => setDateFrom(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-normal text-slate-800 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20" /></label>
+            <label className="space-y-1 text-xs font-semibold text-slate-600"><span>To date</span><input type="date" value={dateTo} onChange={event => setDateTo(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-normal text-slate-800 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20" /></label>
+            <label className="relative block self-end"><span className="sr-only">Search employee, date or reason</span><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" /><input type="search" placeholder={activeTab === 'attendance' ? 'Search employee or date...' : 'Search employee or reason...'} value={searchTerm} onChange={event => setSearchTerm(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20" /></label>
           </div>
         </div>
 
@@ -254,22 +301,8 @@ export default function HR() {
                       <td className="px-6 py-4 text-center">
                         {rec.approvalStatus === 'PENDING' ? (
                           <div className="flex items-center justify-center gap-2">
-                            <button
-                              disabled={actioningId !== null}
-                              onClick={() => handleUpdateAttendanceStatus(rec._id, 'APPROVED')}
-                              className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors border border-transparent hover:border-emerald-200"
-                              title="Approve"
-                            >
-                              <Check className="w-4 h-4" />
-                            </button>
-                            <button
-                              disabled={actioningId !== null}
-                              onClick={() => handleUpdateAttendanceStatus(rec._id, 'REJECTED')}
-                              className="p-1 text-rose-600 hover:bg-rose-50 rounded-full transition-colors border border-transparent hover:border-rose-200"
-                              title="Reject"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
+                            <button type="button" disabled={actioningId !== null} onClick={() => handleUpdateAttendanceStatus(rec._id, 'APPROVED')} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-wait disabled:opacity-50"><Check size={14} aria-hidden="true" />Accept</button>
+                            <button type="button" disabled={actioningId !== null} onClick={() => handleUpdateAttendanceStatus(rec._id, 'REJECTED')} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:cursor-wait disabled:opacity-50"><X size={14} aria-hidden="true" />Reject</button>
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400 font-semibold">—</span>
@@ -331,22 +364,8 @@ export default function HR() {
                       <td className="px-6 py-4 text-center">
                         {leave.status === 'PENDING' ? (
                           <div className="flex items-center justify-center gap-2">
-                            <button
-                              disabled={actioningId !== null}
-                              onClick={() => handleUpdateLeaveStatus(leave._id, 'APPROVED')}
-                              className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors border border-transparent hover:border-emerald-200"
-                              title="Approve"
-                            >
-                              <Check className="w-4 h-4" />
-                            </button>
-                            <button
-                              disabled={actioningId !== null}
-                              onClick={() => handleUpdateLeaveStatus(leave._id, 'REJECTED')}
-                              className="p-1 text-rose-600 hover:bg-rose-50 rounded-full transition-colors border border-transparent hover:border-rose-200"
-                              title="Reject"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
+                            <button type="button" disabled={actioningId !== null} onClick={() => handleUpdateLeaveStatus(leave._id, 'APPROVED')} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-wait disabled:opacity-50"><Check size={14} aria-hidden="true" />Accept</button>
+                            <button type="button" disabled={actioningId !== null} onClick={() => handleUpdateLeaveStatus(leave._id, 'REJECTED')} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 disabled:cursor-wait disabled:opacity-50"><X size={14} aria-hidden="true" />Reject</button>
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400 font-semibold">—</span>
@@ -361,6 +380,7 @@ export default function HR() {
         )}
         <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />
       </div>
+      {reportOpen && <FullReportDialog attendanceRecords={attendanceRecords} leaveRequests={leaveRequests} calculateTotalTime={calculateTotalTime} onClose={() => setReportOpen(false)} />}
     </div>
   );
 }
