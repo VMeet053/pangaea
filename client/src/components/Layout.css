@@ -755,6 +755,50 @@
   }
 }
 
+/* Keep the shared shell balanced on short desktop and tablet viewports. */
+@media (min-width: 769px) and (max-height: 620px) {
+  .layout-header {
+    height: 52px;
+    min-height: 52px;
+    padding: 0 1rem;
+  }
+
+  .layout-content {
+    padding: 1rem;
+    padding-bottom: 1rem;
+  }
+
+  .layout-logo-section {
+    gap: 0.35rem;
+    padding: 0.65rem 1rem;
+  }
+
+  .layout-logo-icon {
+    width: 68px;
+    height: 60px;
+  }
+
+  .layout-logo-text {
+    font-size: 0.85rem;
+  }
+
+  .layout-nav {
+    padding: 0.5rem 0.65rem;
+  }
+
+  .layout-nav-link {
+    padding: 0.48rem 0.7rem;
+    margin-bottom: 1px;
+    font-size: 0.82rem;
+  }
+
+  .layout-sidebar-collapse-toggle {
+    top: 0.25rem;
+    width: 30px;
+    height: 30px;
+  }
+}
+
 @media (max-width: 768px) {
   .layout-sidebar {
     position: fixed;
