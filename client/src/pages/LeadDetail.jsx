@@ -1445,23 +1445,9 @@ export default function LeadDetail() {
               <h2 className="min-w-0 max-w-full break-words text-xl sm:text-2xl font-black text-slate-800 uppercase tracking-tight">
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
-              {lead.services?.length > 1 && hasTraService ? (
-                <select
-                  aria-label="Lead service view"
-                  value={showTraWorkspace ? 'TRA' : 'GENERAL'}
-                  onChange={event => navigate(event.target.value === 'TRA'
-                    ? `/leads/${id}?serviceType=TRA&workspace=TRA`
-                    : `/leads/${id}?serviceType=GENERAL`)}
-                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold uppercase text-indigo-700"
-                >
-                  <option value="GENERAL">Client / other services</option>
-                  <option value="TRA">TRA workspace</option>
-                </select>
-              ) : (
-                <span className="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-700 py-0.5 px-2 rounded uppercase">
-                  {lead.services?.length > 1 ? `${lead.services.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
-                </span>
-              )}
+              <span className="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-700 py-0.5 px-2 rounded uppercase">
+                {lead.services?.length > 1 ? `${lead.services.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
+              </span>
             </div>
 
             <div className="text-xs text-slate-500 font-bold mt-1 text-indigo-700/80">
