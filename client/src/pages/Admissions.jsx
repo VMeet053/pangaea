@@ -342,7 +342,7 @@ export default function Admissions() {
     { id: 'closed', title: 'Close Students', count: counts.closed, note: statusFilter === 'closed' ? 'Showing this list' : 'Click to filter list' },
   ];
 
-  return <div className="mx-auto max-w-7xl space-y-3 pb-10">
+  return <div className="w-full max-w-none space-y-3 pb-10">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-2xl font-bold text-slate-900">Admission</h1><p className="mt-1 text-sm text-slate-500">Four status counts and the student list. Open a name for the full student profile.</p></div>
       <div className="flex gap-2">
