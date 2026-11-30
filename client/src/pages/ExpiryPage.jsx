@@ -6,7 +6,6 @@ import { Link } from 'react-router-dom';
 const PAGE_CONFIG = {
   passport: {
     title: 'Passport Expiry',
-    description: 'Passports expiring in the next 9 months across your accessible clients.',
     windowLabel: '9 months',
     endpoint: '/api/leads/expiry-alerts/passport',
     detailLabel: 'Passport country',
@@ -15,7 +14,6 @@ const PAGE_CONFIG = {
   },
   visa: {
     title: 'Visa Expiry',
-    description: 'Visas expiring in the next 6 months across your accessible clients.',
     windowLabel: '6 months',
     endpoint: '/api/leads/expiry-alerts/visa',
     detailLabel: 'Visa type',
@@ -67,22 +65,6 @@ export default function ExpiryPage({ kind }) {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <section className="overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-sky-900 to-indigo-900 p-6 text-white shadow-lg sm:p-8">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-4">
-            <div className="rounded-xl bg-white/10 p-3"><Icon className="h-6 w-6" /></div>
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-200">Client document reminders</p>
-              <h1 className="mt-1 text-2xl font-black sm:text-3xl">{config.title}</h1>
-              <p className="mt-2 max-w-2xl text-sm text-sky-100">{config.description}</p>
-            </div>
-          </div>
-          <button type="button" onClick={() => loadRows(true)} disabled={refreshing} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-60">
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
-          </button>
-        </div>
-      </section>
-
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
@@ -92,10 +74,15 @@ export default function ExpiryPage({ kind }) {
               <p className="text-xs text-slate-500">{rows.length} {rows.length === 1 ? 'record' : 'records'} in your access scope</p>
             </div>
           </div>
-          <label className="relative block w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search client or ID" className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100" />
-          </label>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <label className="relative block w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search client or ID" className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100" />
+            </label>
+            <button type="button" onClick={() => loadRows(true)} disabled={refreshing} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:border-sky-300 hover:bg-sky-50 disabled:opacity-60">
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
         </div>
 
         {error && <div className="m-5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
