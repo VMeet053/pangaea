@@ -291,12 +291,14 @@ export default function Layout() {
       name: 'Useful Links',
       path: '/useful-links',
       icon: Link2,
+      module: 'useful_links',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'IMP FORMS',
       path: '/imp-forms',
       icon: FileText,
+      module: 'leads',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
@@ -349,12 +351,6 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR'],
     },
     {
-      name: 'Create Account',
-      path: '/create-account',
-      icon: UserPlus,
-      roles: ['CEO', 'DIRECTOR'],
-    },
-    {
       name: 'Master Admin',
       path: '/access-control',
       icon: ShieldCheck,
@@ -385,12 +381,11 @@ export default function Layout() {
 
   const navItems = isMasterAdmin
     ? allNavItems.filter(item => item.masterAdminOnly)
-    : allNavItems.filter(item => {
-      if (item.masterAdminOnly) return false;
-      const roleAllows = item.roles.includes(user?.role);
-      const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, 'list'));
-      return customRoleAllows || (roleAllows && (!item.module || hasPermission(item.module, 'list')));
-    });
+    : isCEO
+      ? allNavItems.filter(item => !item.masterAdminOnly && item.roles.includes('CEO'))
+      : user?.accessRoleId
+      ? allNavItems.filter(item => item.module && hasPermission(item.module, 'list'))
+      : [];
 
   return (
     <div className="layout-container">

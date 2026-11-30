@@ -26,7 +26,6 @@ const SharedClientLead = lazy(() => import('./pages/SharedClientLead'));
 const SharedClientForm = lazy(() => import('./pages/SharedClientForm'));
 const SharedManualAgreement = lazy(() => import('./pages/SharedManualAgreement'));
 const Agreements = lazy(() => import('./pages/Agreements'));
-const CreateAccount = lazy(() => import('./pages/CreateAccount'));
 const ManageDirectors = lazy(() => import('./pages/ManageDirectors'));
 const ManageBranchAdmins = lazy(() => import('./pages/ManageBranchAdmins'));
 const ManageBranches = lazy(() => import('./pages/ManageBranches'));
@@ -108,7 +107,7 @@ function App() {
               {/* CEO + Director only */}
               <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR']} />}>
                 <Route path="/finance" element={<Finance />} />
-                <Route path="/create-account" element={<CreateAccount />} />
+                <Route path="/create-account" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/branch-admins" element={<ManageBranchAdmins />} />
                 <Route path="/leads/transfer" element={<LeadTransfer />} />
               </Route>

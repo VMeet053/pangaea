@@ -9,6 +9,7 @@ export const PERMISSION_ACTIONS = [
 
 export const ACCESS_MODULES = [
   { key: 'dashboard', label: 'Dashboard', actions: ['list'] },
+  { key: 'useful_links', label: 'Useful Links', actions: ['list'] },
   { key: 'leads', label: 'Leads', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'immigration', label: 'Immigration Pipeline', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'appointments', label: 'Appointments', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
@@ -53,8 +54,10 @@ export function hasPermission(user, module, action = 'list') {
   if (!user) return false;
   if (hasFullCrmAccess(user)) return true;
 
-  // Existing accounts keep current role-based access until assigned an access role.
-  if (!user.accessRoleId || !user.permissions || typeof user.permissions !== 'object') return true;
+  // Non-administrator logins must have a saved access role before they can
+  // enter a module. Missing permissions never grant extra access.
+  if (!user.accessRoleId) return false;
+  if (!user.permissions || typeof user.permissions !== 'object') return false;
   const modulePermissions = user.permissions[module];
   if (Array.isArray(modulePermissions)) return modulePermissions.includes(action);
   return Boolean(modulePermissions && typeof modulePermissions === 'object' && modulePermissions[action]);
@@ -63,7 +66,9 @@ export function hasPermission(user, module, action = 'list') {
 export function pagePermission(pathname, search = '') {
   const path = String(pathname || '/').replace(/\/$/, '') || '/';
   const params = new URLSearchParams(search);
-  if (path === '/profile' || path === '/access-control' || path === '/create-account') return null;
+  if (path === '/profile' || path === '/access-control') return null;
+  if (path === '/useful-links') return { module: 'useful_links', action: 'list' };
+  if (path === '/imp-forms' || path.startsWith('/imp-forms/')) return { module: 'leads', action: 'list' };
   if (path === '/' || path === '/dashboard') return { module: 'dashboard', action: 'list' };
   const leadModule = ['leads', 'admissions', 'skill_assessment', 'tra'].includes(params.get('module'))
     ? params.get('module')
@@ -97,4 +102,36 @@ export function pagePermission(pathname, search = '') {
   if (path === '/trash') return { module: 'trash', action: 'list' };
   if (path === '/activity-logs') return { module: 'activity_logs', action: 'list' };
   return null;
+}
+
+export function getDefaultRouteForUser(user) {
+  if (!user) return '/login';
+  if (isMasterAdminUser(user)) return '/access-control';
+  const routes = [
+    ['dashboard', '/dashboard'],
+    ['leads', '/leads'],
+    ['immigration', '/immigration'],
+    ['appointments', '/appointments'],
+    ['client_portal', '/client-portal'],
+    ['admissions', '/admissions'],
+    ['passport_expiry', '/passport-expiry'],
+    ['visa_expiry', '/visa-expiry'],
+    ['skill_assessment', '/skill-assessment'],
+    ['tra', '/leads?serviceType=TRA'],
+    ['eoi', '/eoi'],
+    ['finance', '/finance'],
+    ['vevo', '/vevo'],
+    ['colleges', '/colleges-courses'],
+    ['attendance', '/attendance'],
+    ['tasks', '/tasks'],
+    ['announcements', '/announcements'],
+    ['hr', '/hr'],
+    ['agreements', '/agreements'],
+    ['branches', '/branches'],
+    ['team', '/directors'],
+    ['trash', '/trash'],
+    ['activity_logs', '/activity-logs'],
+    ['useful_links', '/useful-links'],
+  ];
+  return routes.find(([module]) => hasPermission(user, module, 'list'))?.[1] || '/profile';
 }

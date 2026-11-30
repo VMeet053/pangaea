@@ -155,18 +155,6 @@ export const AuthProvider = ({ children }) => {
     return { success: true, user };
   };
 
-  const googleCreateAccount = async (credential, role, country, branchId) => {
-    const payload = { credential, role };
-    if (country) payload.country = country;
-    if (branchId) payload.branchId = branchId;
-    await axios.post('/api/auth/google/create-account', payload, { withCredentials: true });
-    await checkAuth();
-  };
-
-  const createUserByAdmin = async (data) => {
-    await axios.post('/api/auth/create-user', data, { withCredentials: true });
-  };
-
   const verifyMfa = async (email, code) => {
     await axios.post('/api/auth/mfa', { email, code }, { withCredentials: true });
     return await checkAuth();
@@ -201,8 +189,7 @@ export const AuthProvider = ({ children }) => {
   const isDirector = user?.role === 'DIRECTOR';
   const isHR = user?.role === 'HR';
   const isBranchAdmin = user?.role === 'BRANCH_ADMIN' || user?.role === 'ADMIN';
-  const canEditLeads = user?.accessRoleId ? hasPermission(user, 'leads', 'edit') : isCEO || isDirector || isBranchAdmin;
-  const canCreateAccounts = isCEO || isDirector;
+  const canEditLeads = hasPermission(user, 'leads', 'edit');
   const canManageDirectors = isCEO;
   const canManageBranchAdmins = isCEO || isDirector;
 
@@ -217,8 +204,6 @@ export const AuthProvider = ({ children }) => {
         loading,
         login,
         googleLogin,
-        googleCreateAccount,
-        createUserByAdmin,
         verifyMfa,
         logout,
         checkAuth,
@@ -228,7 +213,6 @@ export const AuthProvider = ({ children }) => {
         isHR,
         isBranchAdmin,
         canEditLeads,
-        canCreateAccounts,
         canManageDirectors,
         canManageBranchAdmins,
         hasPermission: (module, action = 'list') => hasPermission(user, module, action),

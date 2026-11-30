@@ -6,7 +6,7 @@ import { format } from 'date-fns';
 import { countries } from '../lib/countries';
 
 export default function Profile() {
-  const { checkAuth } = useAuth();
+  const { checkAuth, user, isCEO, isMasterAdmin } = useAuth();
   const [profileData, setProfileData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -268,6 +268,8 @@ export default function Profile() {
           </button>
         )}
       </div>
+
+      {!isCEO && !isMasterAdmin && !user?.accessRoleId && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Access role not assigned.</strong> Contact Master Admin and ask them to assign an access role in Master Admin → Users & logins. CRM modules stay hidden until a role is assigned.</div>}
 
       {message.text && (
         <div className={`p-4 rounded-xl text-sm font-medium border ${message.type === 'error' ? 'bg-red-50 text-red-600 border-red-200' : 'bg-green-50 text-green-600 border-green-200'}`}>

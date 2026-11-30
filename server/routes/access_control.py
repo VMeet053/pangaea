@@ -37,7 +37,6 @@ class AccessUserCreate(BaseModel):
     roleId: str | None = None
     branchId: str | None = None
     country: str | None = None
-    masterAdmin: bool = False
 
     @field_validator("email")
     @classmethod
@@ -60,7 +59,6 @@ class AccessUserUpdate(BaseModel):
     country: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     isActive: bool | None = None
-    masterAdmin: bool = False
 
     @field_validator("password")
     @classmethod
@@ -268,28 +266,6 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
     now = datetime.now(timezone.utc)
-    if payload.masterAdmin:
-        new_user = {
-            "email": payload.email,
-            "name": payload.name.strip(),
-            "passwordHash": hash_password(payload.password),
-            "googleId": None,
-            "role": "MASTER_ADMIN",
-            "systemRole": "MASTER_ADMIN",
-            "country": None,
-            "branchId": None,
-            "createdBy": current_user["_id"],
-            "emailVerifiedAt": now,
-            "isActive": True,
-            "totpEnabled": False,
-            "totpSecret": None,
-            "tokenVersion": 1,
-            "createdAt": now,
-            "updatedAt": now,
-        }
-        result = db.users.insert_one(new_user)
-        return {"message": "Master Admin account created.", "userId": str(result.inserted_id)}
-
     if not payload.roleId:
         raise HTTPException(status_code=400, detail="Choose an access role.")
     role = _role_document(payload.roleId)
@@ -338,11 +314,7 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
 
     updates = {"updatedAt": datetime.now(timezone.utc)}
     unset = {}
-    if payload.masterAdmin:
-        updates.update({"role": "MASTER_ADMIN", "systemRole": "MASTER_ADMIN", "branchId": None, "country": None})
-        for field in ("accessRoleId", "accessRoleName", "permissions"):
-            unset[field] = ""
-    elif payload.roleId:
+    if payload.roleId:
         role = _role_document(payload.roleId)
         if role.get("baseRole") not in BASE_ROLES:
             raise HTTPException(status_code=400, detail="The selected access role is not valid.")

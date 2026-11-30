@@ -162,7 +162,7 @@ export default function ManageBranchAdmins() {
       ) : admins.length === 0 ? (
         <div className="manage-admins-empty">
           <Users size={40} className="manage-admins-empty-icon" />
-          <p>No branch admins yet. Use "Create Account" to add one.</p>
+          <p>No branch admins yet. Create staff logins in Master Admin → Users & logins and assign a Branch Admin role.</p>
         </div>
       ) : filteredAdmins.length === 0 ? (
         <div className="manage-admins-empty">

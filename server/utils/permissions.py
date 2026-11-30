@@ -10,6 +10,7 @@ ACTION_KEYS = ("entry", "edit", "delete", "list", "reminder", "payment")
 
 MODULE_ACTIONS = {
     "dashboard": ("list",),
+    "useful_links": ("list",),
     "leads": ACTION_KEYS,
     "immigration": ("entry", "edit", "delete", "list"),
     "appointments": ("entry", "edit", "delete", "list", "reminder"),
@@ -76,9 +77,9 @@ def user_has_permission(user: dict, module: str, action: str) -> bool:
     if is_master_admin(user):
         return True
     permissions = user.get("permissions")
-    # Users created before access roles keep their existing role-based access.
-    if not isinstance(permissions, dict):
-        return True
+    # Only the CEO/system administrator bypasses an access-role assignment.
+    if not user.get("accessRoleId") or not isinstance(permissions, dict):
+        return False
     module_permissions = permissions.get(module, {})
     if isinstance(module_permissions, (list, tuple, set)):
         return action in module_permissions
@@ -297,7 +298,7 @@ def required_permissions(request: Request):
 
 def enforce_request_permission(request: Request, user: dict) -> None:
     """Check access-managed users against the API module and action."""
-    if not user.get("accessRoleId") or is_master_admin(user):
+    if is_master_admin(user):
         return
 
     path = request.url.path.rstrip("/") or "/"

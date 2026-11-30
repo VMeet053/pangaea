@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
+import { getDefaultRouteForUser } from '../lib/accessPermissions';
 import { Lock, Mail, Shield, AlertCircle, KeyRound, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import logo from "../../../public/logo/PP.png";
 import axios from 'axios';
@@ -59,9 +60,7 @@ export default function Login() {
                 setView('mfa');
                 setCode('');
             } else {
-                const destination = res?.user?.systemRole === 'MASTER_ADMIN' || res?.user?.role === 'MASTER_ADMIN'
-                    ? '/access-control'
-                    : '/dashboard';
+                const destination = getDefaultRouteForUser(res?.user);
                 navigate(destination, { replace: true });
             }
         } catch (err) {
@@ -87,9 +86,7 @@ export default function Login() {
         setLoading(true);
         try {
             const user = await verifyMfa(email, code);
-            const destination = user?.systemRole === 'MASTER_ADMIN' || user?.role === 'MASTER_ADMIN'
-                ? '/access-control'
-                : '/dashboard';
+            const destination = getDefaultRouteForUser(user);
             navigate(destination, { replace: true });
         } catch (err) {
             setError(parseErrorDetail(err.response?.data?.detail) || 'Verification failed.');

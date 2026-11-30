@@ -152,7 +152,7 @@ export default function ManageDirectors() {
       ) : directors.length === 0 ? (
         <div className="manage-directors-empty">
           <Users size={40} className="manage-directors-empty-icon" />
-          <p>No directors yet. Use "Create Account" to add the first director.</p>
+          <p>No directors yet. Create staff logins in Master Admin → Users & logins and assign a Director role.</p>
         </div>
       ) : filteredDirectors.length === 0 ? (
         <div className="manage-directors-empty">

@@ -187,11 +187,9 @@ def google_create_account(
     response: Response,
     current_user=Depends(get_current_user)
 ):
-    """
-    Authenticated users create a new account for someone else using their Google account.
-    CEO → creates DIRECTOR, DIRECTOR → creates BRANCH_ADMIN.
-    The NEW user signs in with Google, and their Google credential is sent here.
-    """
+    """Deprecated: staff accounts must use a saved role in Master Admin."""
+    raise HTTPException(status_code=403, detail="Staff logins must be created in Master Admin > Users & logins with a saved access role.")
+
     if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
         raise HTTPException(status_code=403, detail="Branch Admins cannot create accounts")
 
@@ -291,11 +289,9 @@ def create_user_by_admin(
     data: CreateUserByAdmin,
     current_user=Depends(get_current_user)
 ):
-    """
-    CEO creates Director, Branch Admin or HR accounts (email/password).
-    Director creates Branch Admin or HR accounts (email/password).
-    The new user can later link their Google account on first login.
-    """
+    """Deprecated: staff accounts must use a saved role in Master Admin."""
+    raise HTTPException(status_code=403, detail="Staff logins must be created in Master Admin > Users & logins with a saved access role.")
+
     if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
         raise HTTPException(status_code=403, detail="Branch Admins cannot create accounts")
 
