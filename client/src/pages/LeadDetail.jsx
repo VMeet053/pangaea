@@ -1451,7 +1451,7 @@ export default function LeadDetail() {
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
               <span className="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-700 py-0.5 px-2 rounded uppercase">
-                {relatedServiceOptions.length > 1 ? `${relatedServiceOptions.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
+                {relatedServiceOptions.length ? `${relatedServiceOptions.length} service${relatedServiceOptions.length === 1 ? '' : 's'}` : lead.preferredVisa || lead.productLine || 'Visa'}
               </span>
             </div>
 
