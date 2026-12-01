@@ -184,6 +184,16 @@ class SigningTests(unittest.TestCase):
                 self.assertTrue(result["manualRequired"])
                 self.provider.assert_not_called()
 
+    def test_current_overseas_address_overrides_indian_default_billing_address(self):
+        self.lead.update(country="India", addresses=[
+            {"addressType": "Permanent", "isDefault": True, "country": "India"},
+            {"addressType": "Current", "country": "Australia"},
+        ])
+        result = self.start("lead", "client", self.user)
+        self.assertEqual(result["method"], "manual")
+        self.assertEqual(result["clientCountry"], "Australia")
+        self.provider.assert_not_called()
+
     def test_missing_client_country_is_rejected_before_digio(self):
         self.lead.pop("country")
         with self.assertRaises(HTTPException) as caught:

@@ -69,9 +69,11 @@ def _document(lead, kind):
 
 def _client_address_country(lead):
     addresses = [address for address in (lead.get("addresses") or []) if isinstance(address, dict)]
-    address = next((item for item in addresses if item.get("isDefault")), None)
-    address = address or next((item for item in addresses if item.get("isPreferred")), None)
-    address = address or (addresses[0] if addresses else {})
+    has_country = lambda item: bool(str(item.get("country") or "").strip())
+    address = next((item for item in addresses if has_country(item) and str(item.get("addressType") or "").strip().casefold() == "current"), None)
+    address = address or next((item for item in addresses if item.get("isPreferred") and has_country(item)), None)
+    address = address or next((item for item in addresses if item.get("isDefault") and has_country(item)), None)
+    address = address or next((item for item in addresses if has_country(item)), {})
     return str(address.get("country") or lead.get("addressCountry") or lead.get("country") or "").strip()
 
 

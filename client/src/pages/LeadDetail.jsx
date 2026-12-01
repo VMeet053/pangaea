@@ -60,9 +60,11 @@ const downloadSignedDocument = (documentId, downloadedIds) => {
 
 const clientAddressCountry = lead => {
   const addresses = Array.isArray(lead?.addresses) ? lead.addresses : [];
-  const address = addresses.find(item => item?.isDefault)
-    || addresses.find(item => item?.isPreferred)
-    || addresses[0];
+  const hasCountry = item => String(item?.country || '').trim();
+  const address = addresses.find(item => hasCountry(item) && String(item?.addressType || '').trim().toLowerCase() === 'current')
+    || addresses.find(item => item?.isPreferred && hasCountry(item))
+    || addresses.find(item => item?.isDefault && hasCountry(item))
+    || addresses.find(hasCountry);
   return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
 };
 
