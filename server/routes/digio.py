@@ -362,6 +362,9 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
 def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
     doc, pdf_bytes = _document(lead, kind)
+    client_country = _client_address_country(lead)
+    if client_country and not _is_india_country(client_country):
+        return {"method": "manual", "manualRequired": True, "clientCountry": client_country}
     existing = doc.get("digio") or {}
     if existing.get("documentId") and str(existing.get("status") or "").casefold() != "not_found":
         return {"documentId": existing["documentId"], "identifier": existing.get("identifier"),
@@ -457,8 +460,8 @@ def send_manual_client_sign_link(
     current_signing = base_document.get("manualSigning") or {}
     if current_signing.get("status") in {"pending_owner", "client_signing", "owner_signing", "completed"}:
         raise HTTPException(status_code=409, detail="This agreement is already signed by the client or fully signed.")
-    if current_signing.get("status") != "pending_client":
-        raise HTTPException(status_code=400, detail="Client and Payment Agreements are signed through Digio. Only an existing manual link can be resent.")
+    if current_signing.get("status") != "pending_client" and (not country or _is_india_country(country)):
+        raise HTTPException(status_code=400, detail="Manual agreement signing is available for clients outside India. Use Digio for clients in India.")
 
     recipient = registered_email(lead)
     public_app_url = os.environ.get("PUBLIC_APP_URL", "https://crm.pangaeapathways.com").strip().rstrip("/")

@@ -65,7 +65,10 @@ const clientAddressCountry = lead => {
   return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
 };
 
-const requiresManualAgreementSignatures = () => false;
+const requiresManualAgreementSignatures = lead => {
+  const country = clientAddressCountry(lead).toLowerCase().replace(/[^a-z]/g, '');
+  return Boolean(country && !['india', 'ind', 'in', 'republicofindia'].includes(country));
+};
 
 const serviceLabels = {
   CANADA: 'Canada Student Visa',
