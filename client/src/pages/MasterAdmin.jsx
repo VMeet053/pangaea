@@ -52,7 +52,10 @@ export default function MasterAdmin() {
       setUsers(nextUsers);
       setBranches(Array.isArray(branchesResponse.data) ? branchesResponse.data : []);
       setUserRoleDrafts(Object.fromEntries(nextUsers.map(person => [person._id, person.accessRoleId || ''])));
-      setUserBranchDrafts(Object.fromEntries(nextUsers.map(person => [person._id, person.branchId || ''])));
+      setUserBranchDrafts(Object.fromEntries(nextUsers.map(person => [
+        person._id,
+        Array.isArray(person.branchIds) ? person.branchIds : (person.branchId ? [person.branchId] : []),
+      ])));
       setAccountForm(current => ({
         ...current,
         roleId: current.roleId || nextRoles[0]?._id || '',
@@ -226,18 +229,28 @@ export default function MasterAdmin() {
   };
 
   const saveUserRole = async person => {
-    const roleId = userRoleDrafts[person._id];
-    const branchId = userBranchDrafts[person._id] || '';
-    if (!roleId || (roleId === person.accessRoleId && branchId === (person.branchId || ''))) return;
+    const roleId = userRoleDrafts[person._id] || '';
+    const branchIds = Array.isArray(userBranchDrafts[person._id]) ? userBranchDrafts[person._id] : [];
+    const existingBranchIds = Array.isArray(person.branchIds) ? person.branchIds : (person.branchId ? [person.branchId] : []);
+    const branchSelectionChanged = [...branchIds].sort().join(',') !== [...existingBranchIds].sort().join(',');
+    const roleChanged = Boolean(roleId && roleId !== person.accessRoleId);
+    if (!branchSelectionChanged && !roleChanged) return;
+    if (!branchIds.length) {
+      setError('Assign at least one branch to this user.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await axios.patch(`/api/access-control/users/${person._id}`, { roleId, branchId: branchId || undefined });
-      setNotice(`${person.name || person.email} now uses ${roles.find(role => role._id === roleId)?.name || 'the selected role'}.`);
+      const payload = { branchIds };
+      if (roleChanged) payload.roleId = roleId;
+      await axios.patch(`/api/access-control/users/${person._id}`, payload);
+      const branchNames = branchIds.map(id => branches.find(branch => branch._id === id)?.name).filter(Boolean);
+      setNotice(`${person.name || person.email} can access ${branchNames.join(', ')}${roleChanged ? ` with ${roles.find(role => role._id === roleId)?.name || 'the selected role'}` : ''}.`);
       await loadData();
     } catch (saveError) {
-      setError(saveError.response?.data?.detail || 'Could not assign this role.');
+      setError(saveError.response?.data?.detail || 'Could not save this user’s branch assignment.');
     } finally {
       setBusy(false);
     }
@@ -357,21 +370,24 @@ export default function MasterAdmin() {
 
     {activeTab === 'users' && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 px-5 py-4"><div><h2 className="font-bold text-slate-900">User accounts</h2><p className="mt-1 text-sm text-slate-500">All logins and assigned roles.</p></div><div className="flex w-full flex-wrap items-end gap-3 sm:w-auto"><label className="min-w-56 flex-1 space-y-1 text-sm font-medium text-slate-700"><span>Select user</span><select value={selectedAccountId} onChange={event => { const nextId = event.target.value; setSelectedAccountId(nextId); setSelectedUser(users.find(item => item._id === nextId) || null); }} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">Choose a user</option>{users.map(person => <option key={person._id} value={person._id}>{person.name || 'Unnamed user'} · {person.roleName || person.role}</option>)}</select></label><button type="button" onClick={() => setShowCreateForm(value => !value)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900"><Plus size={16} />Create login</button></div></div>
-      <div className="overflow-x-auto"><table className="min-w-[900px] w-full border-collapse text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th className="px-5 py-3">User</th><th className="px-5 py-3">Login ID</th><th className="px-5 py-3">System role</th><th className="px-5 py-3">Access role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{userPagination.pageItems.map(person => {
+      <div className="overflow-x-auto"><table className="min-w-[1180px] w-full border-collapse text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr><th className="px-5 py-3">User</th><th className="px-5 py-3">Login ID</th><th className="px-5 py-3">System role</th><th className="px-5 py-3">Access role</th><th className="px-5 py-3">Assigned branches</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{userPagination.pageItems.map(person => {
         const isSystemAdmin = ['CEO', 'MASTER_ADMIN'].includes(person.role);
         const canManageAccount = !isSystemAdmin || (canManageMasterAdmins && person.role === 'MASTER_ADMIN');
         const draftRole = userRoleDrafts[person._id] || '';
-        const draftRoleDetails = availableRoles.find(role => role._id === draftRole);
-        const needsBranchScope = ['DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'].includes(draftRoleDetails?.baseRole);
+        const draftBranchIds = Array.isArray(userBranchDrafts[person._id]) ? userBranchDrafts[person._id] : [];
+        const existingBranchIds = Array.isArray(person.branchIds) ? person.branchIds : (person.branchId ? [person.branchId] : []);
+        const branchSelectionChanged = [...draftBranchIds].sort().join(',') !== [...existingBranchIds].sort().join(',');
+        const roleChanged = Boolean(draftRole && draftRole !== person.accessRoleId);
         return <tr key={person._id} onClick={() => { setSelectedAccountId(person._id); setSelectedUser(person); }} className="cursor-pointer hover:bg-slate-50">
           <td className="px-5 py-3.5 font-semibold text-slate-900">{person.name || 'Unnamed user'}</td>
           <td className="px-5 py-3.5 text-slate-700">{person.email}</td>
           <td className="px-5 py-3.5 text-slate-600">{formatRole(person.role)}</td>
-          <td className="px-5 py-3.5">{isSystemAdmin ? <span className="text-sm text-slate-500">Full access</span> : <div className="flex min-w-48 flex-col gap-2"><select value={draftRole} onClick={event => event.stopPropagation()} onChange={event => setUserRoleDrafts(current => ({ ...current, [person._id]: event.target.value }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">{person.hasIndividualAccess ? 'Individual permissions' : 'Unassigned'}</option>{availableRoles.map(role => <option key={role._id} value={role._id}>{role.name}</option>)}</select>{needsBranchScope && <select value={userBranchDrafts[person._id] || ''} onClick={event => event.stopPropagation()} onChange={event => setUserBranchDrafts(current => ({ ...current, [person._id]: event.target.value }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" aria-label={`Branch for ${person.name || person.email}`}><option value="">Choose a branch</option>{branches.map(branch => <option key={branch._id} value={branch._id}>{branch.name}{branch.country ? ` · ${branch.country}` : ''}</option>)}</select>}</div>}</td>
+          <td className="px-5 py-3.5">{isSystemAdmin ? <span className="text-sm text-slate-500">Full access</span> : <select value={draftRole} onClick={event => event.stopPropagation()} onChange={event => setUserRoleDrafts(current => ({ ...current, [person._id]: event.target.value }))} className="min-w-48 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">{person.hasIndividualAccess ? 'Individual permissions' : 'Unassigned'}</option>{availableRoles.map(role => <option key={role._id} value={role._id}>{role.name}</option>)}</select>}</td>
+          <td className="px-5 py-3.5">{isSystemAdmin ? <span className="text-sm text-slate-500">All branches</span> : <details className="relative min-w-56" onClick={event => event.stopPropagation()}><summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"><span>{draftBranchIds.length ? `${draftBranchIds.length} branch${draftBranchIds.length === 1 ? '' : 'es'} selected` : 'Choose branch access'}</span><span aria-hidden="true">▾</span></summary><div className="absolute left-0 top-full z-30 mt-1 max-h-64 w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 shadow-xl">{branches.map(branch => <label key={branch._id} className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-sm hover:bg-slate-50"><input type="checkbox" checked={draftBranchIds.some(id => String(id) === String(branch._id))} onChange={event => setUserBranchDrafts(current => { const selected = Array.isArray(current[person._id]) ? current[person._id] : []; const next = event.target.checked ? [...selected, branch._id] : selected.filter(id => String(id) !== String(branch._id)); return { ...current, [person._id]: next }; })} className="mt-0.5 accent-sky-700" /><span>{branch.name}{branch.country ? <span className="block text-xs text-slate-500">{branch.country}</span> : null}</span></label>)}{!branches.length && <p className="px-2 py-3 text-sm text-slate-500">No branches available.</p>}</div></details>}</td>
           <td className="px-5 py-3.5"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${person.isActive === false ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{person.isActive === false ? 'Disabled' : 'Active'}</span></td>
-          <td className="px-5 py-3.5 text-right">{canManageAccount && <div className="inline-flex gap-2" onClick={event => event.stopPropagation()}>{!isSystemAdmin && <button type="button" onClick={() => saveUserRole(person)} disabled={busy || !draftRole || (needsBranchScope && !userBranchDrafts[person._id]) || (draftRole === person.accessRoleId && (userBranchDrafts[person._id] || '') === (person.branchId || ''))} className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-40">Save role</button>}<button type="button" onClick={() => { setPasswordUser(person); setNewPassword(''); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Reset password</button><button type="button" onClick={() => toggleUserActive(person)} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40">{person.isActive === false ? 'Activate' : 'Disable'}</button></div>}</td>
+          <td className="px-5 py-3.5 text-right">{canManageAccount && <div className="inline-flex gap-2" onClick={event => event.stopPropagation()}>{!isSystemAdmin && <button type="button" onClick={() => saveUserRole(person)} disabled={busy || (!roleChanged && !branchSelectionChanged) || !draftBranchIds.length} className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-40">Save assignment</button>}<button type="button" onClick={() => { setPasswordUser(person); setNewPassword(''); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Reset password</button><button type="button" onClick={() => toggleUserActive(person)} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40">{person.isActive === false ? 'Activate' : 'Disable'}</button></div>}</td>
         </tr>;
-      })}{!users.length && <tr><td colSpan="6" className="px-5 py-10 text-center text-slate-500">No user accounts found.</td></tr>}</tbody></table></div>
+      })}{!users.length && <tr><td colSpan="7" className="px-5 py-10 text-center text-slate-500">No user accounts found.</td></tr>}</tbody></table></div>
       <PaginationControls {...userPagination} onPageChange={userPagination.setPage} loading={busy} />
     </section>}
 

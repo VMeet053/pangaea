@@ -55,6 +55,9 @@ def get_current_user(request: Request):
         user["systemRole"] = "MASTER_ADMIN"
         user["role"] = "CEO"
 
+    if isinstance(user.get("branchIds"), list):
+        user["assignedBranchIds"] = user["branchIds"]
+
     requested_branch_id = str(request.headers.get("X-Active-Branch") or "").strip()
     if requested_branch_id:
         if not ObjectId.is_valid(requested_branch_id):
@@ -65,7 +68,10 @@ def get_current_user(request: Request):
 
         assigned_branch_id = user.get("branchId")
         is_ceo = user.get("role") == "CEO"
-        if assigned_branch_id:
+        allowed_branch_ids = user.get("assignedBranchIds")
+        if isinstance(allowed_branch_ids, list):
+            allowed_branch = requested_branch_id in {str(branch_id) for branch_id in allowed_branch_ids}
+        elif assigned_branch_id:
             allowed_branch = str(assigned_branch_id) == requested_branch_id
         elif is_ceo:
             allowed_branch = True
@@ -141,6 +147,19 @@ def get_lead_scope_query(current_user: dict) -> dict:
     active_branch_id = current_user.get("activeBranchId")
     if active_branch_id:
         ids = [ObjectId(str(active_branch_id)), str(active_branch_id)]
+        return {"$or": [
+            {"branchId": {"$in": ids}},
+            {"sharedBranchIds": {"$in": ids}},
+        ]}
+
+    assigned_branch_ids = current_user.get("assignedBranchIds")
+    if isinstance(assigned_branch_ids, list):
+        ids = []
+        for branch_id in assigned_branch_ids:
+            try:
+                ids.extend([ObjectId(str(branch_id)), str(branch_id)])
+            except Exception:
+                continue
         return {"$or": [
             {"branchId": {"$in": ids}},
             {"sharedBranchIds": {"$in": ids}},

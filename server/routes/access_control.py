@@ -36,6 +36,7 @@ class AccessUserCreate(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     roleId: str | None = None
     branchId: str | None = None
+    branchIds: list[str] | None = None
     country: str | None = None
 
     @field_validator("email")
@@ -57,6 +58,7 @@ class AccessUserUpdate(BaseModel):
     roleId: str | None = None
     permissions: dict | None = None
     branchId: str | None = None
+    branchIds: list[str] | None = None
     country: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     isActive: bool | None = None
@@ -112,23 +114,41 @@ def _validate_role_payload(payload):
     return normalize_permissions(payload.permissions)
 
 
-def _resolve_scope(base_role, branch_id, country):
-    branch = None
-    if branch_id:
+def _resolve_branch_scope(base_role, branch_ids, country):
+    resolved = []
+    branches = []
+    seen = set()
+    for branch_id in branch_ids or []:
+        branch_id = str(branch_id or "").strip()
+        if not branch_id or branch_id in seen:
+            continue
         if not ObjectId.is_valid(branch_id):
-            raise HTTPException(status_code=400, detail="Choose a valid branch.")
-        branch = db.branches.find_one({"_id": ObjectId(branch_id)}, {"name": 1, "country": 1})
+            raise HTTPException(status_code=400, detail="Choose valid branches.")
+        branch = db.branches.find_one({"_id": ObjectId(branch_id), "isDeleted": {"$ne": True}}, {"name": 1, "country": 1})
         if not branch:
-            raise HTTPException(status_code=404, detail="Branch not found.")
+            raise HTTPException(status_code=404, detail="A selected branch was not found.")
+        seen.add(branch_id)
+        resolved.append(branch["_id"])
+        branches.append(branch)
 
-    if base_role in {"DIRECTOR", "BRANCH_ADMIN", "ADMIN"} and not branch:
+    if base_role in {"DIRECTOR", "BRANCH_ADMIN", "ADMIN"} and not branches:
         raise HTTPException(status_code=400, detail="A branch is required for this role.")
-    if branch:
-        branch_country = branch.get("country")
-        if country and branch_country and country != branch_country:
+    countries = {str(branch.get("country") or "").strip() for branch in branches if branch.get("country")}
+    if len(branches) == 1:
+        branch_country = branches[0].get("country")
+        if country and branch_country and country.casefold() != branch_country.casefold():
             raise HTTPException(status_code=400, detail="Branch country does not match the selected country.")
         country = branch_country or country
-    return ObjectId(branch_id) if branch_id else None, country
+    elif len(countries) == 1:
+        country = next(iter(countries))
+    elif len(countries) > 1:
+        country = None
+    return resolved, country
+
+
+def _resolve_scope(base_role, branch_id, country):
+    branch_ids, country = _resolve_branch_scope(base_role, [branch_id] if branch_id else [], country)
+    return (branch_ids[0] if branch_ids else None), country
 
 
 @router.get("/bootstrap-status")
@@ -241,7 +261,7 @@ def list_access_users(current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
     projection = {
         "name": 1, "email": 1, "role": 1, "systemRole": 1, "accessRoleId": 1,
-        "accessRoleName": 1, "permissions": 1, "isActive": 1, "branchId": 1, "country": 1, "createdAt": 1,
+        "accessRoleName": 1, "permissions": 1, "isActive": 1, "branchId": 1, "branchIds": 1, "country": 1, "createdAt": 1,
     }
     users = []
     for user in db.users.find({}, projection).sort("createdAt", -1):
@@ -260,6 +280,7 @@ def list_access_users(current_user=Depends(get_current_user)):
             "isActive": user.get("isActive", True),
             "country": user.get("country"),
             "branchId": str(user["branchId"]) if user.get("branchId") else "",
+            "branchIds": [str(value) for value in user.get("branchIds", [])] if isinstance(user.get("branchIds"), list) else ([str(user["branchId"])] if user.get("branchId") else []),
             "permissions": user.get("permissions", {}),
         })
     return users
@@ -277,7 +298,11 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
     role = _role_document(payload.roleId)
     if role.get("baseRole") not in BASE_ROLES:
         raise HTTPException(status_code=400, detail="The selected access role is not valid.")
-    branch_id, country = _resolve_scope(role["baseRole"], payload.branchId, payload.country)
+    requested_branch_ids = payload.branchIds if payload.branchIds is not None else ([payload.branchId] if payload.branchId else [])
+    branch_ids, country = _resolve_branch_scope(role["baseRole"], requested_branch_ids, payload.country)
+    if payload.branchIds is not None and not branch_ids:
+        raise HTTPException(status_code=400, detail="Assign at least one valid branch to this user.")
+    branch_id = branch_ids[0] if branch_ids else None
 
     new_user = {
         "email": payload.email,
@@ -299,6 +324,8 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
         "createdAt": now,
         "updatedAt": now,
     }
+    if payload.branchIds is not None or payload.branchId:
+        new_user["branchIds"] = branch_ids
     result = db.users.insert_one(new_user)
     return {"message": "Account created with the selected access role.", "userId": str(result.inserted_id)}
 
@@ -306,6 +333,8 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
 @router.patch("/users/{user_id}")
 def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
+    if payload.branchIds is not None and not payload.branchIds:
+        raise HTTPException(status_code=400, detail="Assign at least one branch to this user.")
     if not ObjectId.is_valid(user_id):
         raise HTTPException(status_code=404, detail="User not found.")
     target_id = ObjectId(user_id)
@@ -324,17 +353,37 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
         role = _role_document(payload.roleId)
         if role.get("baseRole") not in BASE_ROLES:
             raise HTTPException(status_code=400, detail="The selected access role is not valid.")
-        current_branch = payload.branchId or str(target.get("branchId") or "")
-        branch_id, country = _resolve_scope(role["baseRole"], current_branch, payload.country or target.get("country"))
+        if payload.branchIds is not None:
+            requested_branch_ids = payload.branchIds
+        elif payload.branchId:
+            requested_branch_ids = [payload.branchId]
+        elif isinstance(target.get("branchIds"), list):
+            requested_branch_ids = target["branchIds"]
+        else:
+            requested_branch_ids = [str(target["branchId"])] if target.get("branchId") else []
+        branch_ids, country = _resolve_branch_scope(role["baseRole"], requested_branch_ids, payload.country)
+        if payload.branchIds is not None and not branch_ids:
+            raise HTTPException(status_code=400, detail="Assign at least one valid branch to this user.")
         updates.update({
             "role": role["baseRole"],
             "accessRoleId": role["_id"],
             "accessRoleName": role["name"],
             "permissions": role.get("permissions", {}),
-            "branchId": branch_id,
+            "branchId": branch_ids[0] if branch_ids else None,
+            "branchIds": branch_ids,
             "country": country,
         })
         unset["systemRole"] = ""
+    elif payload.branchIds is not None or payload.branchId is not None:
+        requested_branch_ids = payload.branchIds if payload.branchIds is not None else ([payload.branchId] if payload.branchId else [])
+        branch_ids, country = _resolve_branch_scope(target.get("role") or "", requested_branch_ids, payload.country)
+        if not branch_ids:
+            raise HTTPException(status_code=400, detail="Assign at least one valid branch to this user.")
+        updates.update({
+            "branchId": branch_ids[0] if branch_ids else None,
+            "branchIds": branch_ids,
+            "country": country,
+        })
 
     if payload.permissions is not None:
         permissions = normalize_permissions(payload.permissions)
