@@ -363,7 +363,12 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
     lead = _lead(lead_id, current_user)
     doc, pdf_bytes = _document(lead, kind)
     client_country = _client_address_country(lead)
-    if client_country and not _is_india_country(client_country):
+    if not client_country:
+        raise HTTPException(
+            status_code=400,
+            detail="Add the client's country to the lead address before signing. India uses Digio; clients outside India use manual signing.",
+        )
+    if not _is_india_country(client_country):
         return {"method": "manual", "manualRequired": True, "clientCountry": client_country}
     existing = doc.get("digio") or {}
     if existing.get("documentId") and str(existing.get("status") or "").casefold() != "not_found":

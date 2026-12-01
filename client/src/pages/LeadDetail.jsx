@@ -65,10 +65,13 @@ const clientAddressCountry = lead => {
   return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
 };
 
-const requiresManualAgreementSignatures = lead => {
+const agreementSigningMethod = lead => {
   const country = clientAddressCountry(lead).toLowerCase().replace(/[^a-z]/g, '');
-  return Boolean(country && !['india', 'ind', 'in', 'republicofindia'].includes(country));
+  if (!country) return 'country_required';
+  return ['india', 'ind', 'in', 'republicofindia'].includes(country) ? 'digio' : 'manual';
 };
+
+const requiresManualAgreementSignatures = lead => agreementSigningMethod(lead) === 'manual';
 
 const serviceLabels = {
   CANADA: 'Canada Student Visa',
@@ -2652,6 +2655,8 @@ export default function LeadDetail() {
                                           </>
                                         )}
                                       </>
+                                    ) : agreementSigningMethod(lead) === 'country_required' ? (
+                                      <span className="text-xs font-medium text-amber-700">Add the client’s country in their address before starting e-sign.</span>
                                     ) : (
                                       <>
                                         <button type="button" disabled={!!signingKind}
