@@ -84,7 +84,7 @@ function ShareFormDialog({ form, onClose }) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="share-form-title" className="text-lg font-bold text-slate-900">Share {form.label} with a client</h2>
-            <p className="mt-1 text-sm leading-5 text-slate-600">The private link opens this one form only. It expires after 30 days.</p>
+            <p className="mt-1 text-sm leading-5 text-slate-600">The client completes and signs this form first. Pangaea Pathways then countersigns it. The private link expires after 30 days.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close share dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
         </div>
@@ -155,7 +155,7 @@ export default function ImpForms() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 id="available-immigration-forms" className="text-lg font-semibold text-slate-800">Available forms</h2>
-            <p className="mt-1 text-sm text-slate-500">Open a working copy, share it securely, or view the official PDF.</p>
+            <p className="mt-1 text-sm text-slate-500">Open a working copy, email it for client-first signing, or view the official PDF.</p>
           </div>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{AVAILABLE_FORMS.length} forms</span>
         </div>

@@ -8,6 +8,7 @@ export default function DownloadOfficialFormPdf({
   getAnswers,
   shareToken = '',
   completed = false,
+  signed = false,
   submissionId = '',
   className = '',
   label = 'Download filled PDF',
@@ -35,7 +36,7 @@ export default function DownloadOfficialFormPdf({
       const url = window.URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `Form-${formType}-filled.pdf`;
+      anchor.download = `Form-${formType}-${signed ? 'signed' : 'filled'}.pdf`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();

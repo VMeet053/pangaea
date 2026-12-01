@@ -317,9 +317,6 @@ def _manual_public_context(authorization):
     lead = db.leads.find_one({"_id": document.get("leadId"), "isDeleted": {"$ne": True}})
     if not lead:
         raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
-    country = _client_address_country(lead)
-    if not country or _is_india_country(country):
-        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
     latest_document, _ = _document(lead, kind)
     if latest_document["_id"] != document["_id"]:
         raise HTTPException(status_code=410, detail="This agreement changed after the link was sent. Ask your representative for a new link.")
@@ -459,8 +456,6 @@ def send_manual_client_sign_link(
 ):
     lead = _lead(lead_id, current_user)
     country = _client_address_country(lead)
-    if not country or _is_india_country(country):
-        raise HTTPException(status_code=400, detail="Manual email signing is only available for client addresses outside India.")
     base_document, _ = _document(lead, kind)
     current_signing = base_document.get("manualSigning") or {}
     if current_signing.get("status") in {"pending_owner", "client_signing", "owner_signing", "completed"}:
@@ -630,9 +625,6 @@ def submit_manual_client_signature(
 @router.post("/lead/{lead_id}/{kind}/manual-sign")
 def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSignRequest, current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
-    client_country = _client_address_country(lead)
-    if not client_country or _is_india_country(client_country):
-        raise HTTPException(status_code=400, detail="Manual signatures are enabled for client addresses outside India.")
     if not payload.consultantConfirmed:
         raise HTTPException(status_code=400, detail="Confirm that the Pangaea consultant signature is authorised.")
 

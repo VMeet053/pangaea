@@ -66,8 +66,7 @@ const clientAddressCountry = lead => {
 };
 
 const requiresManualAgreementSignatures = lead => {
-  const country = clientAddressCountry(lead).toLowerCase().replace(/[^a-z]/g, '');
-  return Boolean(country && !['india', 'ind', 'in', 'republicofindia'].includes(country));
+  return Boolean(lead);
 };
 
 const serviceLabels = {
