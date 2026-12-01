@@ -186,10 +186,7 @@ export default function LeadDetail() {
   const manualAgreementFlow = requiresManualAgreementSignatures(lead);
   const showTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' && hasTraService;
   const leadServiceRows = lead ? [{ ...lead, id: lead._id || id }] : [];
-  const allLeadServiceOptions = getRelatedServiceOptions(leadServiceRows);
-  const relatedServiceOptions = serviceView === 'TRA'
-    ? allLeadServiceOptions.filter(isTraService)
-    : allLeadServiceOptions;
+  const relatedServiceOptions = getRelatedServiceOptions(leadServiceRows);
   const relatedServiceDisplayOptions = getRelatedServiceOptionLabels(relatedServiceOptions);
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
   const selectedRelatedService = relatedServiceOptions.find(option => option.id === id && (
