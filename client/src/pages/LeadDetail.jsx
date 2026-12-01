@@ -12,6 +12,7 @@ import {
 import FollowUpModal from '../components/FollowUpModal';
 import ManualAgreementSignatureModal from '../components/ManualAgreementSignatureModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
+import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
 
@@ -1223,12 +1224,30 @@ export default function LeadDetail() {
         setManualSigningKind(kind);
         return;
       }
-      await fetchData();
-      setSigningKind('');
-      const clientMethod = data.signType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
-      const ownerMethod = data.senderSignType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
-      const delivery = data.reused ? 'Existing signing links were already sent' : 'Signing links sent';
-      alert(`${delivery} to both signers:\nClient: ${data.clientEmail || data.identifier} (${clientMethod})\nCRM account: ${data.senderEmail || 'login email'} (${ownerMethod}).`);
+      if (data.signType === 'electronic') {
+        await fetchData();
+        setSigningKind('');
+        alert(data.reused
+          ? `Use the email eSign link already sent to ${data.identifier}.`
+          : `Email eSign link sent to ${data.identifier}. The client can sign from their email.`);
+        return;
+      }
+
+      const Digio = await loadDigioSdk(data.environment);
+      const sdk = new Digio({
+        environment: data.environment,
+        callback: async () => {
+          try {
+            await syncDigioAgreement(kind);
+          } catch (error) {
+            console.error('Digio status check failed', error);
+          } finally {
+            setSigningKind('');
+          }
+        },
+      });
+      sdk.init();
+      sdk.submit(data.documentId, data.identifier, data.token || '');
     } catch (error) {
       setSigningKind('');
       alert(error.response?.data?.detail || error.message || 'Could not start eSign.');
