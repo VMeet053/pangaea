@@ -162,15 +162,15 @@ def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     _scoped_lead(invoice.get("leadId"), current_user)
-    if invoice.get("paidAmount", 0) > 0:
-        raise HTTPException(status_code=400, detail="An invoice with payments cannot be moved to Trash")
     invoice_lines = list(db.invoiceLines.find({"invoiceId": invoice["_id"]}))
+    invoice_payments = list(db.payments.find({"invoiceId": invoice["_id"]}))
     archive_record(
         "invoices", invoice, "Finance", "Invoice", current_user,
         invoice.get("number") or str(invoice["_id"]),
-        related_data={"invoiceLines": invoice_lines},
+        related_data={"invoiceLines": invoice_lines, "payments": invoice_payments},
     )
     db.invoiceLines.delete_many({"invoiceId": invoice["_id"]})
+    db.payments.delete_many({"invoiceId": invoice["_id"]})
     return {"message": "Invoice moved to Trash"}
 
 @router.get("/invoices")

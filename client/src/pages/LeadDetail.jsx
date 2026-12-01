@@ -514,7 +514,10 @@ export default function LeadDetail() {
   };
 
   const handleDeleteInvoice = async (invoice) => {
-    if (!isCEO || !window.confirm(`Move invoice ${invoice.number} to Trash?`)) return;
+    const paymentNote = Number(invoice.paidAmount || 0) > 0
+      ? ' Its payment history will be moved to Trash with it and restored together.'
+      : '';
+    if (!isCEO || !window.confirm(`Move invoice ${invoice.number} to Trash?${paymentNote}`)) return;
     try {
       await axios.delete(`/api/finance/invoices/${invoice._id}`);
       setInvoices((current) => current.filter((item) => item._id !== invoice._id));
@@ -2890,12 +2893,12 @@ export default function LeadDetail() {
                                         <DollarSign className="w-3.5 h-3.5 mr-2 text-emerald-600" /> Record Payment
                                       </button>
                                     )}
-                                    {isCEO && (!inv.paidAmount || inv.paidAmount === 0) && (
+                                    {isCEO && (
                                       <button
                                         onClick={() => { handleDeleteInvoice(inv); setOpenDropdownId(null); }}
                                         className="w-full flex items-center px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors text-left"
                                       >
-                                        <Trash2 className="w-3.5 h-3.5 mr-2" /> Delete Invoice
+                                        <Trash2 className="w-3.5 h-3.5 mr-2" /> Move to Trash
                                       </button>
                                     )}
                                   </div>
