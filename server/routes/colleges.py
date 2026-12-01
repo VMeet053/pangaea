@@ -52,7 +52,7 @@ def _prepare_college(payload):
             seen_branches.add(name.casefold())
             branches.append({"campus": name, "city": city})
 
-    available_campuses = {branch["campus"].casefold() for branch in branches}
+    available_campuses = {college_name.casefold(), *(branch["campus"].casefold() for branch in branches)}
     courses = []
     for entry in payload.courses:
         course = entry.model_dump()
@@ -66,7 +66,7 @@ def _prepare_college(payload):
             course[field] = str(course.get(field) or "").strip()
         if not course["courseName"]:
             continue
-        if course["campus"].casefold() not in available_campuses:
+        if course["campus"] and course["campus"].casefold() not in available_campuses:
             raise HTTPException(status_code=400, detail=f"Choose a campus belonging to {college_name}.")
         courses.append(course)
 

@@ -7,7 +7,6 @@ import {
   CalendarDays, List, ArrowLeft, ArrowRight, CalendarPlus, User, Link2, FileText, PlusCircle
 } from 'lucide-react';
 import { format, startOfWeek, addDays, isSameDay, parseISO, isToday } from 'date-fns';
-import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 export default function Appointments() {
   const { user, isCEO } = useAuth();
@@ -55,8 +54,8 @@ export default function Appointments() {
     try {
       const endpoints = [
         axios.get('/api/appointments'),
-        axios.get('/api/users').catch(() => ({ data: [] })),
-        axios.get('/api/leads?view=lookup')
+        axios.get('/api/users'),
+        axios.get('/api/leads')
       ];
       
       const [apptRes, usersRes, leadsRes] = await Promise.all(endpoints);
@@ -182,7 +181,6 @@ export default function Appointments() {
     
     return matchesSearch && matchesStatus && matchesType;
   });
-  const pagination = useClientPagination(filteredAppointments, 10, `${searchTerm}:${statusFilter}:${typeFilter}`);
 
   // Color mapper for appointments
   const getStatusColor = (status) => {
@@ -601,7 +599,7 @@ export default function Appointments() {
                     </td>
                   </tr>
                 ) : (
-                  pagination.pageItems.map((appt) => {
+                  filteredAppointments.map((appt) => {
                     const statusStyles = getStatusColor(appt.status);
                     return (
                       <tr key={appt._id} className="hover:bg-slate-50/50 transition-colors">
@@ -701,7 +699,6 @@ export default function Appointments() {
               </tbody>
             </table>
           </div>
-          <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />
         </div>
       )}
 

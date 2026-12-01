@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { RotateCcw, Trash2, X, ArchiveRestore, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 
-const CATEGORIES = ['All', 'Leads', 'Finance', 'Documents', 'Appointments', 'Branches', 'Users', 'Immigration Cases', 'EOI'];
+const CATEGORIES = ['All', 'Leads', 'Finance', 'Documents', 'Appointments', 'Branches', 'Users', 'Immigration Cases'];
 
 const formatLabel = key => key.replace(/([A-Z])/g, ' $1').replace(/^./, value => value.toUpperCase());
 const displayValue = value => {
@@ -39,14 +39,9 @@ export default function Trash() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [restoringId, setRestoringId] = useState('');
   const [deletingId, setDeletingId] = useState('');
-  const [emptyingTrash, setEmptyingTrash] = useState(false);
-  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
-  const [selectedIds, setSelectedIds] = useState([]);
-  const selectPageCheckboxRef = useRef(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -55,37 +50,23 @@ export default function Trash() {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.get('/api/trash');
+      const response = await axios.get('/api/trash', { params: { category } });
       setItems(response.data || []);
     } catch (err) {
       setError(err.response?.data?.detail || 'Could not load Trash.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [category]);
 
   useEffect(() => { loadItems(); }, [loadItems]);
 
-  const visibleItems = items.filter(item => (category === 'All' || item.category === category) && `${item.category} ${item.recordType} ${item.label} ${item.deletedByName}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const visibleItems = items.filter(item => `${item.category} ${item.recordType} ${item.label} ${item.deletedByName}`.toLowerCase().includes(search.trim().toLowerCase()));
   const pageCount = Math.max(1, Math.ceil(visibleItems.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageItems = visibleItems.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const firstVisible = visibleItems.length ? (currentPage - 1) * pageSize + 1 : 0;
   const lastVisible = Math.min(currentPage * pageSize, visibleItems.length);
-  const pageIds = pageItems.map(item => item._id);
-  const allPageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.includes(id));
-  const somePageSelected = pageIds.some(id => selectedIds.includes(id));
-
-  useEffect(() => {
-    if (selectPageCheckboxRef.current) {
-      selectPageCheckboxRef.current.indeterminate = somePageSelected && !allPageSelected;
-    }
-  }, [somePageSelected, allPageSelected]);
-
-  useEffect(() => {
-    const existingIds = new Set(items.map(item => item._id));
-    setSelectedIds(current => current.filter(id => existingIds.has(id)));
-  }, [items]);
 
   useEffect(() => { setPage(1); }, [category, search, pageSize]);
 
@@ -95,7 +76,6 @@ export default function Trash() {
     try {
       await axios.post(`/api/trash/${encodeURIComponent(item._id)}/restore`);
       setItems(current => current.filter(entry => entry._id !== item._id));
-      setSelectedIds(current => current.filter(id => id !== item._id));
       setSelectedItem(current => current?._id === item._id ? null : current);
     } catch (err) {
       setError(err.response?.data?.detail || 'Could not restore this item.');
@@ -111,65 +91,11 @@ export default function Trash() {
     try {
       await axios.delete(`/api/trash/${encodeURIComponent(item._id)}`);
       setItems(current => current.filter(entry => entry._id !== item._id));
-      setSelectedIds(current => current.filter(id => id !== item._id));
       setSelectedItem(current => current?._id === item._id ? null : current);
     } catch (err) {
       setError(err.response?.data?.detail || 'Could not permanently delete this item.');
     } finally {
       setDeletingId('');
-    }
-  };
-
-  const toggleItemSelection = itemId => {
-    setSelectedIds(current => current.includes(itemId)
-      ? current.filter(id => id !== itemId)
-      : [...current, itemId]);
-  };
-
-  const togglePageSelection = checked => {
-    setSelectedIds(current => checked
-      ? [...new Set([...current, ...pageIds])]
-      : current.filter(id => !pageIds.includes(id)));
-  };
-
-  const permanentlyDeleteSelected = async () => {
-    if (!selectedIds.length || !window.confirm(`Permanently delete ${selectedIds.length} selected item(s) and their uploaded files? This cannot be undone.`)) return;
-    setBulkDeleting(true);
-    setError('');
-    setNotice('');
-    try {
-      const response = await axios.delete('/api/trash/bulk', { data: { itemIds: selectedIds } });
-      setSelectedIds([]);
-      setSelectedItem(current => current && selectedIds.includes(current._id) ? null : current);
-      await loadItems();
-      setNotice(`Permanently deleted ${response.data?.deletedCount ?? selectedIds.length} selected item(s).`);
-    } catch (err) {
-      const message = err.response?.data?.detail || 'Could not delete the selected items. Please refresh and try again.';
-      await loadItems();
-      setError(message);
-    } finally {
-      setBulkDeleting(false);
-    }
-  };
-
-  const emptyTrash = async () => {
-    if (!items.length || !window.confirm(`Permanently delete all ${items.length} items in Trash, including uploaded files? This cannot be undone.`)) return;
-    setEmptyingTrash(true);
-    setError('');
-    setNotice('');
-    try {
-      const response = await axios.delete('/api/trash');
-      setItems([]);
-      setSelectedItem(null);
-      setSelectedIds([]);
-      setPage(1);
-      setNotice(`Trash emptied. ${response.data?.deletedCount ?? items.length} ${items.length === 1 ? 'item was' : 'items were'} permanently deleted.`);
-    } catch (err) {
-      const message = err.response?.data?.detail || 'Could not empty Trash. Please refresh and try again.';
-      await loadItems();
-      setError(message);
-    } finally {
-      setEmptyingTrash(false);
     }
   };
 
@@ -183,12 +109,7 @@ export default function Trash() {
           <p className="mt-1 text-sm text-slate-500">Review deleted records and restore them when needed.</p>
         </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 shadow-sm"><span className="font-bold text-slate-900">{items.length}</span> {items.length === 1 ? 'record' : 'records'} in Trash</div>
-          <button type="button" onClick={emptyTrash} disabled={loading || emptyingTrash || bulkDeleting || Boolean(restoringId || deletingId) || items.length === 0} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
-            <Trash2 size={16} />{emptyingTrash ? 'Emptying…' : 'Empty Trash'}
-          </button>
-        </div>
+        <div className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 shadow-sm"><span className="font-bold text-slate-900">{items.length}</span> {items.length === 1 ? 'record' : 'records'} in Trash</div>
       </div>
 
       <section className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[minmax(230px,0.7fr)_minmax(280px,1.3fr)] md:items-end md:p-5">
@@ -205,26 +126,24 @@ export default function Trash() {
       </section>
 
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-      {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Deleted records</h2><p className="mt-0.5 text-sm text-slate-500">{visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'} found</p></div><div className="flex items-center gap-3"><span className="text-sm text-slate-500">{selectedIds.length} selected</span>{selectedIds.length > 0 && <><button type="button" onClick={() => setSelectedIds([])} disabled={bulkDeleting || emptyingTrash} className="text-sm font-semibold text-slate-600 hover:text-slate-900 disabled:opacity-50">Clear</button><button type="button" onClick={permanentlyDeleteSelected} disabled={bulkDeleting || emptyingTrash || Boolean(restoringId || deletingId)} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"><Trash2 size={15} />{bulkDeleting ? 'Deleting selected…' : 'Delete selected'}</button></>}<ArchiveRestore className="h-5 w-5 text-slate-400" /></div></div>
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-900">Deleted records</h2><p className="mt-0.5 text-sm text-slate-500">{visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'} found</p></div><ArchiveRestore className="h-5 w-5 text-slate-400" /></div>
         {loading ? <p className="p-8 text-center text-slate-500">Loading Trash…</p> : visibleItems.length === 0 ? (
           <div className="p-12 text-center text-slate-500"><Trash2 className="mx-auto mb-3 h-9 w-9 text-slate-300" /><p className="font-medium text-slate-700">{search ? 'No matching records' : 'Trash is empty'}</p><p className="mt-1 text-sm">{search ? 'Try a different search.' : 'Deleted records will appear here.'}</p></div>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-[900px] w-full divide-y divide-slate-100">
               <thead className="bg-slate-50/80 text-left text-[11px] uppercase tracking-wider text-slate-500">
-                <tr><th className="w-12 px-4 py-3.5"><input ref={selectPageCheckboxRef} type="checkbox" aria-label="Select all records on this page" checked={allPageSelected} disabled={pageIds.length === 0 || loading || emptyingTrash || bulkDeleting || Boolean(restoringId || deletingId)} onChange={event => togglePageSelection(event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-sky-700 focus:ring-sky-600 disabled:opacity-40" /></th><th className="px-5 py-3.5 font-bold">Type</th><th className="px-5 py-3.5 font-bold">Record</th><th className="px-5 py-3.5 font-bold">Deleted</th><th className="px-5 py-3.5 font-bold">Deleted by</th><th className="px-5 py-3.5 text-right font-bold">Action</th></tr>
+                <tr><th className="px-5 py-3.5 font-bold">Type</th><th className="px-5 py-3.5 font-bold">Record</th><th className="px-5 py-3.5 font-bold">Deleted</th><th className="px-5 py-3.5 font-bold">Deleted by</th><th className="px-5 py-3.5 text-right font-bold">Action</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {pageItems.map(item => <tr key={item._id} className="transition hover:bg-sky-50/40">
-                  <td className="px-4 py-4"><input type="checkbox" aria-label={`Select ${item.label}`} checked={selectedIds.includes(item._id)} disabled={bulkDeleting || emptyingTrash || Boolean(restoringId || deletingId)} onChange={() => toggleItemSelection(item._id)} className="h-4 w-4 rounded border-slate-300 text-sky-700 focus:ring-sky-600 disabled:opacity-40" /></td>
                   <td className="whitespace-nowrap px-5 py-4"><span className="inline-flex items-center rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800">{item.category}</span><span className="ml-2 text-xs text-slate-500">{item.recordType}</span></td>
                   <td className="max-w-[360px] px-5 py-4"><button type="button" onClick={() => setSelectedItem(item)} className="truncate text-left font-semibold text-slate-800 hover:text-sky-800 hover:underline">{item.label}</button></td>
                   <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{item.deletedAt ? new Date(item.deletedAt).toLocaleString() : '—'}</td>
                   <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-600">{item.deletedByName}</td>
-                  <td className="px-5 py-4 text-right"><div className="inline-flex items-center gap-2"><button type="button" onClick={() => restoreItem(item)} disabled={Boolean(restoringId || deletingId || emptyingTrash || bulkDeleting)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"><RotateCcw size={15} />{restoringId === item._id ? 'Restoring…' : 'Restore'}</button><button type="button" onClick={() => permanentlyDeleteItem(item)} disabled={Boolean(restoringId || deletingId || emptyingTrash || bulkDeleting)} aria-label={`Permanently delete ${item.label}`} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:border-red-300 hover:bg-red-50 disabled:opacity-50">{deletingId === item._id ? <span className="animate-pulse">Deleting…</span> : <><Trash2 size={15} />Delete permanently</>}</button></div></td>
+                  <td className="px-5 py-4 text-right"><div className="inline-flex items-center gap-2"><button type="button" onClick={() => restoreItem(item)} disabled={Boolean(restoringId || deletingId)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"><RotateCcw size={15} />{restoringId === item._id ? 'Restoring…' : 'Restore'}</button><button type="button" onClick={() => permanentlyDeleteItem(item)} disabled={Boolean(restoringId || deletingId)} aria-label={`Permanently delete ${item.label}`} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:border-red-300 hover:bg-red-50 disabled:opacity-50">{deletingId === item._id ? <span className="animate-pulse">Deleting…</span> : <><Trash2 size={15} />Delete permanently</>}</button></div></td>
                 </tr>)}
               </tbody>
             </table>
@@ -264,7 +183,7 @@ export default function Trash() {
               </div>
             </section>) : <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">{Object.entries(selectedItem.recordData || {}).filter(([key, value]) => !['_id', 'passwordHash', 'totpSecret'].includes(key) && value !== null && value !== '').map(([key, value]) => <div key={key}><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{formatLabel(key)}</p><p className="mt-1 whitespace-pre-line break-words text-sm font-medium text-slate-800">{displayValue(value)}</p></div>)}</div></section>}
           </div>
-          <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4"><button type="button" onClick={() => permanentlyDeleteItem(selectedItem)} disabled={Boolean(restoringId || deletingId || emptyingTrash || bulkDeleting)} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{deletingId === selectedItem._id ? <span className="animate-pulse">Deleting…</span> : <><Trash2 size={15} />Delete permanently</>}</button><button type="button" onClick={() => restoreItem(selectedItem)} disabled={Boolean(restoringId || deletingId || emptyingTrash || bulkDeleting)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"><RotateCcw size={16} />{restoringId === selectedItem._id ? 'Restoring…' : 'Restore record'}</button></footer>
+          <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4"><button type="button" onClick={() => permanentlyDeleteItem(selectedItem)} disabled={Boolean(restoringId || deletingId)} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{deletingId === selectedItem._id ? <span className="animate-pulse">Deleting…</span> : <><Trash2 size={15} />Delete permanently</>}</button><button type="button" onClick={() => restoreItem(selectedItem)} disabled={Boolean(restoringId || deletingId)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"><RotateCcw size={16} />{restoringId === selectedItem._id ? 'Restoring…' : 'Restore record'}</button></footer>
         </section>
       </div>}
     </main>

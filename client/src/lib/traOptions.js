@@ -48,15 +48,3 @@ export const SKILLS_ASSESSMENT_BODIES = [
   'AVBC – Australasian Veterinary Boards Council',
   'NAATI – National Accreditation Authority for Translators and Interpreters',
 ];
-
-export const TRA_ASSESSMENT_BODIES = [
-  'TRA - Trades Recognition Australia',
-  'TRA - Trades',
-];
-
-export const isTraAssessmentBody = value => {
-  const normalized = String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-  return TRA_ASSESSMENT_BODIES.some(body => body.toLowerCase().replace(/[^a-z0-9]/g, '') === normalized);
-};
-
-export const getAssessmentServiceType = body => isTraAssessmentBody(body) ? 'TRA' : 'Skill Assessment';

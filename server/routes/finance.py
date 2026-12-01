@@ -3,7 +3,7 @@ from fastapi.responses import StreamingResponse
 from bson import ObjectId
 from datetime import datetime, timezone
 from utils.db import db
-from middleware.auth import get_current_user, get_lead_scope_query
+from middleware.auth import get_current_user
 from models.schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
 from utils.pdf_gen import generate_invoice_pdf
 from utils.trash import archive_record
@@ -49,21 +49,10 @@ def _country_key(country):
     value = str(country or "").strip().casefold()
     return {"au": "australia", "aus": "australia", "in": "india"}.get(value, value)
 
-
-def _scoped_lead(lead_id, current_user):
-    try:
-        lead_oid = ObjectId(str(lead_id))
-    except Exception:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    lead = db.leads.find_one({"_id": lead_oid, **get_lead_scope_query(current_user)})
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    return lead
-
 @router.post("/invoices")
 def create_invoice(invoice: InvoiceCreate, current_user = Depends(get_current_user)):
     inv_number = generate_invoice_number()
-    lead = _scoped_lead(invoice.leadId, current_user)
+    lead = db.leads.find_one({"_id": ObjectId(invoice.leadId)})
     issuer_country = _issuer_country_for_lead(lead)
     international = issuer_country.strip().lower() != "india"
     
@@ -117,7 +106,6 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
         invoice = None
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    _scoped_lead(invoice.get("leadId"), current_user)
     if invoice.get("status") == "PAID":
         raise HTTPException(status_code=400, detail="A paid invoice cannot be edited")
 
@@ -153,7 +141,7 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
 
 @router.delete("/invoices/{invoice_id}")
 def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
-    if current_user.get("role") != "CEO" and not current_user.get("accessRoleId"):
+    if current_user.get("role") != "CEO":
         raise HTTPException(status_code=403, detail="Only the CEO can move invoices to Trash")
     try:
         invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
@@ -161,52 +149,43 @@ def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
         invoice = None
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    _scoped_lead(invoice.get("leadId"), current_user)
+    if invoice.get("paidAmount", 0) > 0:
+        raise HTTPException(status_code=400, detail="An invoice with payments cannot be moved to Trash")
     invoice_lines = list(db.invoiceLines.find({"invoiceId": invoice["_id"]}))
-    invoice_payments = list(db.payments.find({"invoiceId": invoice["_id"]}))
     archive_record(
         "invoices", invoice, "Finance", "Invoice", current_user,
         invoice.get("number") or str(invoice["_id"]),
-        related_data={"invoiceLines": invoice_lines, "payments": invoice_payments},
+        related_data={"invoiceLines": invoice_lines},
     )
     db.invoiceLines.delete_many({"invoiceId": invoice["_id"]})
-    db.payments.delete_many({"invoiceId": invoice["_id"]})
     return {"message": "Invoice moved to Trash"}
 
 @router.get("/invoices")
 def get_all_invoices(current_user = Depends(get_current_user)):
-    if current_user["role"] not in ["CEO", "DIRECTOR", "ADMIN", "FINANCE"] and not current_user.get("accessRoleId"):
+    if current_user["role"] not in ["CEO", "DIRECTOR", "ADMIN", "FINANCE"]:
         raise HTTPException(status_code=403, detail="Not authorized")
     user_country = _country_key(current_user.get("country"))
     is_global = current_user["role"] == "CEO" or user_country in ("global", "all")
     expected_currency = {"australia": "AUD", "india": "INR"}.get(user_country)
     if not is_global and not user_country:
         return []
-    invoice_query = {}
-    if current_user.get("activeBranchId"):
-        visible_lead_ids = [lead["_id"] for lead in db.leads.find(get_lead_scope_query(current_user), {"_id": 1})]
-        if not visible_lead_ids:
-            return []
-        invoice_query["leadId"] = {"$in": visible_lead_ids}
-    cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
+    cursor = db.invoices.find().sort("createdAt", -1)
     invs = []
     for inv in cursor:
-        issuer_country = inv.get("issuerCountry")
-        if not issuer_country:
-            lead = db.leads.find_one({"_id": inv.get("leadId")})
-            issuer_country = _issuer_country_for_lead(lead)
         if not is_global:
+            issuer_country = inv.get("issuerCountry")
+            if not issuer_country:
+                lead = db.leads.find_one({"_id": inv.get("leadId")})
+                issuer_country = _issuer_country_for_lead(lead)
             if _country_key(issuer_country) != user_country:
                 continue
             if expected_currency and str(inv.get("currency", "")).strip().upper() != expected_currency:
                 continue
-        inv["issuerCountry"] = issuer_country
         invs.append(_serialise_invoice(inv))
     return invs
 
 @router.get("/invoices/lead/{lead_id}")
 def get_lead_invoices(lead_id: str, current_user = Depends(get_current_user)):
-    _scoped_lead(lead_id, current_user)
     cursor = db.invoices.find({"leadId": ObjectId(lead_id)}).sort("createdAt", -1)
     invs = []
     for inv in cursor:
@@ -218,7 +197,6 @@ def add_payment(invoice_id: str, payment: PaymentCreate, current_user = Depends(
     invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    _scoped_lead(invoice.get("leadId"), current_user)
         
     if invoice["status"] == "VOID":
         raise HTTPException(status_code=400, detail="Cannot pay void invoice")
@@ -255,7 +233,7 @@ def download_invoice_pdf(invoice_id: str, inline: bool = False, current_user = D
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
         
-    lead = _scoped_lead(invoice.get("leadId"), current_user)
+    lead = db.leads.find_one({"_id": invoice["leadId"]})
     invoice["issuerCountry"] = invoice.get("issuerCountry") or _issuer_country_for_lead(lead)
     lines = list(db.invoiceLines.find({"invoiceId": ObjectId(invoice_id)}).sort("sortOrder", 1))
     

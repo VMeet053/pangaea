@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Globe, Users, UserCheck, UserX, AlertCircle, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
-import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageDirectors.css';
 
 export default function ManageDirectors() {
@@ -79,10 +78,9 @@ export default function ManageDirectors() {
     
     return matchesSearch && matchesStatus && matchesCountry;
   });
-  const pagination = useClientPagination(filteredDirectors, 10, `${searchTerm}:${statusFilter}:${countryFilter}:${filteredDirectors.length}`);
 
   // Group by country
-  const byCountry = pagination.pageItems.reduce((acc, d) => {
+  const byCountry = filteredDirectors.reduce((acc, d) => {
     const c = d.country || 'Unassigned';
     if (!acc[c]) acc[c] = [];
     acc[c].push(d);
@@ -152,7 +150,7 @@ export default function ManageDirectors() {
       ) : directors.length === 0 ? (
         <div className="manage-directors-empty">
           <Users size={40} className="manage-directors-empty-icon" />
-          <p>No directors yet. Create staff logins in Master Admin → Users & logins and assign a Director role.</p>
+          <p>No directors yet. Use "Create Account" to add the first director.</p>
         </div>
       ) : filteredDirectors.length === 0 ? (
         <div className="manage-directors-empty">
@@ -221,7 +219,6 @@ export default function ManageDirectors() {
           </div>
         ))
       )}
-      {!loading && filteredDirectors.length > 0 && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
     </div>
   );
 }

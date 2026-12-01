@@ -94,10 +94,8 @@ class VerifyEnableMfa(BaseModel):
 class UserProfileUpdate(BaseModel):
     name: Optional[str] = None
     email: Optional[str] = None
-    signingCountry: Optional[str] = Field(default=None, max_length=80)
     oldPassword: Optional[str] = None
     password: Optional[str] = None
-    profilePhoto: Optional[str] = Field(default=None, max_length=1_400_000)
 
     @field_validator("email")
     @classmethod
@@ -181,14 +179,8 @@ class SecondaryApplicant(BaseModel):
 class LeadService(BaseModel):
     serviceType: Optional[str] = None
     customServiceName: Optional[str] = None
-    workPermitType: Optional[str] = None
     productLine: Optional[str] = None
     skillsAssessmentBody: Optional[str] = None
-    traId: Optional[str] = None
-    traPassword: Optional[str] = None
-    traSecurityQuestion: Optional[str] = None
-    traSecurityAnswer: Optional[str] = None
-    traSecurityQA: Optional[List[dict]] = None
     englishExam: Optional[str] = None
     englishExamCountry: Optional[str] = None
     admissionCourse: Optional[str] = None
@@ -248,7 +240,6 @@ class LeadCreate(BaseModel):
     leadStatus: str = "NEW"
     productLine: str = "UK"
     serviceType: Optional[str] = None
-    workPermitType: Optional[str] = None
     skillsAssessmentBody: Optional[str] = None
     traId: Optional[str] = None
     traPassword: Optional[str] = None
@@ -340,7 +331,6 @@ class LeadCreate(BaseModel):
     secondaryApplicants: Optional[List[SecondaryApplicant]] = []
     services: Optional[List[LeadService]] = []
     traProgress: Optional[dict] = None
-    skillAssessmentProgress: Optional[dict] = None
     model_config = {"extra": "ignore"}
 
 class LeadUpdate(BaseModel):
@@ -357,7 +347,6 @@ class LeadUpdate(BaseModel):
     traSecurityQuestion: Optional[str] = None
     traSecurityAnswer: Optional[str] = None
     traSecurityQA: Optional[List[dict]] = None
-    skillAssessmentProgress: Optional[dict] = None
     targetCountryPrimary: Optional[str] = None
     targetCountrySecondary: Optional[str] = None
     branchId: Optional[str] = None
@@ -442,8 +431,7 @@ class LeadUpdate(BaseModel):
 
 class DuplicateLeadRequest(BaseModel):
     productLine: str
-    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'Skill Assessment', 'English Exams', 'Admission', 'Other']] = None
-    workPermitType: Optional[str] = None
+    serviceType: Optional[Literal['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'TRA', 'English Exams', 'Admission', 'Other']] = None
     englishExam: Optional[Literal['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic']] = None
     englishExamCountry: Optional[str] = None
     admissionCourse: Optional[Literal['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year']] = None
@@ -472,7 +460,6 @@ class AdmissionServiceUpdate(BaseModel):
     admissionServiceType: Optional[str] = None
     collegeName: Optional[str] = None
     courseName: Optional[str] = None
-    qualification: Optional[str] = None
     intakeDate: Optional[str] = None
     campus: Optional[str] = None
     tuitionFees: Optional[str] = None

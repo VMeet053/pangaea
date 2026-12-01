@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.encoders import jsonable_encoder
 from bson import ObjectId
 from datetime import datetime, timezone
 from utils.db import db
-from middleware.auth import get_current_user, get_lead_scope_query
+from middleware.auth import get_current_user
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/activities", tags=["activities"])
@@ -16,11 +16,8 @@ class ActivityCreate(BaseModel):
 
 @router.post("")
 def create_activity(activity: ActivityCreate, current_user = Depends(get_current_user)):
-    lead_id = ObjectId(activity.leadId)
-    if not db.leads.find_one({"_id": lead_id, **get_lead_scope_query(current_user)}, {"_id": 1}):
-        raise HTTPException(status_code=404, detail="Lead not found")
     act_dict = activity.model_dump()
-    act_dict["leadId"] = lead_id
+    act_dict["leadId"] = ObjectId(activity.leadId)
     act_dict["userId"] = ObjectId(current_user["_id"])
     act_dict["createdAt"] = datetime.now(timezone.utc)
     
@@ -29,8 +26,6 @@ def create_activity(activity: ActivityCreate, current_user = Depends(get_current
 
 @router.get("/lead/{lead_id}")
 def get_activities(lead_id: str, current_user = Depends(get_current_user)):
-    if not ObjectId.is_valid(lead_id) or not db.leads.find_one({"_id": ObjectId(lead_id), **get_lead_scope_query(current_user)}, {"_id": 1}):
-        raise HTTPException(status_code=404, detail="Lead not found")
     cursor = db.activities.aggregate([
         {"$match": {"leadId": ObjectId(lead_id)}},
         {"$lookup": {

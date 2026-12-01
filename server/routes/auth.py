@@ -8,7 +8,6 @@ Role hierarchy:
 """
 from fastapi import APIRouter, Response, Request, HTTPException, Depends, BackgroundTasks
 from bson import ObjectId
-from pymongo import ReturnDocument
 import os
 import logging
 from datetime import datetime, timezone
@@ -47,25 +46,11 @@ def _serialize_user(user: dict) -> dict:
         "tokenVersion": user.get("tokenVersion", 1),
     }
 
-def _increment_token_version_pipeline():
-    """Atomically advance session version, including legacy users without the field."""
-    return [{"$set": {
-        "tokenVersion": {"$add": [{"$ifNull": ["$tokenVersion", 1]}, 1]}
-    }}]
-
 import os as _os
 _IS_PRODUCTION = _os.environ.get("ENV", "development") == "production"
 
 def create_session(user: dict, response: Response):
-    """Revoke older sessions, then create the user's only active session."""
-    user = db.users.find_one_and_update(
-        {"_id": user["_id"], "isActive": {"$ne": False}},
-        _increment_token_version_pipeline(),
-        return_document=ReturnDocument.AFTER,
-    )
-    if not user:
-        raise HTTPException(status_code=403, detail="Account has been deactivated")
-
+    """Create JWT session cookie and return user info."""
     payload = _serialize_user(user)
     token = create_access_token(payload)
     response.set_cookie(
@@ -187,9 +172,11 @@ def google_create_account(
     response: Response,
     current_user=Depends(get_current_user)
 ):
-    """Deprecated: staff accounts must use a saved role in Master Admin."""
-    raise HTTPException(status_code=403, detail="Staff logins must be created in Master Admin > Users & logins with a saved access role.")
-
+    """
+    Authenticated users create a new account for someone else using their Google account.
+    CEO → creates DIRECTOR, DIRECTOR → creates BRANCH_ADMIN.
+    The NEW user signs in with Google, and their Google credential is sent here.
+    """
     if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
         raise HTTPException(status_code=403, detail="Branch Admins cannot create accounts")
 
@@ -289,9 +276,11 @@ def create_user_by_admin(
     data: CreateUserByAdmin,
     current_user=Depends(get_current_user)
 ):
-    """Deprecated: staff accounts must use a saved role in Master Admin."""
-    raise HTTPException(status_code=403, detail="Staff logins must be created in Master Admin > Users & logins with a saved access role.")
-
+    """
+    CEO creates Director, Branch Admin or HR accounts (email/password).
+    Director creates Branch Admin or HR accounts (email/password).
+    The new user can later link their Google account on first login.
+    """
     if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
         raise HTTPException(status_code=403, detail="Branch Admins cannot create accounts")
 
@@ -504,11 +493,9 @@ def totp_setup(current_user=Depends(get_current_user)):
 
 @router.post("/totp/enable")
 def totp_enable(data: VerifyEnableMfa, current_user=Depends(get_current_user)):
-    user = db.users.find_one({"_id": current_user["_id"]}, {"totpSecret": 1})
-    secret = user.get("totpSecret") if user else None
-    if not secret:
+    if not current_user.get("totpSecret"):
         raise HTTPException(status_code=400, detail="MFA setup not initiated")
-    totp = pyotp.TOTP(secret)
+    totp = pyotp.TOTP(current_user["totpSecret"])
     if not totp.verify(data.code):
         raise HTTPException(status_code=400, detail="Invalid code")
     db.users.update_one({"_id": current_user["_id"]}, {"$set": {"totpEnabled": True}})
@@ -529,26 +516,15 @@ def logout(request: Request, response: Response):
             payload = decode_access_token(token)
             if payload and "sub" in payload:
                 user_oid = ObjectId(payload["sub"])
-                # Only the current session may revoke itself. A stale browser
-                # must not invalidate a newer login from another device.
-                active_session = db.users.find_one_and_update(
-                    {
-                        "_id": user_oid,
-                        "$expr": {
-                            "$eq": [
-                                {"$ifNull": ["$tokenVersion", 1]},
-                                payload.get("tokenVersion", 1),
-                            ]
-                        },
-                    },
-                    _increment_token_version_pipeline(),
-                    return_document=ReturnDocument.BEFORE,
+                # Auto clock-out before invalidating session
+                try:
+                    auto_clock_out_user(user_oid, source="logout")
+                except Exception:
+                    pass
+                db.users.update_one(
+                    {"_id": user_oid},
+                    {"$inc": {"tokenVersion": 1}}
                 )
-                if active_session:
-                    try:
-                        auto_clock_out_user(user_oid, source="logout")
-                    except Exception:
-                        pass
         except Exception:
             pass
     response.delete_cookie("pangaea_session")
@@ -559,26 +535,13 @@ def get_me(current_user=Depends(get_current_user)):
     # A valid cookie can restore a user session without hitting /login again.
     # Treat that as today's login too, so attendance is created after a new day.
     ensure_login_attendance(current_user, source="session_restore")
-    # Match photo presence without returning the image payload from MongoDB.
-    has_profile_photo = bool(db.users.find_one(
-        {"_id": current_user["_id"], "profilePhoto": {"$exists": True, "$nin": [None, ""]}},
-        {"_id": 1},
-    ))
     return {
-        "_id": str(current_user.get("_id", "")),
         "id": str(current_user.get("_id", "")),
         "email": current_user.get("email", ""),
         "name": current_user.get("name", ""),
         "role": current_user.get("role", ""),
-        "systemRole": current_user.get("systemRole"),
-        "accessRoleId": str(current_user["accessRoleId"]) if current_user.get("accessRoleId") else None,
-        "accessRoleName": current_user.get("accessRoleName"),
-        "permissions": current_user.get("permissions"),
         "country": current_user.get("country"),
-        "branchId": str(current_user.get("assignedBranchId", current_user.get("branchId"))) if current_user.get("assignedBranchId", current_user.get("branchId")) else None,
-        "branchIds": [str(branch_id) for branch_id in current_user.get("assignedBranchIds", current_user.get("branchIds", []))] if isinstance(current_user.get("assignedBranchIds", current_user.get("branchIds", [])), list) else [],
+        "branchId": str(current_user["branchId"]) if current_user.get("branchId") else None,
         "totpEnabled": current_user.get("totpEnabled", False),
         "isActive": current_user.get("isActive", True),
-        "hasProfilePhoto": has_profile_photo,
-        "profilePhotoUpdatedAt": current_user.get("profilePhotoUpdatedAt"),
     }

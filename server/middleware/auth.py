@@ -5,7 +5,6 @@ Also provides role-checking dependency helpers.
 from fastapi import Request, HTTPException, status, Depends
 from utils.auth_utils import decode_access_token
 from utils.db import db
-from utils.permissions import enforce_request_permission
 from bson import ObjectId
 from bson.errors import InvalidId
 
@@ -29,13 +28,7 @@ def get_current_user(request: Request):
     except (InvalidId, TypeError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user ID format in token")
 
-    # Profile photos can be large base64 strings. They are served by dedicated
-    # photo endpoints, so keep them (and authentication secrets) out of normal
-    # API requests' user lookups.
-    user = db.users.find_one(
-        {"_id": oid},
-        {"profilePhoto": 0, "passwordHash": 0, "totpSecret": 0},
-    )
+    user = db.users.find_one({"_id": oid})
 
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
@@ -49,75 +42,28 @@ def get_current_user(request: Request):
     if not user.get("isActive", True):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")
 
-    # A separate Master Admin login retains the same platform-level powers as
-    # the CEO without changing the existing CEO account or its credentials.
-    if user.get("role") == "MASTER_ADMIN":
-        user["systemRole"] = "MASTER_ADMIN"
-        user["role"] = "CEO"
-
-    if isinstance(user.get("branchIds"), list):
-        user["assignedBranchIds"] = user["branchIds"]
-
-    requested_branch_id = str(request.headers.get("X-Active-Branch") or "").strip()
-    if requested_branch_id:
-        if not ObjectId.is_valid(requested_branch_id):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The selected branch is invalid.")
-        active_branch = db.branches.find_one({"_id": ObjectId(requested_branch_id), "isDeleted": {"$ne": True}}, {"_id": 1, "country": 1})
-        if not active_branch:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The selected branch is no longer available.")
-
-        assigned_branch_id = user.get("branchId")
-        is_ceo = user.get("role") == "CEO"
-        allowed_branch_ids = user.get("assignedBranchIds")
-        if isinstance(allowed_branch_ids, list):
-            allowed_branch = requested_branch_id in {str(branch_id) for branch_id in allowed_branch_ids}
-        elif assigned_branch_id:
-            allowed_branch = str(assigned_branch_id) == requested_branch_id
-        elif is_ceo:
-            allowed_branch = True
-        else:
-            assigned_country = str(user.get("country") or "").strip().casefold()
-            branch_country = str(active_branch.get("country") or "").strip().casefold()
-            allowed_branch = bool(assigned_country and assigned_country == branch_country and user.get("role") in {"DIRECTOR", "HR"})
-            if user.get("accessRoleId") and assigned_country and assigned_country == branch_country:
-                allowed_branch = True
-        if not allowed_branch:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to the selected branch.")
-
-        # Keep the stored assignment separate while allowing existing branch-aware
-        # routes to read the effective branch for this request.
-        user["assignedBranchId"] = assigned_branch_id
-        user["activeBranchId"] = active_branch["_id"]
-        user["branchId"] = active_branch["_id"]
-
-    enforce_request_permission(request, user)
-
     return user
 
 
 # ─── Role-Checking Dependencies ───────────────────────────────────────────────
 
-def has_access_role(user: dict) -> bool:
-    return bool(user.get("accessRoleId"))
-
-
 def require_ceo(current_user=Depends(get_current_user)):
     """Only CEO can access this endpoint."""
-    if current_user["role"] != "CEO" and not has_access_role(current_user):
+    if current_user["role"] != "CEO":
         raise HTTPException(status_code=403, detail="CEO access required")
     return current_user
 
 
 def require_ceo_or_director(current_user=Depends(get_current_user)):
     """CEO or Director can access this endpoint."""
-    if current_user["role"] not in ("CEO", "DIRECTOR") and not has_access_role(current_user):
+    if current_user["role"] not in ("CEO", "DIRECTOR"):
         raise HTTPException(status_code=403, detail="Director or CEO access required")
     return current_user
 
 
 def require_lead_edit_permission(current_user=Depends(get_current_user)):
     """Branch Admins cannot edit leads."""
-    if current_user["role"] == "BRANCH_ADMIN" and not has_access_role(current_user):
+    if current_user["role"] == "BRANCH_ADMIN":
         raise HTTPException(status_code=403, detail="Branch Admins do not have permission to edit leads")
     return current_user
 
@@ -143,27 +89,6 @@ def get_lead_scope_query(current_user: dict) -> dict:
     """Enforce branch permissions within the user's profile country."""
     role = current_user.get("role")
     branch_id = current_user.get("branchId")
-
-    active_branch_id = current_user.get("activeBranchId")
-    if active_branch_id:
-        ids = [ObjectId(str(active_branch_id)), str(active_branch_id)]
-        return {"$or": [
-            {"branchId": {"$in": ids}},
-            {"sharedBranchIds": {"$in": ids}},
-        ]}
-
-    assigned_branch_ids = current_user.get("assignedBranchIds")
-    if isinstance(assigned_branch_ids, list):
-        ids = []
-        for branch_id in assigned_branch_ids:
-            try:
-                ids.extend([ObjectId(str(branch_id)), str(branch_id)])
-            except Exception:
-                continue
-        return {"$or": [
-            {"branchId": {"$in": ids}},
-            {"sharedBranchIds": {"$in": ids}},
-        ]}
 
     if role == "CEO":
         return {}

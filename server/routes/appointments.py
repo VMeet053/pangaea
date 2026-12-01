@@ -10,7 +10,7 @@ from bson import ObjectId
 from datetime import datetime, timezone
 
 from utils.db import db
-from middleware.auth import get_current_user, get_lead_scope_query
+from middleware.auth import get_current_user
 from models.schemas import AppointmentCreate, AppointmentUpdate
 from utils.trash import archive_record
 
@@ -39,10 +39,6 @@ def _get_scoped_user_ids(current_user: dict):
     """Return list of user ObjectIds visible to current_user. None means all."""
     role = current_user["role"]
     if role == "CEO":
-        active_branch_id = current_user.get("activeBranchId")
-        if active_branch_id:
-            branch_ids = [ObjectId(str(active_branch_id)), str(active_branch_id)]
-            return [user["_id"] for user in db.users.find({"branchId": {"$in": branch_ids}}, {"_id": 1})]
         return None  # no filter
     elif role == "DIRECTOR":
         branch_id = current_user.get("branchId")
@@ -86,14 +82,10 @@ def create_appointment(appt: AppointmentCreate, current_user=Depends(get_current
     else:
         doc["assigneeId"] = current_user["_id"]
 
-    scoped_ids = _get_scoped_user_ids(current_user)
-    if scoped_ids is not None and doc["assigneeId"] not in scoped_ids:
-        raise HTTPException(status_code=403, detail="Appointments can only be assigned to staff in the active branch")
-
     if appt.leadId:
-        lead = db.leads.find_one({"_id": ObjectId(appt.leadId), **get_lead_scope_query(current_user)})
+        lead = db.leads.find_one({"_id": ObjectId(appt.leadId)})
         if not lead:
-            raise HTTPException(status_code=404, detail="Lead not found or outside the active branch")
+            raise HTTPException(status_code=404, detail="Lead not found")
         doc["leadId"] = ObjectId(appt.leadId)
         doc["leadName"] = lead.get("fullName", "Unknown")
     else:
@@ -110,9 +102,6 @@ def create_appointment(appt: AppointmentCreate, current_user=Depends(get_current
 @router.get("/me")
 def get_my_appointments(current_user=Depends(get_current_user)):
     """Returns appointments assigned to the current user."""
-    scoped_ids = _get_scoped_user_ids(current_user)
-    if scoped_ids is not None and current_user["_id"] not in scoped_ids:
-        return []
     cursor = db.appointments.find(
         {"assigneeId": current_user["_id"]}
     ).sort([("appointmentDate", 1), ("appointmentTime", 1)])
@@ -164,13 +153,9 @@ def update_appointment(appt_id: str, data: AppointmentUpdate, current_user=Depen
     if not appt:
         raise HTTPException(status_code=404, detail="Appointment not found")
 
-    scoped_ids = _get_scoped_user_ids(current_user)
-    if scoped_ids is not None and appt.get("assigneeId") not in scoped_ids:
-        raise HTTPException(status_code=404, detail="Appointment not found in the active branch")
-
     # Only creator or CEO/Director can edit
     is_creator = str(appt.get("createdBy")) == str(current_user["_id"])
-    is_manager = current_user["role"] in ("CEO", "DIRECTOR") or bool(current_user.get("accessRoleId"))
+    is_manager = current_user["role"] in ("CEO", "DIRECTOR")
     if not is_creator and not is_manager:
         raise HTTPException(status_code=403, detail="You can only edit your own appointments")
 
@@ -183,16 +168,14 @@ def update_appointment(appt_id: str, data: AppointmentUpdate, current_user=Depen
         raise HTTPException(status_code=400, detail=f"Invalid type. Must be: {', '.join(VALID_TYPES)}")
 
     if "leadId" in updates and updates["leadId"]:
-        lead = db.leads.find_one({"_id": ObjectId(updates["leadId"]), **get_lead_scope_query(current_user)})
+        lead = db.leads.find_one({"_id": ObjectId(updates["leadId"])})
         if not lead:
-            raise HTTPException(status_code=404, detail="Lead not found or outside the active branch")
+            raise HTTPException(status_code=404, detail="Lead not found")
         updates["leadId"] = ObjectId(updates["leadId"])
         updates["leadName"] = lead.get("fullName", "Unknown")
 
     if "assigneeId" in updates and updates["assigneeId"]:
         updates["assigneeId"] = ObjectId(updates["assigneeId"])
-        if scoped_ids is not None and updates["assigneeId"] not in scoped_ids:
-            raise HTTPException(status_code=403, detail="Appointments can only be assigned to staff in the active branch")
 
     updates["updatedAt"] = datetime.now(timezone.utc)
     db.appointments.update_one({"_id": ObjectId(appt_id)}, {"$set": updates})
@@ -205,11 +188,7 @@ def delete_appointment(appt_id: str, current_user=Depends(get_current_user)):
     if not appt:
         raise HTTPException(status_code=404, detail="Appointment not found")
 
-    scoped_ids = _get_scoped_user_ids(current_user)
-    if scoped_ids is not None and appt.get("assigneeId") not in scoped_ids:
-        raise HTTPException(status_code=404, detail="Appointment not found in the active branch")
-
-    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
+    if current_user["role"] != "CEO":
         raise HTTPException(status_code=403, detail="Only CEO can delete appointments")
 
     archive_record("appointments", appt, "Appointments", "Appointment", current_user, appt.get("title") or appt.get("clientName") or str(appt["_id"]))

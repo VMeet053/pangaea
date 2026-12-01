@@ -1,193 +1,30 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import {
-  LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check,
+  LayoutDashboard, Users, FileText, Calendar, LogOut, History,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MoreVertical
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
 import AppointmentReminder from './AppointmentReminder';
 import EoiAlertReminder from './EoiAlertReminder';
-import DocumentExpiryReminder from './DocumentExpiryReminder';
-
-const isWindowsPlatform = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || navigator.platform || '');
-const stickyNotesUrl = isWindowsPlatform ? 'pangaea-sticky-notes:' : 'https://www.onenote.com/stickynotes';
-
-const SHORTCUTS = [
-  { name: 'VEVO', url: 'https://online.immi.gov.au/evo/firstParty?actionType=query', icon: '/shortcut-icons/vevo.svg' },
-  { name: 'Gmail', url: 'https://mail.google.com/', icon: '/shortcut-icons/gmail.svg' },
-  { name: 'Google Docs', url: 'https://docs.google.com/document/u/0/', icon: '/shortcut-icons/google-docs.svg' },
-  { name: 'Google Sheets', url: 'https://docs.google.com/spreadsheets/u/0/', icon: '/shortcut-icons/google-sheets.svg' },
-  { name: 'Google Slides', url: 'https://docs.google.com/presentation/u/0/', icon: '/shortcut-icons/google-slides.svg' },
-  { name: 'Sticky Notes', url: stickyNotesUrl, icon: '/shortcut-icons/sticky-notes.svg' },
-  { name: 'Google Drive', url: 'https://drive.google.com/drive/u/0/', icon: '/shortcut-icons/google-drive.svg' },
-  { name: 'ChatGPT', url: 'https://chatgpt.com/', icon: '/shortcut-icons/chatgpt.svg' },
-  { name: 'Claude AI', url: 'https://claude.ai/', icon: '/shortcut-icons/claude.svg' },
-  { name: 'Zoom', url: 'https://app.zoom.us/wc', icon: '/shortcut-icons/zoom.svg' },
-  { name: 'Google Meet', url: 'https://meet.google.com/', icon: '/shortcut-icons/google-meet.svg' },
-];
 
 export default function Layout() {
-  const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission, accessibleBranches, activeBranchId, switchActiveBranch } = useAuth();
+  const { user, logout, isCEO, isDirector, canEditLeads } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try {
-      return window.localStorage.getItem('pangaea-sidebar-collapsed') === 'true';
-    } catch {
-      return false;
-    }
-  });
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
-  const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [branchSwitcherOpen, setBranchSwitcherOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
-  const shortcutsRef = useRef(null);
-  const branchSwitcherRef = useRef(null);
-  const branchSwitcherTriggerRef = useRef(null);
-  const branchSwitcherMenuRef = useRef(null);
-  const profileMenuRef = useRef(null);
-  const canSeeAnnouncements = !isMasterAdmin && hasPermission('announcements', 'list');
-  const activeBranch = accessibleBranches.find(branch => String(branch._id) === String(activeBranchId));
-  const canSwitchBranches = accessibleBranches.length > 1 || isCEO;
-  const branchOptions = [
-    ...(isCEO ? [{ id: '', name: 'All branches', detail: 'Global access' }] : []),
-    ...accessibleBranches.map(branch => ({
-      id: String(branch._id),
-      name: branch.name || 'Unnamed branch',
-      detail: [branch.city, branch.country].filter(Boolean).join(' · '),
-    })),
-  ];
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('pangaea-sidebar-collapsed', String(sidebarCollapsed));
-    } catch {
-      // Sidebar preference remains usable for the current session if storage is unavailable.
-    }
-  }, [sidebarCollapsed]);
-
-  const handleBranchMenuKeyDown = event => {
-    const options = Array.from(branchSwitcherMenuRef.current?.querySelectorAll('[role="menuitemradio"]') || []);
-    if (!options.length) return;
-    const currentIndex = options.indexOf(document.activeElement);
-    let nextIndex = null;
-    if (event.key === 'ArrowDown') nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % options.length;
-    if (event.key === 'ArrowUp') nextIndex = currentIndex < 0 ? options.length - 1 : (currentIndex - 1 + options.length) % options.length;
-    if (event.key === 'Home') nextIndex = 0;
-    if (event.key === 'End') nextIndex = options.length - 1;
-    if (nextIndex !== null && options.length) {
-      event.preventDefault();
-      options[nextIndex].focus();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      setBranchSwitcherOpen(false);
-      branchSwitcherTriggerRef.current?.focus();
-    }
-  };
 
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
-    if (location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads')) setLeadsExpanded(true);
   }, [location.pathname]);
-
-  useEffect(() => {
-    setProfileMenuOpen(false);
-    setShortcutsOpen(false);
-    setBranchSwitcherOpen(false);
-  }, [location.pathname]);
-
-  useEffect(() => {
-    if (!branchSwitcherOpen) return undefined;
-    const closeOnOutsideClick = event => {
-      if (!branchSwitcherRef.current?.contains(event.target)) setBranchSwitcherOpen(false);
-    };
-    const closeOnEscape = event => {
-      if (event.key === 'Escape') {
-        setBranchSwitcherOpen(false);
-        branchSwitcherTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', closeOnOutsideClick);
-    document.addEventListener('touchstart', closeOnOutsideClick);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('mousedown', closeOnOutsideClick);
-      document.removeEventListener('touchstart', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [branchSwitcherOpen]);
-
-  useEffect(() => {
-    if (!shortcutsOpen) return undefined;
-    const closeOnOutsideClick = event => {
-      if (!shortcutsRef.current?.contains(event.target)) setShortcutsOpen(false);
-    };
-    const closeOnEscape = event => {
-      if (event.key === 'Escape') setShortcutsOpen(false);
-    };
-    document.addEventListener('mousedown', closeOnOutsideClick);
-    document.addEventListener('touchstart', closeOnOutsideClick);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('mousedown', closeOnOutsideClick);
-      document.removeEventListener('touchstart', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [shortcutsOpen]);
-
-  useEffect(() => {
-    if (!profileMenuOpen) return undefined;
-    const closeOnOutsideClick = event => {
-      if (!profileMenuRef.current?.contains(event.target)) setProfileMenuOpen(false);
-    };
-    const closeOnEscape = event => {
-      if (event.key === 'Escape') setProfileMenuOpen(false);
-    };
-    document.addEventListener('mousedown', closeOnOutsideClick);
-    document.addEventListener('touchstart', closeOnOutsideClick);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('mousedown', closeOnOutsideClick);
-      document.removeEventListener('touchstart', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [profileMenuOpen]);
 
   useEffect(() => {
     axios.post('/api/audit-logs/page-view', { path: location.pathname }).catch(() => {});
   }, [location.pathname]);
-
-  useEffect(() => {
-    if (!user?._id || !canSeeAnnouncements) {
-      setAnnouncementUnreadCount(0);
-      return undefined;
-    }
-    let active = true;
-    const refreshUnreadCount = () => {
-      axios.get('/api/announcements/unread-count')
-        .then(response => { if (active) setAnnouncementUnreadCount(Number(response.data?.count) || 0); })
-        .catch(() => {});
-    };
-    refreshUnreadCount();
-    const interval = window.setInterval(refreshUnreadCount, 30000);
-    window.addEventListener('announcements:updated', refreshUnreadCount);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-      window.removeEventListener('announcements:updated', refreshUnreadCount);
-    };
-  }, [user?._id, canSeeAnnouncements]);
-
-  const handleLogout = () => {
-    setProfileMenuOpen(false);
-    logout().catch(() => {});
-  };
 
   // Build nav items based on role
   const allNavItems = [
@@ -195,81 +32,48 @@ export default function Layout() {
       name: 'Dashboard',
       path: '/dashboard',
       icon: LayoutDashboard,
-      module: 'dashboard',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Immigration Pipeline',
       path: '/immigration',
       icon: Plane,
-      module: 'immigration',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Appointments',
       path: '/appointments',
       icon: CalendarClock,
-      module: 'appointments',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Client Portal',
       path: '/client-portal',
       icon: FolderCheck,
-      module: 'client_portal',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Leads',
       path: '/leads',
       icon: Users,
-      module: 'leads',
-      children: [
-        { name: 'All Leads', path: '/leads', icon: Users },
-        { name: 'Client Leads', path: '/client-leads', icon: UserPlus },
-      ],
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Admissions',
       path: '/admissions',
       icon: GraduationCap,
-      module: 'admissions',
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
-    },
-    {
-      name: 'Passport Expiry',
-      path: '/passport-expiry',
-      icon: CalendarClock,
-      module: 'passport_expiry',
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
-    },
-    {
-      name: 'Visa Expiry',
-      path: '/visa-expiry',
-      icon: Plane,
-      module: 'visa_expiry',
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
-    },
-    {
-      name: 'Skills assessment',
-      path: '/skill-assessment',
-      icon: Award,
-      module: 'skill_assessment',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'TRA',
       path: '/leads?serviceType=TRA',
       icon: Award,
-      module: 'tra',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'EOI',
       path: '/eoi',
       icon: FileText,
-      module: 'eoi',
       children: [
         { name: 'Overview', path: '/eoi', icon: Activity },
         { name: 'EOI Records', path: '/eoi/records', icon: ClipboardList },
@@ -284,78 +88,49 @@ export default function Layout() {
       name: 'Finance',
       path: '/finance',
       icon: FileText,
-      module: 'finance',
       roles: ['CEO', 'DIRECTOR'],
-    },
-    {
-      name: 'Useful Links',
-      path: '/useful-links',
-      icon: Link2,
-      module: 'useful_links',
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
-    },
-    {
-      name: 'IMP FORMS',
-      path: '/imp-forms',
-      icon: FileText,
-      module: 'leads',
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Colleges & Courses',
       path: '/colleges-courses',
       icon: BookOpen,
-      module: 'colleges',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Attendance',
       path: '/attendance',
       icon: Calendar,
-      module: 'attendance',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
       name: 'Tasks',
       path: '/tasks',
       icon: ClipboardList,
-      module: 'tasks',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
-    },
-    {
-      name: 'Announcements',
-      path: '/announcements',
-      icon: Megaphone,
-      module: 'announcements',
-      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
       name: 'Directors',
       path: '/directors',
       icon: Globe,
-      module: 'team',
       roles: ['CEO'],
     },
     {
       name: 'Branches',
       path: '/branches',
       icon: Building2,
-      module: 'branches',
       roles: ['CEO', 'DIRECTOR'],
     },
     {
       name: 'Branch Admins',
       path: '/branch-admins',
       icon: Shield,
-      module: 'team',
       roles: ['CEO', 'DIRECTOR'],
     },
     {
-      name: 'Master Admin',
-      path: '/access-control',
-      icon: ShieldCheck,
-      roles: ['CEO'],
-      masterAdminOnly: true,
+      name: 'Create Account',
+      path: '/create-account',
+      icon: UserPlus,
+      roles: ['CEO', 'DIRECTOR'],
     },
     {
       name: 'HR Management',
@@ -367,25 +142,32 @@ export default function Layout() {
       name: 'Trash',
       path: '/trash',
       icon: Trash2,
-      module: 'trash',
       roles: ['CEO'],
     },
     {
       name: 'Activity Logs',
       path: '/activity-logs',
       icon: History,
-      module: 'activity_logs',
       roles: ['CEO'],
+    },
+    {
+      name: 'My Profile',
+      path: '/profile',
+      icon: User,
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
   ];
 
-  const navItems = isMasterAdmin
-    ? allNavItems.filter(item => item.masterAdminOnly)
-    : isCEO
-      ? allNavItems.filter(item => !item.masterAdminOnly && item.roles.includes('CEO'))
-      : user?.accessRoleId && user?.permissions && typeof user.permissions === 'object'
-      ? allNavItems.filter(item => item.module && hasPermission(item.module, 'list'))
-      : [];
+  const navItems = allNavItems.filter(item => item.roles.includes(user?.role));
+
+  // Role badge colour
+  const roleBadge = {
+    CEO: { bg: '#1e3a5f', color: '#bae6fd', label: 'C.E.O' },
+    DIRECTOR: { bg: '#0369a1', color: '#e0f2fe', label: 'Director' },
+    HR: { bg: '#be123c', color: '#ffe4e6', label: 'H.R. Manager' },
+    BRANCH_ADMIN: { bg: '#0e7490', color: '#cffafe', label: 'Branch Admin' },
+    ADMIN: { bg: '#0e7490', color: '#cffafe', label: 'Branch Admin' },
+  }[user?.role] || { bg: '#475569', color: '#f1f5f9', label: user?.role };
 
   return (
     <div className="layout-container">
@@ -397,7 +179,7 @@ export default function Layout() {
       ></div>
 
       {/* ─── Sidebar ─────────────────────────────────────────────────────────── */}
-      <div className={`layout-sidebar ${sidebarOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}>
+      <div className={`layout-sidebar ${sidebarOpen ? 'open' : ''}`}>
 
         {/* Logo */}
         <a
@@ -414,16 +196,6 @@ export default function Layout() {
             PANGAEA PATHWAYS
           </span>
         </a>
-        <button
-          type="button"
-          className="layout-sidebar-collapse-toggle"
-          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-pressed={sidebarCollapsed}
-          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          onClick={() => setSidebarCollapsed(value => !value)}
-        >
-          <MoreVertical size={24} strokeWidth={2.5} aria-hidden="true" />
-        </button>
 
         {/* Nav */}
         <nav className="layout-nav">
@@ -433,54 +205,29 @@ export default function Layout() {
             const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
             const isActive = item.name === 'TRA'
               ? isTraRoute
-              : item.name === 'Skills assessment'
-                ? location.pathname === '/skill-assessment' || location.pathname.startsWith('/skill-assessment/')
-                : item.name === 'EOI'
-                  ? isEoiRoute
-                  : item.name === 'Leads'
-                    ? (location.pathname.startsWith('/leads') && !isTraRoute) || location.pathname.startsWith('/client-leads')
-                    : location.pathname.startsWith(item.path);
-            if (item.name === 'Leads') {
-              return <div key={item.name}>
-                <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
-                  <Link to={item.path} title={sidebarCollapsed ? item.name : undefined} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
-                  <button type="button" aria-label={leadsExpanded ? 'Collapse Leads menu' : 'Expand Leads menu'} aria-expanded={leadsExpanded} onClick={() => setLeadsExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{leadsExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
-                </div>
-                {leadsExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/leads' ? location.pathname === '/leads' && !isTraRoute : location.pathname === child.path || location.pathname.startsWith(`${child.path}/`); return <Link key={child.path} to={child.path} title={sidebarCollapsed ? child.name : undefined} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} /><span>{child.name}</span></Link>; })}</div>}
-              </div>;
-            }
+              : item.name === 'EOI'
+                ? isEoiRoute
+              : item.name === 'Leads'
+                ? location.pathname.startsWith('/leads') && !isTraRoute
+                : location.pathname.startsWith(item.path);
             if (item.name === 'EOI') {
               return <div key={item.name}>
                 <div className={`layout-nav-link ${isActive ? 'active' : ''}`} style={{ width: '100%' }}>
-                  <Link to={item.path} title={sidebarCollapsed ? item.name : undefined} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
+                  <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} /><span>{item.name}</span></Link>
                   <button type="button" aria-label={eoiExpanded ? 'Collapse EOI menu' : 'Expand EOI menu'} aria-expanded={eoiExpanded} onClick={() => setEoiExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{eoiExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
                 </div>
-                {eoiExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/eoi' ? location.pathname === '/eoi' : location.pathname === child.path; return <Link key={child.path} to={child.path} title={sidebarCollapsed ? child.name : undefined} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} /><span>{child.name}</span></Link>; })}</div>}
-              </div>;
-            }
-            if (item.masterAdminOnly) {
-              const selectedTab = new URLSearchParams(location.search).get('tab');
-              return <div key={item.name}>
-                <Link to="/access-control?tab=roles" title={sidebarCollapsed ? item.name : undefined} className={`layout-nav-link ${isActive && selectedTab !== 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
-                  <Icon size={18} style={{ flexShrink: 0 }} />
-                  <span>{item.name}</span>
-                </Link>
-                <Link to="/access-control?tab=users" title={sidebarCollapsed ? 'Users' : undefined} className={`layout-nav-link ${selectedTab === 'users' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)} style={{ marginLeft: '0.75rem', paddingLeft: '1.9rem', fontSize: '0.85rem' }}>
-                  <Users size={17} style={{ flexShrink: 0 }} />
-                  <span>Users</span>
-                </Link>
+                {eoiExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => { const ChildIcon = child.icon; const childActive = child.path === '/eoi' ? location.pathname === '/eoi' : location.pathname === child.path; return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>; })}</div>}
               </div>;
             }
             return (
               <Link
                 key={item.name}
                 to={item.path}
-                title={sidebarCollapsed ? item.name : undefined}
                 className={`layout-nav-link ${isActive ? 'active' : ''}`}
                 onClick={() => setSidebarOpen(false)}
               >
                 <Icon size={18} style={{ flexShrink: 0 }} />
-                <span>{item.name}</span>
+                {item.name}
                 {/* Read-only badge for Branch Admin on Leads */}
                 {item.path === '/leads' && !canEditLeads && (
                   <span style={{
@@ -491,188 +238,75 @@ export default function Layout() {
                     View Only
                   </span>
                 )}
-                {item.path === '/announcements' && announcementUnreadCount > 0 && (
-                  <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold leading-none text-white" aria-label={`${announcementUnreadCount} unread announcements`}>
-                    {announcementUnreadCount > 99 ? '99+' : announcementUnreadCount}
-                  </span>
-                )}
               </Link>
             );
           })}
         </nav>
 
+        {/* User Info + Logout */}
+        <div className="layout-user-section">
+          <div className="layout-user-card">
+            <Link to="/profile" className="layout-user-info cursor-pointer hover:bg-slate-800/30 p-2 rounded-lg transition-colors -mx-2" onClick={() => setSidebarOpen(false)}>
+              <div className="layout-user-avatar">
+                {user?.name?.charAt(0)?.toUpperCase()}
+              </div>
+              <div className="layout-user-details">
+                <div className="layout-user-name hover:text-sky-400 transition-colors">
+                  {user?.name}
+                </div>
+                <div className="layout-user-email">
+                  {user?.email}
+                </div>
+              </div>
+            </Link>
+            {/* Role + Country badge */}
+            <div className="layout-badges">
+              <span className="layout-badge" style={{ background: roleBadge.bg, color: roleBadge.color }}>
+                <Shield size={9} />
+                {roleBadge.label}
+              </span>
+              {user?.country && (
+                <span className="layout-badge-country">
+                  🌍 {user.country}
+                </span>
+              )}
+              {isCEO && (
+                <span className="layout-badge-country">
+                  🌐 Global
+                </span>
+              )}
+            </div>
+          </div>
 
+          <button
+            onClick={logout}
+            className="layout-logout-btn"
+          >
+            <LogOut size={16} />
+            Sign Out
+          </button>
+        </div>
       </div>
 
       {/* ─── Main Area ───────────────────────────────────────────────────────── */}
       <div className="layout-main-area">
-        {!isMasterAdmin && <AppointmentReminder />}
-        {!isMasterAdmin && <EoiAlertReminder />}
-        {!isMasterAdmin && <DocumentExpiryReminder />}
+        <AppointmentReminder />
+        <EoiAlertReminder />
         {/* Top bar */}
         <header className="layout-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <button
-              type="button"
-              className="layout-mobile-toggle"
-              aria-label="Open navigation menu"
-              aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen(true)}
-            >
+            <button className="layout-mobile-toggle" onClick={() => setSidebarOpen(true)}>
               <Menu size={24} />
             </button>
-            <h2 className={`layout-header-title${location.pathname === '/dashboard' ? ' layout-header-welcome' : ''}`}>
-              {location.pathname === '/dashboard'
-                ? `Welcome back, ${user?.name || 'Pangaea'}`
-                : isMasterAdmin && location.pathname === '/access-control' ? 'Roles & Users' : location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
+            <h2 className="layout-header-title">
+              {location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
             </h2>
           </div>
           <div className="layout-header-right">
-            <div className={`layout-branch-switcher${branchSwitcherOpen ? ' is-open' : ''}`} ref={branchSwitcherRef}>
-              <span className="layout-branch-switcher-icon" aria-hidden="true">
-                {activeBranch ? <Building2 size={16} /> : <Globe size={16} />}
-              </span>
-              <div className="layout-branch-switcher-copy">
-                <span className="layout-branch-switcher-label">{activeBranch ? 'ACTIVE BRANCH' : isCEO ? 'GLOBAL ACCESS' : 'BRANCH ACCESS'}</span>
-                <span className="layout-branch-switcher-name">
-                  {activeBranch ? [activeBranch.name, activeBranch.city, activeBranch.country].filter(Boolean).join(' · ') : isCEO ? 'All branches' : user?.country || 'Unknown Country'}
-                </span>
-              </div>
-              {canSwitchBranches && <button
-                ref={branchSwitcherTriggerRef}
-                type="button"
-                className="layout-branch-switcher-trigger"
-                aria-label="Change active branch"
-                aria-haspopup="menu"
-                aria-expanded={branchSwitcherOpen}
-                aria-controls="layout-branch-switcher-menu"
-                onClick={() => {
-                  const shouldOpen = !branchSwitcherOpen;
-                  setBranchSwitcherOpen(shouldOpen);
-                  if (shouldOpen) {
-                    window.requestAnimationFrame(() => {
-                      const selectedOption = branchSwitcherMenuRef.current?.querySelector('[aria-checked="true"]');
-                      (selectedOption || branchSwitcherMenuRef.current?.querySelector('[role="menuitemradio"]'))?.focus();
-                    });
-                  }
-                }}
-                onKeyDown={event => {
-                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-                  event.preventDefault();
-                  setBranchSwitcherOpen(true);
-                  window.requestAnimationFrame(() => {
-                    const options = branchSwitcherMenuRef.current?.querySelectorAll('[role="menuitemradio"]');
-                    const index = event.key === 'ArrowUp' ? (options?.length || 1) - 1 : 0;
-                    options?.[index]?.focus();
-                  });
-                }}
-              ><ChevronDown className="layout-branch-switcher-chevron" size={15} aria-hidden="true" /></button>}
-              {canSwitchBranches && branchSwitcherOpen && <div id="layout-branch-switcher-menu" className="layout-branch-switcher-menu" role="menu" aria-label="Select branch" ref={branchSwitcherMenuRef} onKeyDown={handleBranchMenuKeyDown}>
-                {branchOptions.map(option => {
-                  const selected = option.id === String(activeBranchId || '');
-                  const isGlobal = option.id === '';
-                  return (
-                    <button
-                      key={option.id || 'all-branches'}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      className={`layout-branch-switcher-option${selected ? ' is-selected' : ''}`}
-                      onClick={() => {
-                        switchActiveBranch(option.id);
-                        setBranchSwitcherOpen(false);
-                      }}
-                    >
-                      <span className={`layout-branch-option-icon${isGlobal ? ' is-global' : ''}`} aria-hidden="true">{isGlobal ? <Globe size={15} /> : <Building2 size={15} />}</span>
-                      <span className="layout-branch-option-copy">
-                        <span className="layout-branch-option-name">{option.name}</span>
-                        {option.detail && <span className="layout-branch-option-detail">{option.detail}</span>}
-                      </span>
-                      {selected && <Check className="layout-branch-option-check" size={16} aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>}
-            </div>
-            {!isMasterAdmin && <div className="layout-shortcut-menu" ref={shortcutsRef}>
-              <button
-                type="button"
-                className="layout-shortcut-trigger"
-                aria-label="Open quick links"
-                title="Quick links"
-                aria-haspopup="menu"
-                aria-expanded={shortcutsOpen}
-                onClick={() => {
-                  setShortcutsOpen(open => !open);
-                }}
-              >
-                <svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" className="layout-shortcut-grid-icon">
-                  {[2, 8, 14].flatMap(y => [2, 8, 14].map(x => <rect key={`${x}-${y}`} x={x} y={y} width="4" height="4" rx="1" />))}
-                </svg>
-              </button>
-              {shortcutsOpen && <div className="layout-shortcut-dropdown" role="menu" aria-label="Quick links">
-                <div className="layout-shortcut-heading">Quick links</div>
-                <div className="layout-shortcut-grid">
-                  {SHORTCUTS.map(shortcut => (
-                    <a
-                      key={shortcut.name}
-                      href={shortcut.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      role="menuitem"
-                      className="layout-shortcut-item"
-                      onClick={() => setShortcutsOpen(false)}
-                    >
-                      <img src={shortcut.icon} className="layout-shortcut-icon" alt="" aria-hidden="true" />
-                      <span>{shortcut.name}</span>
-                    </a>
-                  ))}
-                </div>
-                {isWindowsPlatform && <p className="layout-shortcut-setup">
-                  Download and run this setup once to open the Sticky Notes desktop app.{' '}
-                  <a href="/shortcut-installers/Install-StickyNotesLauncher.ps1" download>Download setup</a>
-                </p>}
-              </div>}
-            </div>}
-            {!isMasterAdmin && canSeeAnnouncements && <Link
-              to="/announcements"
-              className="layout-announcement-trigger"
-              aria-label={announcementUnreadCount > 0 ? `Announcements, ${announcementUnreadCount} unread` : 'Announcements'}
-              title="Announcements"
-            >
-              <Megaphone size={19} aria-hidden="true" />
-              {announcementUnreadCount > 0 && (
-                <span className="layout-announcement-count" aria-hidden="true">
-                  {announcementUnreadCount > 99 ? '99+' : announcementUnreadCount}
-                </span>
-              )}
-            </Link>}
-            <div className="layout-profile-menu" ref={profileMenuRef}>
-              <button
-                type="button"
-                className="layout-profile-trigger"
-                aria-label="Open profile menu"
-                aria-haspopup="menu"
-                aria-expanded={profileMenuOpen}
-                onClick={() => setProfileMenuOpen(open => !open)}
-              >
-                {user?.hasProfilePhoto ? (
-                  <img src={`/api/users/me/photo?v=${encodeURIComponent(user.profilePhotoUpdatedAt || '')}`} alt="" />
-                ) : <User size={19} />}
-              </button>
-              {profileMenuOpen && <div className="layout-profile-dropdown" role="menu">
-                <div className="layout-profile-heading">
-                  <span className="layout-profile-name">{user?.name || 'My account'}</span>
-                  {user?.email && <span className="layout-profile-email">{user.email}</span>}
-                </div>
-                <Link to="/profile" role="menuitem" onClick={() => setProfileMenuOpen(false)} className="layout-profile-menu-item">
-                  <User size={16} />My Profile
-                </Link>
-                <button type="button" role="menuitem" onClick={handleLogout} className="layout-profile-menu-item layout-profile-logout">
-                  <LogOut size={16} />Log Out
-                </button>
-              </div>}
-            </div>
+            {/* Scope indicator */}
+            <span className="layout-scope-indicator">
+              {isCEO ? '🌐 Global Access' : `🌍 ${user?.country || 'Unknown Country'}`}
+            </span>
           </div>
         </header>
 

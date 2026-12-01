@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Building2, Plus, Globe, MapPin, Trash2, Pencil, AlertCircle, CheckCircle, X, Search } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
-import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageBranches.css';
 
 const COUNTRIES_FALLBACK = [
@@ -175,7 +174,6 @@ export default function ManageBranches() {
     const matchesCountry = countryFilter === 'all' || b.country === countryFilter;
     return matchesSearch && matchesCountry;
   });
-  const pagination = useClientPagination(filtered, 10, `${searchTerm}:${countryFilter}:${filtered.length}`);
 
   return (
     <div>
@@ -336,7 +334,7 @@ export default function ManageBranches() {
         </div>
       ) : (
         <div className="mb-grid">
-          {pagination.pageItems.map(branch => (
+          {filtered.map(branch => (
             <div key={branch._id} className="mb-card">
               <div className="mb-card-left">
                 <div className="mb-card-avatar">
@@ -379,7 +377,6 @@ export default function ManageBranches() {
           ))}
         </div>
       )}
-      {!loading && filtered.length > 0 && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading || submitting} />}
     </div>
   );
 }

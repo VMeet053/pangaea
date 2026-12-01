@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
-import { getDefaultRouteForUser } from '../lib/accessPermissions';
 import { Lock, Mail, Shield, AlertCircle, KeyRound, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import logo from "../../../public/logo/PP.png";
 import axios from 'axios';
@@ -38,17 +37,6 @@ export default function Login() {
     const { login, googleLogin, verifyMfa } = useAuth();
     const navigate = useNavigate();
 
-    useEffect(() => {
-        try {
-            if (window.sessionStorage.getItem('pangaea_session_expired')) {
-                window.sessionStorage.removeItem('pangaea_session_expired');
-                setError('You were signed out because this account signed in on another device.');
-            }
-        } catch {
-            // The login form remains usable when session storage is unavailable.
-        }
-    }, []);
-
     // Standard email/password login
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -60,8 +48,7 @@ export default function Login() {
                 setView('mfa');
                 setCode('');
             } else {
-                const destination = getDefaultRouteForUser(res?.user);
-                navigate(destination, { replace: true });
+                navigate('/dashboard');
             }
         } catch (err) {
             const status = err.response?.status;
@@ -85,9 +72,8 @@ export default function Login() {
         setError('');
         setLoading(true);
         try {
-            const user = await verifyMfa(email, code);
-            const destination = getDefaultRouteForUser(user);
-            navigate(destination, { replace: true });
+            await verifyMfa(email, code);
+            navigate('/dashboard');
         } catch (err) {
             setError(parseErrorDetail(err.response?.data?.detail) || 'Verification failed.');
         } finally {

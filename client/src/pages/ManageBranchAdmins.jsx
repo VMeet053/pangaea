@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Building2, Users, UserCheck, UserX, AlertCircle, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
-import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageBranchAdmins.css';
 
 export default function ManageBranchAdmins() {
@@ -82,7 +81,6 @@ export default function ManageBranchAdmins() {
     
     return matchesSearch && matchesStatus && matchesBranch && matchesCountry;
   });
-  const pagination = useClientPagination(filteredAdmins, 10, `${searchTerm}:${statusFilter}:${branchFilter}:${countryFilter}:${filteredAdmins.length}`);
 
   return (
     <div>
@@ -162,7 +160,7 @@ export default function ManageBranchAdmins() {
       ) : admins.length === 0 ? (
         <div className="manage-admins-empty">
           <Users size={40} className="manage-admins-empty-icon" />
-          <p>No branch admins yet. Create staff logins in Master Admin → Users & logins and assign a Branch Admin role.</p>
+          <p>No branch admins yet. Use "Create Account" to add one.</p>
         </div>
       ) : filteredAdmins.length === 0 ? (
         <div className="manage-admins-empty">
@@ -171,7 +169,7 @@ export default function ManageBranchAdmins() {
         </div>
       ) : (
         <div className="manage-admins-grid">
-          {pagination.pageItems.map(admin => (
+          {filteredAdmins.map(admin => (
             <div key={admin._id} className={`manage-admins-card ${admin.isActive === false ? 'inactive' : ''}`}>
               <div className="manage-admins-card-left">
                 <div className="manage-admins-avatar">
@@ -228,7 +226,6 @@ export default function ManageBranchAdmins() {
           ))}
         </div>
       )}
-      {!loading && filteredAdmins.length > 0 && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
     </div>
   );
 }

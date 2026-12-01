@@ -1,7 +1,6 @@
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
 from pymongo.errors import PyMongoError, ServerSelectionTimeoutError, OperationFailure
 from dotenv import load_dotenv
 import os
@@ -30,7 +29,6 @@ from routes.cases import router as cases_router
 from routes.activities import router as activities_router
 from routes.documents import router as documents_router
 from routes.finance import router as finance_router
-from routes.vevo import router as vevo_router
 from routes.hr import router as hr_router
 from routes.tasks import router as tasks_router
 from routes.agreements import router as agreements_router
@@ -43,10 +41,6 @@ from routes.audit_logs import router as audit_logs_router
 from routes.eoi import router as eoi_router
 from routes.eoi_tracking import router as eoi_tracking_router
 from routes.colleges import router as colleges_router
-from routes.announcements import router as announcements_router
-from routes.access_control import router as access_control_router
-from routes.lead_forms import router as lead_forms_router
-from routes.client_leads import router as client_leads_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
 
@@ -77,9 +71,8 @@ app.add_middleware(
     allow_origin_regex=r"https://.*\.vercel\.app|http://(localhost|127\.0\.0\.1):\d+",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Requested-With", "Cookie", "X-Active-Branch"],
+    allow_headers=["Content-Type", "Authorization", "X-Requested-With", "Cookie"],
 )
-app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
@@ -133,7 +126,6 @@ app.include_router(cases_router)
 app.include_router(activities_router)
 app.include_router(documents_router)
 app.include_router(finance_router)
-app.include_router(vevo_router)
 app.include_router(hr_router)
 app.include_router(tasks_router)
 app.include_router(agreements_router)
@@ -146,10 +138,6 @@ app.include_router(audit_logs_router)
 app.include_router(eoi_router)
 app.include_router(eoi_tracking_router)
 app.include_router(colleges_router)
-app.include_router(announcements_router)
-app.include_router(access_control_router)
-app.include_router(lead_forms_router)
-app.include_router(client_leads_router)
 
 
 @app.middleware("http")

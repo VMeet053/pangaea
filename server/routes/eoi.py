@@ -15,7 +15,6 @@ from pypdf import PdfReader
 from middleware.auth import get_current_user
 from utils.db import db
 from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
-from utils.trash import archive_eoi_record
 
 
 router = APIRouter(prefix="/api/eoi", tags=["eoi"])
@@ -44,15 +43,12 @@ class EoiValidityDates(BaseModel):
 
 
 def _check_access(current_user):
-    if current_user.get("role") not in {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"} and not current_user.get("accessRoleId"):
+    if current_user.get("role") not in {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}:
         raise HTTPException(status_code=403, detail="EOI access required")
 
 
 def _record_scope(current_user):
     _check_access(current_user)
-    active_branch_id = current_user.get("activeBranchId")
-    if active_branch_id:
-        return {"branchId": str(active_branch_id)}
     # CEO and Directors share the full EOI workspace; general CRM data remains scoped separately.
     if current_user.get("role") in {"CEO", "DIRECTOR"}:
         return {}
@@ -403,20 +399,21 @@ def get_eoi_record(record_id: str, current_user=Depends(get_current_user)):
     return _serialize_record(record, include_details=True)
 
 
-def _delete_gridfs_file(file_id):
-    if not file_id:
-        return
-    try:
-        gridfs.GridFS(db).delete(file_id if isinstance(file_id, ObjectId) else ObjectId(str(file_id)))
-    except (gridfs.errors.NoFile, InvalidId, TypeError, ValueError, KeyError):
-        pass
-
-
 @router.delete("/records/{record_id}")
 def delete_eoi_record(record_id: str, current_user=Depends(get_current_user)):
     record = _find_record(record_id, current_user)
-    trash_id = archive_eoi_record(record, "eoiRecords", current_user)
-    return {"message": "EOI record moved to Trash", "trashId": trash_id}
+    db.eoiRecords.delete_one({"_id": record["_id"]})
+    try:
+        gridfs.GridFS(db).delete(record["gridFsId"])
+    except (gridfs.errors.NoFile, KeyError):
+        pass
+    points_pdf = record.get("pointsPdf") or {}
+    if points_pdf.get("gridFsId"):
+        try:
+            gridfs.GridFS(db).delete(points_pdf["gridFsId"])
+        except (gridfs.errors.NoFile, KeyError):
+            pass
+    return {"message": "EOI record deleted"}
 
 
 @router.put("/records/{record_id}")
