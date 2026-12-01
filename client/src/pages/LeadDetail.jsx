@@ -10,6 +10,7 @@ import {
   Download, Award, GraduationCap, Folder, MessageSquare, Clock, Eye
 } from 'lucide-react';
 import FollowUpModal from '../components/FollowUpModal';
+import ManualAgreementSignatureModal from '../components/ManualAgreementSignatureModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
@@ -67,6 +68,22 @@ const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() =
   || (lead?.services || []).some(service => typeof service === 'object'
     && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
 
+const clientAddressCountry = lead => {
+  const addresses = Array.isArray(lead?.addresses) ? lead.addresses : [];
+  const hasCountry = item => String(item?.country || '').trim();
+  const address = addresses.find(item => hasCountry(item) && String(item?.addressType || '').trim().toLowerCase().startsWith('current'))
+    || addresses.find(item => item?.isPreferred && hasCountry(item))
+    || addresses.find(item => item?.isDefault && hasCountry(item))
+    || addresses.find(hasCountry);
+  return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
+};
+
+const agreementSigningMethod = lead => {
+  const country = clientAddressCountry(lead).toLowerCase().replace(/[^a-z]/g, '');
+  if (!country) return 'country_required';
+  return ['india', 'ind', 'in', 'republicofindia'].includes(country) ? 'digio' : 'manual';
+};
+
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -76,6 +93,7 @@ export default function LeadDetail() {
 
 
   const [lead, setLead] = useState(null);
+  const manualAgreementFlow = agreementSigningMethod(lead) === 'manual';
   const rootIsTraLead = String(lead?.serviceType || lead?.preferredVisa || lead?.visaType || '').trim().toUpperCase() === 'TRA';
   const hasTraService = isTraLead(lead);
   const showTraWorkspace = serviceView === 'TRA' || (!serviceView && rootIsTraLead);
@@ -84,6 +102,8 @@ export default function LeadDetail() {
   const [activities, setActivities] = useState([]);
   const [documents, setDocuments] = useState([]);
   const [signingKind, setSigningKind] = useState('');
+  const [manualSigningKind, setManualSigningKind] = useState('');
+  const [sendingAgreementKind, setSendingAgreementKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
   const [agreementPayment, setAgreementPayment] = useState({
     tokenAmount: '', tokenDueDate: '', visaGrantAmount: '', visaGrantDueDate: '',
@@ -887,6 +907,11 @@ export default function LeadDetail() {
     setSigningKind(kind);
     try {
       const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start`);
+      if (data.manualRequired) {
+        setSigningKind('');
+        await sendManualClientSigningLink(kind);
+        return;
+      }
       if (data.signType === 'electronic') {
         await fetchData();
         alert(data.reused
@@ -913,6 +938,41 @@ export default function LeadDetail() {
     } catch (error) {
       setSigningKind('');
       alert(error.response?.data?.detail || error.message || 'Could not start eSign.');
+    }
+  };
+
+  const sendManualClientSigningLink = async kind => {
+    setSigningKind(kind);
+    try {
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-link`);
+      await fetchData();
+      alert(`A secure signing link was emailed to ${data.recipientEmail}. The client signs first; then “Sign as Pangaea” becomes available here.`);
+    } catch (error) {
+      alert(error.response?.data?.detail || error.message || 'Could not email the client signing link.');
+    } finally {
+      setSigningKind('');
+    }
+  };
+
+  const completeManualAgreementSigning = async payload => {
+    const kind = manualSigningKind;
+    if (!kind) throw new Error('Choose an agreement to sign.');
+    await axios.post(`/api/digio/lead/${id}/${kind}/manual-sign`, payload);
+    setManualSigningKind('');
+    await fetchData();
+  };
+
+  const sendSignedAgreementToClient = async kind => {
+    if (sendingAgreementKind) return;
+    setSendingAgreementKind(kind);
+    try {
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/send-signed`);
+      await fetchData();
+      alert(`Signed agreement sent to ${data.recipientEmail}.`);
+    } catch (error) {
+      alert(error.response?.data?.detail || error.message || 'Could not email the signed agreement.');
+    } finally {
+      setSendingAgreementKind('');
     }
   };
 
@@ -2242,54 +2302,104 @@ export default function LeadDetail() {
                       <p className="text-xs text-slate-400 italic py-2">No documents uploaded for this category</p>
                     ) : (
                       <ul className="space-y-2">
-                        {catDocs.map(doc => (
-                          <li key={doc._id} className="flex items-center justify-between group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
-                            <div className="flex items-center overflow-hidden mr-2">
-                              <FileText className="w-3.5 h-3.5 text-indigo-500 mr-2 flex-shrink-0" />
-                              <a
-                                href={`/api/documents/download/${doc._id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-xs font-semibold text-indigo-700 hover:underline truncate max-w-[200px]"
-                                title={doc.originalFileName}
-                              >
-                                {doc.name || doc.originalFileName}
-                              </a>
-                            </div>
-                            {(cat === 'Client Agreement' || cat === 'Payment Agreement') &&
-                              !doc.sourceDigioId && !!doc.gridFsId && doc._id === catDocs.find(item => !item.sourceDigioId && item.gridFsId)?._id && (
-                                <div className="flex shrink-0 items-center gap-2">
-                                  <button type="button" disabled={!!signingKind}
-                                    onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
-                                    className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                    {signingKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Starting eSign...' : doc.digio?.documentId ? (doc.digio.signType === 'electronic' ? 'Email eSign sent' : 'Continue Aadhaar eSign') : 'Start eSign'}
-                                  </button>
-                                  {doc.digio?.documentId && (
-                                    <button type="button" onClick={async () => {
-                                      try {
-                                        await syncDigioAgreement(cat === 'Client Agreement' ? 'client' : 'payment');
-                                      } catch (error) {
-                                        alert(error.response?.data?.detail || 'Could not refresh signing status.');
-                                      }
-                                    }} className="text-xs font-semibold text-sky-700">Refresh status</button>
+                        {catDocs.map(doc => {
+                          const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
+                          const agreementKind = cat === 'Client Agreement' ? 'client' : 'payment';
+                          const baseAgreementDoc = catDocs.find(item => !item.sourceDigioId && !item.sourceAgreementId && item.gridFsId);
+                          const isBaseAgreement = isAgreement && doc._id === baseAgreementDoc?._id;
+                          const manualState = doc.manualSigning?.status || '';
+                          const signedDoc = doc.manualSigning?.signedDocumentId
+                            ? catDocs.find(item => String(item._id) === String(doc.manualSigning.signedDocumentId))
+                            : doc.digio?.documentId
+                              ? catDocs.find(item => item.sourceDigioId === doc.digio.documentId)
+                              : null;
+                          const clientSignedDoc = doc.manualSigning?.clientSignedDocumentId
+                            ? catDocs.find(item => String(item._id) === String(doc.manualSigning.clientSignedDocumentId))
+                            : null;
+                          const manualFlow = isAgreement && (manualAgreementFlow
+                            || ['pending_client', 'client_signing', 'pending_owner', 'owner_signing', 'completed'].includes(manualState));
+                          return (
+                            <li key={doc._id} className="flex flex-wrap items-center justify-between gap-2 group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
+                              <div className="flex min-w-0 items-center overflow-hidden mr-2">
+                                <FileText className="w-3.5 h-3.5 text-indigo-500 mr-2 flex-shrink-0" />
+                                <a
+                                  href={`/api/documents/download/${doc._id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-semibold text-indigo-700 hover:underline truncate max-w-[200px]"
+                                  title={doc.originalFileName}
+                                >
+                                  {doc.name || doc.originalFileName}
+                                </a>
+                              </div>
+                              {isBaseAgreement && (
+                                <div className="flex max-w-full flex-wrap items-center gap-2">
+                                  {signedDoc ? (
+                                    <>
+                                      <a href={`/api/documents/download/${signedDoc._id}`} target="_blank" rel="noreferrer"
+                                        className="text-xs font-semibold text-emerald-700 hover:underline">View signed PDF</a>
+                                      <button type="button" disabled={!!sendingAgreementKind}
+                                        onClick={() => sendSignedAgreementToClient(agreementKind)}
+                                        className="rounded border border-emerald-200 bg-white px-2 py-1 text-xs font-semibold text-emerald-700 disabled:opacity-50">
+                                        {sendingAgreementKind === agreementKind ? 'Sending…' : 'Send to client'}
+                                      </button>
+                                    </>
+                                  ) : manualFlow ? (
+                                    <>
+                                      {manualState === 'pending_client' && <span className="text-xs text-amber-700">Waiting for client signature</span>}
+                                      {manualState === 'client_signing' && <span className="text-xs text-sky-700">Saving client signature…</span>}
+                                      {manualState === 'owner_signing' && <span className="text-xs text-sky-700">Pangaea signature in progress…</span>}
+                                      {['pending_client', 'client_signing', 'owner_signing'].includes(manualState) && (
+                                        <button type="button" onClick={fetchData} className="text-xs font-semibold text-sky-700 hover:underline">Refresh status</button>
+                                      )}
+                                      {manualState === 'pending_owner' && (
+                                        <>
+                                          <span className="text-xs font-semibold text-emerald-700">Client signed · awaiting Pangaea</span>
+                                          {clientSignedDoc && <a href={`/api/documents/download/${clientSignedDoc._id}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-sky-700 hover:underline">View client-signed PDF</a>}
+                                          <button type="button" onClick={() => setManualSigningKind(agreementKind)}
+                                            className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-800">Sign as Pangaea</button>
+                                        </>
+                                      )}
+                                      {manualState !== 'pending_owner' && manualState !== 'owner_signing' && manualState !== 'client_signing' && (
+                                        <button type="button" disabled={!!signingKind}
+                                          onClick={() => sendManualClientSigningLink(agreementKind)}
+                                          className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
+                                          {signingKind === agreementKind ? 'Sending link…' : manualState === 'pending_client' ? 'Resend client link' : 'Email client signing link'}
+                                        </button>
+                                      )}
+                                    </>
+                                  ) : agreementSigningMethod(lead) === 'country_required' ? (
+                                    <span className="text-xs font-medium text-amber-700">Add the client’s country in their address before starting e-sign.</span>
+                                  ) : (
+                                    <>
+                                      <button type="button" disabled={!!signingKind}
+                                        onClick={() => handleSignAgreement(agreementKind)}
+                                        className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
+                                        {signingKind === agreementKind ? 'Starting eSign…' : doc.digio?.documentId ? 'Continue Digio eSign' : 'Start Digio eSign'}
+                                      </button>
+                                      {doc.digio?.documentId && <button type="button" onClick={async () => {
+                                        try { await syncDigioAgreement(agreementKind); }
+                                        catch (error) { alert(error.response?.data?.detail || 'Could not refresh signing status.'); }
+                                      }} className="text-xs font-semibold text-sky-700">Refresh status</button>}
+                                      {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
+                                    </>
                                   )}
-                                  {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
                                 </div>
                               )}
-                            {isCEO && (
-                              <button
-                                onClick={() => handleDeleteDoc(doc._id)}
-                                type="button"
-                                title="Delete document"
-                                aria-label={`Delete ${doc.name || doc.originalFileName}`}
-                                className="inline-flex items-center gap-1 shrink-0 text-red-600 px-2 py-1 hover:bg-red-50 rounded text-xs font-semibold"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" /> Delete
-                              </button>
-                            )}
-
-                          </li>
-                        ))}
+                              {isCEO && (
+                                <button
+                                  onClick={() => handleDeleteDoc(doc._id)}
+                                  type="button"
+                                  title="Delete document"
+                                  aria-label={`Delete ${doc.name || doc.originalFileName}`}
+                                  className="inline-flex items-center gap-1 shrink-0 text-red-600 px-2 py-1 hover:bg-red-50 rounded text-xs font-semibold"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>
@@ -3717,6 +3827,15 @@ export default function LeadDetail() {
           </div>
         </div>
       )}
+
+      <ManualAgreementSignatureModal
+        open={!!manualSigningKind}
+        kind={manualSigningKind}
+        country={clientAddressCountry(lead)}
+        consultantName={user?.name || user?.email || 'Pangaea Pathways'}
+        onClose={() => setManualSigningKind('')}
+        onSubmit={completeManualAgreementSigning}
+      />
 
     </div>
   );
