@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { PenLine, Upload, X } from 'lucide-react';
 
 export function SignaturePad({ label, value, onChange }) {
   const canvasRef = useRef(null);
@@ -101,15 +101,25 @@ export function SignaturePad({ label, value, onChange }) {
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold text-slate-900">{label}</h3>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setMode('draw')} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${mode === 'draw' ? 'bg-sky-700 text-white' : 'border border-slate-300 text-slate-700'}`}>Draw</button>
-          <label className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ${mode === 'upload' ? 'bg-sky-700 text-white' : 'border border-slate-300 text-slate-700'}`}>
-            Upload image
-            <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={uploadSignature} />
-          </label>
-        </div>
+      <h3 className="mb-3 font-semibold text-slate-900">{label}</h3>
+      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          aria-pressed={mode === 'draw'}
+          onClick={() => setMode('draw')}
+          className={`flex min-h-[76px] items-center gap-3 rounded-xl border p-3 text-left transition ${mode === 'draw' ? 'border-sky-500 bg-sky-50 ring-2 ring-sky-100' : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-slate-50'}`}
+        >
+          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${mode === 'draw' ? 'bg-sky-700 text-white' : 'bg-slate-100 text-slate-600'}`}><PenLine size={19} aria-hidden="true" /></span>
+          <span className="min-w-0"><span className="block text-sm font-semibold text-slate-900">Draw signature</span><span className="mt-0.5 block text-xs text-slate-500">Use mouse, trackpad or touch.</span></span>
+        </button>
+        <label
+          onClick={() => setMode('upload')}
+          className={`flex min-h-[76px] cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition ${mode === 'upload' ? 'border-sky-500 bg-sky-50 ring-2 ring-sky-100' : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-slate-50'}`}
+        >
+          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${mode === 'upload' ? 'bg-sky-700 text-white' : 'bg-slate-100 text-slate-600'}`}><Upload size={19} aria-hidden="true" /></span>
+          <span className="min-w-0"><span className="block text-sm font-semibold text-slate-900">Upload signature</span><span className="mt-0.5 block text-xs text-slate-500">Choose a PNG or JPG image.</span></span>
+          <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={uploadSignature} />
+        </label>
       </div>
       {mode === 'draw' ? (
         <canvas
@@ -125,7 +135,7 @@ export function SignaturePad({ label, value, onChange }) {
         />
       ) : (
         <div className="flex h-28 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-2">
-          {value ? <img src={value} alt={`${label} preview`} className="max-h-full max-w-full object-contain" /> : <span className="text-sm text-slate-500">Upload a clear signature image.</span>}
+          {value ? <img src={value} alt={`${label} preview`} className="max-h-full max-w-full object-contain" /> : <span className="text-sm text-slate-500">Select the Upload signature panel to choose an image.</span>}
         </div>
       )}
       <div className="mt-2 flex items-center justify-between gap-3 text-xs text-slate-500">
