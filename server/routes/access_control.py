@@ -55,6 +55,7 @@ class AccessUserCreate(BaseModel):
 
 class AccessUserUpdate(BaseModel):
     roleId: str | None = None
+    permissions: dict | None = None
     branchId: str | None = None
     country: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
@@ -170,7 +171,7 @@ def bootstrap_master_admin(payload: AccessUserCreate, current_user=Depends(get_c
 @router.get("/roles")
 def list_access_roles(current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
-    return [_serialize_role(role) for role in db.accessRoles.find({}).sort("name", 1)]
+    return [_serialize_role(role) for role in db.accessRoles.find({"isUserSpecific": {"$ne": True}}).sort("name", 1)]
 
 
 @router.post("/roles")
@@ -244,13 +245,18 @@ def list_access_users(current_user=Depends(get_current_user)):
     }
     users = []
     for user in db.users.find({}, projection).sort("createdAt", -1):
+        assigned_role = db.accessRoles.find_one({"_id": user.get("accessRoleId")}, {"isUserSpecific": 1}) if user.get("accessRoleId") else None
+        is_user_specific = bool(assigned_role and assigned_role.get("isUserSpecific"))
+        access_role_name = "Individual access" if is_user_specific else user.get("accessRoleName")
         users.append({
             "_id": str(user["_id"]),
             "name": user.get("name", ""),
             "email": user.get("email", ""),
             "role": user.get("role", ""),
-            "roleName": "Master Admin" if user.get("role") == "MASTER_ADMIN" else user.get("accessRoleName") or user.get("role", ""),
-            "accessRoleId": str(user["accessRoleId"]) if user.get("accessRoleId") else "",
+            "roleName": "Master Admin" if user.get("role") == "MASTER_ADMIN" else access_role_name or user.get("role", ""),
+            "accessRoleName": access_role_name,
+            "accessRoleId": str(user["accessRoleId"]) if user.get("accessRoleId") and not is_user_specific else "",
+            "hasIndividualAccess": is_user_specific,
             "isActive": user.get("isActive", True),
             "country": user.get("country"),
             "branchId": str(user["branchId"]) if user.get("branchId") else "",
@@ -309,8 +315,8 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
     if target_id == current_user["_id"]:
         raise HTTPException(status_code=400, detail="Manage your own account from Profile.")
 
-    if target.get("role") == "CEO":
-        raise HTTPException(status_code=403, detail="The CEO account is managed separately.")
+    if target.get("role") in {"CEO", "MASTER_ADMIN"} or target.get("systemRole") == "MASTER_ADMIN":
+        raise HTTPException(status_code=403, detail="System administrator accounts are managed separately.")
 
     updates = {"updatedAt": datetime.now(timezone.utc)}
     unset = {}
@@ -329,6 +335,38 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
             "country": country,
         })
         unset["systemRole"] = ""
+
+    if payload.permissions is not None:
+        permissions = normalize_permissions(payload.permissions)
+        personal_role = db.accessRoles.find_one({"assignedUserId": target_id, "isUserSpecific": True})
+        now = datetime.now(timezone.utc)
+        role_base = target.get("role") if target.get("role") in BASE_ROLES else "BRANCH_ADMIN"
+        if personal_role:
+            db.accessRoles.update_one({"_id": personal_role["_id"]}, {"$set": {
+                "name": f"{target.get('name') or target.get('email')} · Individual access",
+                "baseRole": role_base,
+                "permissions": permissions,
+                "updatedAt": now,
+            }})
+            access_role_id = personal_role["_id"]
+        else:
+            personal_role = {
+                "name": f"{target.get('name') or target.get('email')} · Individual access",
+                "baseRole": role_base,
+                "permissions": permissions,
+                "assignedUserId": target_id,
+                "isUserSpecific": True,
+                "createdBy": current_user["_id"],
+                "createdAt": now,
+                "updatedAt": now,
+            }
+            access_role_id = db.accessRoles.insert_one(personal_role).inserted_id
+        updates.update({
+            "accessRoleId": access_role_id,
+            "accessRoleName": "Individual access",
+            "permissions": permissions,
+        })
+        unset.pop("accessRoleId", None)
 
     if payload.isActive is not None:
         updates["isActive"] = payload.isActive

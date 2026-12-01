@@ -383,7 +383,7 @@ export default function Layout() {
     ? allNavItems.filter(item => item.masterAdminOnly)
     : isCEO
       ? allNavItems.filter(item => !item.masterAdminOnly && item.roles.includes('CEO'))
-      : user?.accessRoleId
+      : user?.accessRoleId && user?.permissions && typeof user.permissions === 'object'
       ? allNavItems.filter(item => item.module && hasPermission(item.module, 'list'))
       : [];
 

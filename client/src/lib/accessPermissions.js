@@ -54,13 +54,20 @@ export function hasPermission(user, module, action = 'list') {
   if (!user) return false;
   if (hasFullCrmAccess(user)) return true;
 
-  // Non-administrator logins must have a saved access role before they can
-  // enter a module. Missing permissions never grant extra access.
+  // Every non-administrator must have a linked role record, even when the
+  // role was created for only this one user.
   if (!user.accessRoleId) return false;
   if (!user.permissions || typeof user.permissions !== 'object') return false;
   const modulePermissions = user.permissions[module];
   if (Array.isArray(modulePermissions)) return modulePermissions.includes(action);
   return Boolean(modulePermissions && typeof modulePermissions === 'object' && modulePermissions[action]);
+}
+
+export function hasConfiguredAccess(user) {
+  if (user?.accessRoleId) return true;
+  return Object.values(user?.permissions || {}).some(actions => Array.isArray(actions)
+    ? actions.length > 0
+    : Boolean(actions && typeof actions === 'object' && Object.values(actions).some(Boolean)));
 }
 
 export function pagePermission(pathname, search = '') {

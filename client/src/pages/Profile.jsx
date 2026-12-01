@@ -4,6 +4,7 @@ import { useAuth } from '../lib/AuthContext';
 import { User, Mail, Shield, Building2, Globe, Clock, Calendar, QrCode, ShieldCheck, Camera } from 'lucide-react';
 import { format } from 'date-fns';
 import { countries } from '../lib/countries';
+import { hasConfiguredAccess } from '../lib/accessPermissions';
 
 export default function Profile() {
   const { checkAuth, user, isCEO, isMasterAdmin } = useAuth();
@@ -269,7 +270,7 @@ export default function Profile() {
         )}
       </div>
 
-      {!isCEO && !isMasterAdmin && !user?.accessRoleId && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Access role not assigned.</strong> Contact Master Admin and ask them to assign an access role in Master Admin → Users & logins. CRM modules stay hidden until a role is assigned.</div>}
+      {!isCEO && !isMasterAdmin && !hasConfiguredAccess(user) && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Access not assigned.</strong> Contact Master Admin and ask them to assign module access in Master Admin → Roles & permissions. CRM modules stay hidden until access is assigned.</div>}
 
       {message.text && (
         <div className={`p-4 rounded-xl text-sm font-medium border ${message.type === 'error' ? 'bg-red-50 text-red-600 border-red-200' : 'bg-green-50 text-green-600 border-green-200'}`}>

@@ -77,7 +77,8 @@ def user_has_permission(user: dict, module: str, action: str) -> bool:
     if is_master_admin(user):
         return True
     permissions = user.get("permissions")
-    # Only the CEO/system administrator bypasses an access-role assignment.
+    # Every non-administrator must have a linked role record, including
+    # one-user roles created from the individual access editor.
     if not user.get("accessRoleId") or not isinstance(permissions, dict):
         return False
     module_permissions = permissions.get(module, {})
