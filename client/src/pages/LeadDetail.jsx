@@ -65,9 +65,7 @@ const clientAddressCountry = lead => {
   return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
 };
 
-const requiresManualAgreementSignatures = lead => {
-  return Boolean(lead);
-};
+const requiresManualAgreementSignatures = () => false;
 
 const serviceLabels = {
   CANADA: 'Canada Student Visa',
@@ -1133,7 +1131,10 @@ export default function LeadDetail() {
   // this lead is open, then save and download the signed PDF as soon as Digio
   // reports completion. Aadhaar eSign also downloads from its completion callback.
   useEffect(() => {
-    if (manualAgreementFlow) return undefined;
+    if (manualAgreementFlow || documents.some(doc =>
+      ['Client Agreement', 'Payment Agreement'].includes(doc.category)
+      && ['pending_client', 'client_signing', 'pending_owner', 'owner_signing'].includes(doc.manualSigning?.status)
+    )) return undefined;
     const signedSourceIds = new Set(
       documents.filter(doc => doc.sourceDigioId).map(doc => doc.sourceDigioId)
     );
@@ -2581,8 +2582,9 @@ export default function LeadDetail() {
                         {catDocs.map(doc => {
                           const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
                           const agreementKind = cat === 'Client Agreement' ? 'client' : cat === 'Payment Agreement' ? 'payment' : '';
-                          const manualAgreement = isAgreement && manualAgreementFlow;
                           const manualState = doc.manualSigning?.status || '';
+                          const manualAgreement = isAgreement && (manualAgreementFlow
+                            || ['pending_client', 'client_signing', 'pending_owner', 'owner_signing'].includes(manualState));
                           const syncError = !manualAgreement && (doc.digio?.syncError || doc.digio?.pdfSyncError || (agreementKind && agreementSyncErrors[agreementKind]));
                           const clientSignedDoc = manualAgreement && doc.manualSigning?.clientSignedDocumentId
                             ? catDocs.find(item => item._id === doc.manualSigning.clientSignedDocumentId)
