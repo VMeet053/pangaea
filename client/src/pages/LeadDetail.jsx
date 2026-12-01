@@ -153,13 +153,17 @@ const formatRelatedLeadOption = relatedLead => {
   return [label, ...details, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
 };
 
-const getUniqueRelatedServiceOptions = options => {
-  const seenLabels = new Set();
-  return options.filter(option => {
-    const label = formatRelatedLeadOption(option).trim().toLowerCase();
-    if (seenLabels.has(label)) return false;
-    seenLabels.add(label);
-    return true;
+const getRelatedServiceOptionLabels = options => {
+  const labels = options.map(formatRelatedLeadOption);
+  const totals = new Map();
+  labels.forEach(label => totals.set(label, (totals.get(label) || 0) + 1));
+  const seen = new Map();
+  return options.map((option, index) => {
+    const label = labels[index];
+    if (totals.get(label) === 1) return { ...option, displayLabel: label };
+    const ordinal = (seen.get(label) || 0) + 1;
+    seen.set(label, ordinal);
+    return { ...option, displayLabel: `${label} · Service ${ordinal}` };
   });
 };
 
@@ -182,7 +186,8 @@ export default function LeadDetail() {
   const manualAgreementFlow = requiresManualAgreementSignatures(lead);
   const showTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' && hasTraService;
   const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
-  const relatedServiceOptions = getUniqueRelatedServiceOptions(getRelatedServiceOptions(relatedLeadRows));
+  const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
+  const relatedServiceDisplayOptions = getRelatedServiceOptionLabels(relatedServiceOptions);
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
   const selectedRelatedService = relatedServiceOptions.find(option => option.id === id && (
     Number.isInteger(requestedServiceIndex)
@@ -1446,7 +1451,7 @@ export default function LeadDetail() {
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
               <span className="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-700 py-0.5 px-2 rounded uppercase">
-                {lead.services?.length > 1 ? `${lead.services.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
+                {relatedServiceOptions.length > 1 ? `${relatedServiceOptions.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
               </span>
             </div>
 
@@ -1486,15 +1491,15 @@ export default function LeadDetail() {
               const isSkillsAssessment = !bodyIsTra && (
                 normalizedServiceType.includes('skillassessment') || Boolean(assessmentBody)
               );
-              if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&workspace=TRA&serviceIndex=${option.serviceIndex}`);
-              else if (isSkillsAssessment) navigate(`/skill-assessment/${option.id}?serviceIndex=${option.serviceIndex}`);
+              if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&serviceIndex=${option.serviceIndex}`);
+              else if (isSkillsAssessment) navigate(`/leads/${option.id}?module=skill_assessment&serviceIndex=${option.serviceIndex}`);
               else navigate(`/leads/${option.id}?serviceType=GENERAL&serviceIndex=${option.serviceIndex}`);
             }}
             className="w-full max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
-            {relatedServiceOptions.map(option => (
+            {relatedServiceDisplayOptions.map(option => (
               <option key={option.optionKey} value={option.optionKey}>
-                {formatRelatedLeadOption(option)}
+                {option.displayLabel}
               </option>
             ))}
           </select>

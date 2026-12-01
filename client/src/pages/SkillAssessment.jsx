@@ -30,7 +30,9 @@ const isSkillAssessmentService = service => {
 const isSkillAssessmentLead = lead => getAssessmentRows(lead).some(isSkillAssessmentService);
 const getSkillAssessmentDetailPath = lead => {
   const serviceIndex = (lead?.services || []).findIndex(service => service && typeof service === 'object' && isSkillAssessmentService(service));
-  return `/skill-assessment/${lead._id}${serviceIndex >= 0 ? `?serviceIndex=${serviceIndex}` : ''}`;
+  const params = new URLSearchParams({ module: 'skill_assessment' });
+  if (serviceIndex >= 0) params.set('serviceIndex', String(serviceIndex));
+  return `/leads/${lead._id}?${params.toString()}`;
 };
 
 const getAssessmentValue = (lead, keys) => {

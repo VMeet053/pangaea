@@ -1726,12 +1726,12 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "englishExam": r_lead.get("englishExam"),
                 "englishExamCountry": r_lead.get("englishExamCountry"),
                 "services": [
-                    {key: service[key] for key in (
+                    service if isinstance(service, str) else {key: service[key] for key in (
                         "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
                         "customServiceName", "workPermitType", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                     ) if key in service}
                     for service in (r_lead.get("services") or [])
-                    if isinstance(service, dict)
+                    if isinstance(service, (dict, str))
                 ],
                 "fullName": r_lead.get("fullName", "Unknown"),
                 "leadCode": r_lead.get("leadCode") or f"LEAD-{str(r_lead.get('leadNo') or 1).zfill(4)}"
@@ -1752,12 +1752,12 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "englishExam": lead.get("englishExam"),
             "englishExamCountry": lead.get("englishExamCountry"),
             "services": [
-                {key: service[key] for key in (
+                service if isinstance(service, str) else {key: service[key] for key in (
                     "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
                     "customServiceName", "workPermitType", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                 ) if key in service}
                 for service in (lead.get("services") or [])
-                if isinstance(service, dict)
+                if isinstance(service, (dict, str))
             ],
             "fullName": lead.get("fullName", "Unknown"),
             "leadCode": lead.get("leadCode") or f"LEAD-{str(lead.get('leadNo') or 1).zfill(4)}"
