@@ -24,7 +24,7 @@
       "web/**/*"
     ],
     "directories": {
-    "output": "temp/installer-final"
+      "output": "temp/installer-final-v2"
     },
     "artifactName": "Pangaea Pathways CRM Setup.${ext}",
     "win": {

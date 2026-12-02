@@ -1,6 +1,6 @@
 # Pangaea Pathways CRM for Windows
 
-Build `temp/installer-final/Pangaea Pathways CRM Setup.exe` to install the desktop CRM with all web pages bundled in the app. It uses the existing production CRM API for authentication, records, documents, email, payments and integrations, so internet access is required and the CRM database remains on the server.
+Build `temp/installer-final-v2/Pangaea Pathways CRM Setup.exe` to install the desktop CRM with all web pages bundled in the app. It uses the existing production CRM API for authentication, records, documents, email, payments and integrations, so internet access is required and the CRM database remains on the server.
 
 The app serves its bundled frontend locally and securely proxies `/api` requests to the CRM server. The installer creates a Start menu entry and a desktop shortcut. Google account registration opens the trusted CRM page inside the app so Google OAuth continues to use its approved web origin.
 

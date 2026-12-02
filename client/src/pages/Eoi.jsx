@@ -4,6 +4,15 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, FileText, Loader2, Save, Trash2
 
 const EOI_PAGE_SIZE = 10;
 
+function calculateExpiryDate(value, years) {
+  if (!value) return '';
+  const [year, month, day] = value.split('-').map(Number);
+  if (![year, month, day].every(Number.isFinite)) return '';
+  const expiryYear = year + years;
+  const expiryDay = Math.min(day, new Date(expiryYear, month, 0).getDate());
+  return new Date(expiryYear, month - 1, expiryDay).toLocaleDateString();
+}
+
 const KNOWN_LABELS = [
   'applicant name', 'family name', 'given names', 'given name', 'first name', 'middle name', 'surname', 'date of birth', 'birth date',
   'gender', 'sex', 'country of birth', 'country of citizenship', 'citizenship', 'nationality', 'marital status',
@@ -364,6 +373,7 @@ export default function Eoi() {
     try {
       const response = await axios.patch(`/api/eoi/records/${record._id}/validity-dates`, {
         skillsAssessmentDate: dates.skillsAssessmentDate || '',
+        skillsAssessmentYears: Number(dates.skillsAssessmentYears) === 3 ? 3 : 2,
         naatiDate: dates.naatiDate || '',
       });
       setRecords(current => current.map(item => item._id === record._id ? { ...item, manualValidityDates: response.data.manualValidityDates } : item));
@@ -432,7 +442,11 @@ export default function Eoi() {
             <p className="mt-1 text-sm text-slate-500">Upload an EOI PDF, review the extracted details, then choose “Save EOI”.</p>
           </div>
             : <div className="divide-y divide-slate-100">
-              {records.map(record => <article key={record._id} className={`px-5 py-4 transition sm:px-6 ${selectedRecord?._id === record._id ? 'bg-sky-50/60' : 'hover:bg-slate-50/70'}`}>
+              {records.map(record => {
+                const manualValidityDates = record.manualValidityDates || {};
+                const skillsAssessmentYears = Number(manualValidityDates.skillsAssessmentYears) === 3 ? 3 : 2;
+                const skillsAssessmentExpiry = calculateExpiryDate(manualValidityDates.skillsAssessmentDate || '', skillsAssessmentYears);
+                return <article key={record._id} className={`px-5 py-4 transition sm:px-6 ${selectedRecord?._id === record._id ? 'bg-sky-50/60' : 'hover:bg-slate-50/70'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-3">
                     <div className="flex min-w-0 items-center gap-3">
@@ -471,7 +485,19 @@ export default function Eoi() {
                       </div>
                     </div>
                     {visibleValidityDatesId === record._id && <div id={`validity-dates-${record._id}`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                      <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">Skills assessment <span className="text-slate-400">· 2 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.skillsAssessmentDate || ''} onChange={event => updateValidityDate(record._id, 'skillsAssessmentDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
+                      <div className="min-w-0">
+                        <fieldset className="mb-2">
+                          <legend className="mb-1.5 block text-xs font-medium text-slate-600">Skills assessment validity</legend>
+                          <div className="flex flex-wrap gap-x-4 gap-y-2">
+                            {[2, 3].map(years => <label key={years} className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                              <input type="radio" name={`skills-assessment-years-${record._id}`} value={years} checked={skillsAssessmentYears === years} disabled={savingValidityDatesId === record._id} onChange={() => updateValidityDate(record._id, 'skillsAssessmentYears', years)} className="h-4 w-4 accent-sky-800 disabled:cursor-wait" />
+                              <span>{years} years</span>
+                            </label>)}
+                          </div>
+                        </fieldset>
+                        <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">Assessment date</span><input type="date" disabled={savingValidityDatesId === record._id} value={manualValidityDates.skillsAssessmentDate || ''} onChange={event => updateValidityDate(record._id, 'skillsAssessmentDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
+                        {skillsAssessmentExpiry && <p className="mt-1.5 text-xs text-slate-500">Expires on {skillsAssessmentExpiry} ({skillsAssessmentYears} years)</p>}
+                      </div>
                       <label className="block min-w-0"><span className="mb-1.5 block text-xs font-medium text-slate-600">NAATI issue date <span className="text-slate-400">· 5 years</span></span><input type="date" disabled={savingValidityDatesId === record._id} value={record.manualValidityDates?.naatiDate || ''} onChange={event => updateValidityDate(record._id, 'naatiDate', event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-wait disabled:bg-slate-50 disabled:opacity-60" /></label>
                       <button type="button" onClick={event => saveValidityDates(event, record)} disabled={savingValidityDatesId === record._id} className="inline-flex items-center justify-center gap-2 rounded-lg border border-sky-800 bg-sky-800 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-sky-900 disabled:cursor-wait disabled:opacity-60 sm:col-span-2 xl:col-span-1 xl:self-end">
                         {savingValidityDatesId === record._id ? <><Loader2 size={15} className="animate-spin" />Saving…</> : <><Save size={15} />Save dates</>}
@@ -493,7 +519,8 @@ export default function Eoi() {
                     </label>
                   </div>
                 </div>
-              </article>)}
+              </article>;
+              })}
             </div>}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3.5 text-sm text-slate-600 sm:px-6">
           <span>Showing {pagination.total === 0 ? 0 : ((currentPage - 1) * pagination.pageSize) + 1}–{Math.min(currentPage * pagination.pageSize, pagination.total)} of {pagination.total}</span>

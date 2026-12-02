@@ -2,6 +2,7 @@ import json
 import re
 from datetime import date, datetime, timezone
 from io import BytesIO
+from typing import Literal
 from urllib.parse import quote
 
 import gridfs
@@ -40,6 +41,7 @@ class EoiRecordUpdate(BaseModel):
 
 class EoiValidityDates(BaseModel):
     skillsAssessmentDate: str = ""
+    skillsAssessmentYears: Literal[2, 3] = 2
     naatiDate: str = ""
 
 
@@ -201,7 +203,7 @@ def _serialize_record(record, include_details=False):
         "eoiNumber": _eoi_number(record, fields),
         "createdAt": record.get("createdAt").isoformat() if record.get("createdAt") else None,
         "createdByName": record.get("createdByName") or "Unknown",
-        "manualValidityDates": record.get("manualValidityDates") or {"skillsAssessmentDate": "", "naatiDate": ""},
+        "manualValidityDates": {"skillsAssessmentDate": "", "skillsAssessmentYears": 2, "naatiDate": "", **(record.get("manualValidityDates") or {})},
         "pdfUrl": f"/api/eoi/records/{record['_id']}/pdf",
     }
     points_pdf = record.get("pointsPdf") or {}
@@ -443,7 +445,7 @@ def update_eoi_record(record_id: str, update: EoiRecordUpdate, current_user=Depe
 @router.patch("/records/{record_id}/validity-dates")
 def update_eoi_validity_dates(record_id: str, payload: EoiValidityDates, current_user=Depends(get_current_user)):
     record = _find_record(record_id, current_user)
-    validity_dates = {}
+    validity_dates = {"skillsAssessmentYears": payload.skillsAssessmentYears}
     for key, label in (("skillsAssessmentDate", "Skills assessment date"), ("naatiDate", "NAATI date")):
         value = str(getattr(payload, key) or "").strip()
         if not value:

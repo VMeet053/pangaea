@@ -30,7 +30,7 @@ ALLOWED_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
 MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
 VERIFICATION_STATUSES = {"Missing", "Uploaded", "Under review", "Verified", "Rejected", "Superseded"}
 SUBCLASSES = {"189", "190", "491"}
-PDF_IMPORT_PARSER_VERSION = 6
+PDF_IMPORT_PARSER_VERSION = 7
 REMINDER_DAYS = [180, 90, 60, 30, 14, 7, 1]
 EOI_STATUSES = {"Draft", "Submitted", "Active", "Invited", "Application lodged", "Expired", "Withdrawn", "EOI submitted"}
 
@@ -238,6 +238,14 @@ def _pdf_date(value):
     return parsed.isoformat() if parsed else ""
 
 
+def _skills_assessment_validity_years(value):
+    try:
+        years = int(value)
+    except (TypeError, ValueError):
+        return 2
+    return years if years in {2, 3} else 2
+
+
 def _pdf_import_data(pdf_record, lead=None):
     manual_validity_dates = pdf_record.get("manualValidityDates") or {}
     fields = list(pdf_record.get("fields") or [])
@@ -321,7 +329,7 @@ def _pdf_import_data(pdf_record, lead=None):
     assessment_date = _pdf_date(manual_validity_dates.get("skillsAssessmentDate")) or _pdf_date(first("date of skills assessment", "skills assessment date", "assessment date"))
     assessment_ref = first("reference number receipt number", "reference number", "receipt number")
     if assessment_authority or assessment_date or assessment_answer.casefold() in {"yes", "suitable", "positive"}:
-        add_claim("pdf-skills-assessment", "skillsAssessment", "Skills assessment (from EOI PDF)", {"authority": assessment_authority, "occupationCode": anzsco, "outcome": "Suitable" if assessment_answer.casefold() in {"yes", "suitable", "positive"} else "Other", "assessmentDate": assessment_date, "referenceNumber": assessment_ref})
+        add_claim("pdf-skills-assessment", "skillsAssessment", "Skills assessment (from EOI PDF)", {"authority": assessment_authority, "occupationCode": anzsco, "outcome": "Suitable" if assessment_answer.casefold() in {"yes", "suitable", "positive"} else "Other", "assessmentDate": assessment_date, "validityYears": _skills_assessment_validity_years(manual_validity_dates.get("skillsAssessmentYears", 2)), "referenceNumber": assessment_ref})
 
     qualification_values = values("highest qualification", "qualification", "qualification achieved", "educational qualification")
     qualification_text = next((item for item in qualification_values if re.search(r"doctor|master|bachelor|degree|diploma|trade", item, re.I)), "")
@@ -472,8 +480,8 @@ def _sync_pdf_records(user, pdf_record_id=None):
             data = _pdf_import_data(pdf_record, lead)
         existing = db.eoiTracking.find_one({"sourcePdfId": pdf_record["_id"]})
         pdf_updated = _iso(pdf_record.get("updatedAt") or pdf_record.get("createdAt"))
-        manual_validity_dates = pdf_record.get("manualValidityDates") or {"skillsAssessmentDate": "", "naatiDate": ""}
-        if existing and existing.get("sourcePdfUpdatedAt") == pdf_updated and existing.get("sourcePdfParserVersion") == PDF_IMPORT_PARSER_VERSION and existing.get("sourcePdfManualValidityDates", {"skillsAssessmentDate": "", "naatiDate": ""}) == manual_validity_dates and (str(existing.get("leadId") or "") == str((lead or {}).get("_id") or "")):
+        manual_validity_dates = pdf_record.get("manualValidityDates") or {"skillsAssessmentDate": "", "skillsAssessmentYears": 2, "naatiDate": ""}
+        if existing and existing.get("sourcePdfUpdatedAt") == pdf_updated and existing.get("sourcePdfParserVersion") == PDF_IMPORT_PARSER_VERSION and existing.get("sourcePdfManualValidityDates", {"skillsAssessmentDate": "", "skillsAssessmentYears": 2, "naatiDate": ""}) == manual_validity_dates and (str(existing.get("leadId") or "") == str((lead or {}).get("_id") or "")):
             continue
 
         duplicate_eoi = find_tracking_duplicate(db, data["eoiNumber"], exclude_id=existing.get("_id") if existing else None)
@@ -607,7 +615,7 @@ def _claim_expiry_date(claim):
     if claim.get("category") == "skillsAssessment":
         assessed_on = _as_date(details.get("assessmentDate"))
         if assessed_on:
-            expiry_dates.append(_add_years(assessed_on, 2))
+            expiry_dates.append(_add_years(assessed_on, _skills_assessment_validity_years(details.get("validityYears", 2))))
     if claim.get("category") == "english":
         test_date = _as_date(details.get("testDate"))
         if test_date:
