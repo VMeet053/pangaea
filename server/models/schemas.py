@@ -197,6 +197,7 @@ class LeadService(BaseModel):
     admissionServiceType: Optional[str] = None
     courseName: Optional[str] = None
     collegeName: Optional[str] = None
+    qualification: Optional[str] = None
     intakeDate: Optional[str] = None
     campus: Optional[str] = None
     courseDurationMonths: Optional[int] = None
@@ -208,6 +209,7 @@ class LeadService(BaseModel):
     discount: Optional[str] = None
     flyVisaNetFees: Optional[str] = None
     collegeNetFees: Optional[str] = None
+    paymentCurrency: Optional[str] = None
     admissionPayments: Optional[List[dict]] = None
     assignTo: Optional[str] = None
     leadStatus: Optional[str] = None

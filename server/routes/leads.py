@@ -1545,7 +1545,7 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         # Admissions only needs student/contact fields and admission-course
         # details. Keep full lead profiles, documents, notes, and unrelated
         # services out of this list response.
-        contact_fields = "fullName firstName lastName phone phoneNumbers email emailAddresses createdAt".split()
+        contact_fields = "fullName firstName lastName leadNo leadCode phone phoneNumbers email emailAddresses createdAt".split()
         detail_fields = (
             "serviceType admissionDeletedAt admissionCourse admissionStatus admissionServiceType "
             "studentStatus offerStatus intakeDate intake courseStartDate startDate courseDurationMonths "
@@ -1554,7 +1554,7 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
             "studyCampus location qualification admissionCreatedAt dateOfBirth dob currentVisaType "
             "visaType visaExpiryDate currentVisaExpiryDate tuitionFees tuitionFee materialFees materialsFee "
             "scholarship scholarshipAmount discount discountAmount flyVisaNetFees flyVisaFees "
-            "collegeNetFees netCollegeFees"
+            "collegeNetFees netCollegeFees paymentCurrency currency"
         ).split()
         projection = {field: 1 for field in contact_fields + detail_fields}
         for parent in ("services", "admissionDetails", "educationDetails", "studyDetails"):

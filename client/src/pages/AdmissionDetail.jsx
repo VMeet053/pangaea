@@ -115,7 +115,7 @@ export default function AdmissionDetail() {
   const { hasPermission } = useAuth();
   const [searchParams] = useSearchParams();
   const requestedIndex = Number.parseInt(searchParams.get('serviceIndex') ?? '-1', 10);
-  const studentId = searchParams.get('studentId') || '—';
+  const requestedStudentId = searchParams.get('studentId');
   const [lead, setLead] = useState(null);
   const [collegeCatalog, setCollegeCatalog] = useState([]);
   const [serviceIndex, setServiceIndex] = useState(requestedIndex);
@@ -131,6 +131,8 @@ export default function AdmissionDetail() {
   const [uploadingCategory, setUploadingCategory] = useState('');
   const [paymentDraft, setPaymentDraft] = useState(null);
   const [paymentSaving, setPaymentSaving] = useState(false);
+  const studentId = requestedStudentId || lead?.studentId || lead?.studentCode || lead?.leadCode
+    || (lead?.leadNo ? `LEAD-${String(lead.leadNo).padStart(4, '0')}` : '—');
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
