@@ -48,16 +48,13 @@ export const AuthProvider = ({ children }) => {
 
   const checkAuth = async () => {
     try {
-      const res = await axios.get('/api/auth/me', { withCredentials: true, headers: { [ACTIVE_BRANCH_HEADER]: '' } });
+      const [res, branchResponse] = await Promise.all([
+        axios.get('/api/auth/me', { withCredentials: true, headers: { [ACTIVE_BRANCH_HEADER]: '' } }),
+        axios.get('/api/meta/branches', { headers: { [ACTIVE_BRANCH_HEADER]: '' } }).catch(() => null),
+      ]);
       const authenticatedUser = res.data;
-      let branches = [];
-      try {
-        const branchResponse = await axios.get('/api/meta/branches', { headers: { [ACTIVE_BRANCH_HEADER]: '' } });
-        branches = (Array.isArray(branchResponse.data) ? branchResponse.data : [])
-          .filter(branch => branch?._id && !branch.isDeleted);
-      } catch {
-        // Keep sign-in available if branch metadata is temporarily unavailable.
-      }
+      const branches = (Array.isArray(branchResponse?.data) ? branchResponse.data : [])
+        .filter(branch => branch?._id && !branch.isDeleted);
 
       const key = activeBranchStorageKey(authenticatedUser._id || authenticatedUser.id);
       let savedChoice = null;
@@ -126,7 +123,9 @@ export const AuthProvider = ({ children }) => {
     // verify the cookie so a login from another PC signs this page out too.
     const intervalId = window.setInterval(() => {
       axios.get('/api/auth/me', { withCredentials: true })
-        .then(response => setUser(response.data))
+        .then(response => setUser(currentUser => (
+          JSON.stringify(currentUser) === JSON.stringify(response.data) ? currentUser : response.data
+        )))
         .catch((error) => {
           if (error.response?.status === 401) expireSession();
         });
