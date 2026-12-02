@@ -19,6 +19,34 @@ export default function SharedManualAgreement() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const previousStyles = {
+      htmlHeight: html.style.height,
+      htmlOverflowX: html.style.overflowX,
+      htmlOverflowY: html.style.overflowY,
+      bodyHeight: body.style.height,
+      bodyOverflowX: body.style.overflowX,
+      bodyOverflowY: body.style.overflowY,
+    };
+    html.style.height = 'auto';
+    html.style.overflowX = 'hidden';
+    html.style.overflowY = 'auto';
+    body.style.height = 'auto';
+    body.style.overflowX = 'hidden';
+    body.style.overflowY = 'auto';
+
+    return () => {
+      html.style.height = previousStyles.htmlHeight;
+      html.style.overflowX = previousStyles.htmlOverflowX;
+      html.style.overflowY = previousStyles.htmlOverflowY;
+      body.style.height = previousStyles.bodyHeight;
+      body.style.overflowX = previousStyles.bodyOverflowX;
+      body.style.overflowY = previousStyles.bodyOverflowY;
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
     const accessToken = window.location.hash.slice(1).trim();
     const fail = message => {

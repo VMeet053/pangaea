@@ -1176,12 +1176,12 @@ export default function LeadDetail() {
         const latestDocuments = await axios.get(`/api/documents/lead/${id}`);
         latestAgreementDoc = latestDocuments.data.find(item => item._id === agreementDoc._id) || agreementDoc;
         if (latestAgreementDoc.manualSigning?.status === 'completed') {
-          await fetchData();
+          setDocuments(latestDocuments.data);
           alert('This agreement is already fully signed. Open the signed PDF from the document list.');
           return;
         }
         if (latestAgreementDoc.manualSigning?.status === 'pending_owner') {
-          await fetchData();
+          setDocuments(latestDocuments.data);
           setManualSigningKind(kind);
           return;
         }
@@ -1189,7 +1189,8 @@ export default function LeadDetail() {
       const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start`);
       if (data.manualRequired) {
         const invite = await axios.post(`/api/digio/lead/${id}/${kind}/manual/send-link`);
-        await fetchData();
+        const refreshedDocuments = await axios.get(`/api/documents/lead/${id}`);
+        setDocuments(refreshedDocuments.data);
         if (invite.data.emailSent) {
           alert(`Secure signing link sent to ${invite.data.recipientEmail}. The client must sign first. After that, countersign here in the CRM.`);
         } else {
