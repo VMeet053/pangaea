@@ -85,13 +85,15 @@ const LINK_GROUPS = [
 
 export default function UsefulLinks() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState('');
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredLinks = LINK_GROUPS.flatMap(group => {
+  const activeGroups = selectedGroup ? LINK_GROUPS.filter(group => group.title === selectedGroup) : LINK_GROUPS;
+  const filteredLinks = activeGroups.flatMap(group => {
     const groupMatches = normalizedQuery && group.title.toLowerCase().includes(normalizedQuery);
     const links = groupMatches ? group.links : group.links.filter(item => `${item.name} ${item.url}`.toLowerCase().includes(normalizedQuery));
     return links.map(item => ({ ...item, groupTitle: group.title }));
   });
-  const pagination = useClientPagination(filteredLinks, 12, normalizedQuery);
+  const pagination = useClientPagination(filteredLinks, 12, `${selectedGroup}:${normalizedQuery}`);
   const visibleGroups = pagination.pageItems.reduce((groups, item) => {
     let group = groups.find(entry => entry.title === item.groupTitle);
     if (!group) { group = { title: item.groupTitle, links: [] }; groups.push(group); }
@@ -130,6 +132,34 @@ export default function UsefulLinks() {
           ><X size={15} aria-hidden="true" /></button>}
         </div>
       </header>
+
+      <nav aria-label="Filter useful links by category" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[{ title: '', label: 'All resources', description: 'Browse every category', count: LINK_GROUPS.reduce((total, group) => total + group.links.length, 0) }, ...LINK_GROUPS.map(group => ({ title: group.title, label: group.title, description: 'Open category', count: group.links.length }))].map(category => {
+          const selected = selectedGroup === category.title;
+          return (
+            <button
+              key={category.title || 'all-resources'}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => setSelectedGroup(category.title)}
+              className={`flex min-h-20 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 ${selected ? 'border-sky-700 bg-sky-800 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-800 hover:border-sky-300 hover:bg-sky-50'}`}
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{category.label}</span>
+                <span className={`mt-0.5 block text-xs ${selected ? 'text-sky-100' : 'text-slate-500'}`}>{category.description}</span>
+              </span>
+              <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${selected ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-700'}`}>{category.count}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">{selectedGroup || 'Browse resources'}</h2>
+          <p className="mt-0.5 text-sm text-slate-500">{filteredLinks.length} {filteredLinks.length === 1 ? 'link' : 'links'}{normalizedQuery ? ' matching your search' : ''}</p>
+        </div>
+      </div>
 
       {visibleGroups.length ? visibleGroups.map((group, index) => (
         <section key={group.title} className="space-y-3" aria-labelledby={`useful-links-group-${index}`}>

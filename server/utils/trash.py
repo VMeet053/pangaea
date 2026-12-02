@@ -13,7 +13,7 @@ RESTORABLE_COLLECTIONS = {
     "eoiRecords", "eoiTracking", "eoiTrackingAlerts",
 }
 RESTORABLE_RELATED_COLLECTIONS = {
-    "invoiceLines", "eoiRecords", "eoiTracking", "eoiTrackingAlerts", "eoiNotificationLog", "eoiCalculationHistory",
+    "invoiceLines", "payments", "eoiRecords", "eoiTracking", "eoiTrackingAlerts", "eoiNotificationLog", "eoiCalculationHistory",
 }
 
 
