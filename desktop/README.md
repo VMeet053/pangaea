@@ -1,16 +1,20 @@
 # Pangaea Pathways CRM for Windows
 
-`release/Pangaea Pathways CRM.exe` opens the production CRM in a Chrome app window when Chrome is installed, then falls back to Edge. It uses that browser's profile; sign in to the CRM as usual. The CRM's existing pages, API, integrations, downloads, and permissions remain in place.
+Build `temp/installer-final/Pangaea Pathways CRM Setup.exe` to install the desktop CRM with all web pages bundled in the app. It uses the existing production CRM API for authentication, records, documents, email, payments and integrations, so internet access is required and the CRM database remains on the server.
 
-This is a lightweight online launcher. An internet connection and Microsoft Edge or Google Chrome are required; it does not bundle the CRM database or backend.
+The app serves its bundled frontend locally and securely proxies `/api` requests to the CRM server. The installer creates a Start menu entry and a desktop shortcut. Google account registration opens the trusted CRM page inside the app so Google OAuth continues to use its approved web origin.
 
-Build on Windows with the .NET Framework compiler already installed:
+Build the installer on Windows:
 
 ```powershell
-$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$env:TEMP = Join-Path (Get-Location) 'desktop\temp'
+Set-Location desktop
+$env:TEMP = Join-Path (Get-Location) 'temp'
 $env:TMP = $env:TEMP
+$env:npm_config_cache = Join-Path (Get-Location) '..\.npm-cache'
+$env:LOCALAPPDATA = Join-Path (Get-Location) 'temp\local-appdata'
+$env:ELECTRON_BUILDER_CACHE = Join-Path (Get-Location) 'temp\electron-builder-cache'
 New-Item -ItemType Directory -Force $env:TEMP | Out-Null
-New-Item -ItemType Directory -Force desktop\release | Out-Null
-& $compiler /nologo /target:winexe /platform:anycpu /win32icon:desktop\assets\pangaea.ico /out:"desktop\release\Pangaea Pathways CRM.exe" /reference:System.dll /reference:System.Windows.Forms.dll desktop\launcher.cs
+New-Item -ItemType Directory -Force $env:LOCALAPPDATA,$env:ELECTRON_BUILDER_CACHE | Out-Null
+npm.cmd install --no-audit --no-fund
+npm.cmd run build:win
 ```

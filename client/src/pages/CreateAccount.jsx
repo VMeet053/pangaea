@@ -399,15 +399,21 @@ export default function CreateAccount() {
             </p>
             {isFormValidForSignup() ? (
               <div className="create-account-google-wrapper">
-                <GoogleLogin
-                  onSuccess={handleGoogleSuccess}
-                  onError={() => setError('Google sign-in failed or was cancelled')}
-                  theme="outline"
-                  shape="rectangular"
-                  size="large"
-                  width="340"
-                  text="signup_with"
-                />
+                {window.pangaeaDesktop?.openGoogleAccountCreation ? (
+                  <button type="button" className="create-account-submit" onClick={() => window.pangaeaDesktop.openGoogleAccountCreation().catch(() => setError('Could not open secure Google account setup.'))}>
+                    Continue with Google
+                  </button>
+                ) : (
+                  <GoogleLogin
+                    onSuccess={handleGoogleSuccess}
+                    onError={() => setError('Google sign-in failed or was cancelled')}
+                    theme="outline"
+                    shape="rectangular"
+                    size="large"
+                    width="340"
+                    text="signup_with"
+                  />
+                )}
               </div>
             ) : (
               <div className="create-account-google-warning">

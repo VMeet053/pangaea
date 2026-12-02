@@ -1,0 +1,51 @@
+{
+  "name": "pangaea-pathways-crm-desktop",
+  "version": "1.0.0",
+  "author": "Pangaea Pathways",
+  "private": true,
+  "description": "Installable Windows desktop CRM with bundled web UI and live CRM services",
+  "main": "main.cjs",
+  "scripts": {
+    "build:web": "node scripts/build-web.cjs",
+    "prepare:web": "node scripts/prepare-web.cjs",
+    "build:win": "node scripts/build-web.cjs && node scripts/prepare-web.cjs && node scripts/build-installer.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.pangaea.pathways.crm",
+    "productName": "Pangaea Pathways CRM",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "web/**/*"
+    ],
+    "directories": {
+    "output": "temp/installer-final"
+    },
+    "artifactName": "Pangaea Pathways CRM Setup.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/pangaea.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Pangaea Pathways CRM",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

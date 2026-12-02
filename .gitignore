@@ -19,6 +19,12 @@ server/Dockerfile
 # Dependencies and build artifacts
 client/node_modules/
 client/dist/
+desktop/node_modules/
+desktop/temp/
+desktop/web/
+desktop/release/*.exe
+desktop/release/win-unpacked/
+desktop/release/win-unpacked.tmp/
 
 # Local databases, uploads, and logs
 mongodb_data/
