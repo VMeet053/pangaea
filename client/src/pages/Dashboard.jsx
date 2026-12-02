@@ -148,39 +148,6 @@ export default function Dashboard() {
 
   return (
     <div className="dashboard-container">
-      {/* Redesigned Welcomer Card */}
-      <div className="dashboard-welcome-card">
-        {/* Decorative background glow circles */}
-        <div className="dashboard-welcome-bg-glow-1"></div>
-        <div className="dashboard-welcome-bg-glow-2"></div>
-
-        <div className="dashboard-welcome-content">
-          <div className="dashboard-welcome-text-section">
-            <div className="dashboard-welcome-session-badge">
-              <span className="dashboard-welcome-session-dot"></span>
-              Workspace Session Active
-            </div>
-            <h2 className="dashboard-welcome-title">Welcome back, {user?.name}</h2>
-            <p className="dashboard-welcome-subtitle">
-              Manage leads, track visa applications, and monitor team performance metrics on your dashboard.
-            </p>
-          </div>
-
-          <div className="dashboard-welcome-stats-section">
-            <div className="dashboard-welcome-stat-pill">
-              <span className="dashboard-welcome-stat-pill-label">Role</span>
-              <span className="dashboard-welcome-stat-pill-val">{roleLabel}</span>
-            </div>
-            <div className="dashboard-welcome-stat-pill">
-              <span className="dashboard-welcome-stat-pill-label">Access Level</span>
-              <span className="dashboard-welcome-stat-pill-val">
-                {user?.role === 'CEO' || isMasterAdmin ? 'Global Access' : `Scope: ${user?.country || 'Local'}`}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* 5-Column Stat Cards Grid */}
       <div className="dashboard-stats-grid">
 

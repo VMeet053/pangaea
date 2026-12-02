@@ -33,6 +33,13 @@ const SHORTCUTS = [
 export default function Layout() {
   const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission, accessibleBranches, activeBranchId, switchActiveBranch } = useAuth();
   const location = useLocation();
+  const pageTitle = location.pathname === '/dashboard'
+    ? 'Welcome back, Pangaea Pathways'
+    : isMasterAdmin && location.pathname === '/access-control'
+      ? 'Roles & Users'
+      : location.pathname.startsWith('/eoi')
+        ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` - ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}`
+        : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
@@ -501,7 +508,7 @@ export default function Layout() {
               <Menu size={24} />
             </button>
             <h2 className="layout-header-title">
-              {isMasterAdmin && location.pathname === '/access-control' ? 'Roles & Users' : location.pathname.startsWith('/eoi') ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` · ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}` : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard'}
+              {pageTitle}
             </h2>
           </div>
           <div className="layout-header-right">
