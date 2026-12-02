@@ -281,11 +281,9 @@ export default function MasterAdmin() {
   ];
 
   return <div className="mx-auto max-w-7xl space-y-5 pb-10">
-    <header className="rounded-2xl bg-slate-900 px-6 py-6 text-white shadow-sm sm:px-8">
-      <div className="flex items-start gap-4">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-emerald-500/20 text-emerald-300"><LockKeyhole size={24} /></span>
-        <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-300">Master Admin</p><h1 className="mt-1 text-2xl font-bold">Access Control</h1><p className="mt-2 max-w-3xl text-sm text-slate-300">Choose one user and grant only the modules and actions needed for that login. The existing CEO account stays unchanged.</p></div>
-      </div>
+    <header className="flex flex-col gap-3 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><LockKeyhole size={22} /></span>
+      <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Master Admin</p><h1 className="mt-0.5 text-2xl font-bold text-slate-900">Access Control</h1><p className="mt-1 max-w-3xl text-sm text-slate-600">Choose one user and grant only the modules and actions needed for that login. The existing CEO account stays unchanged.</p></div>
     </header>
 
     {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><AlertCircle size={18} className="mt-0.5 shrink-0" />{error}</div>}
@@ -328,8 +326,8 @@ export default function MasterAdmin() {
                 const selectedCount = module.actions.filter(action => roleForm.permissions[module.key]?.[action]).length;
                 const allSelected = selectedCount === module.actions.length;
                 return <tr key={module.key} className="hover:bg-slate-50/70">
-                  <th className="whitespace-nowrap px-4 py-2.5 text-left font-semibold text-slate-800"><label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" aria-label={`Select all ${module.label} permissions`} checked={allSelected} onChange={event => setModulePermissions(module, event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600" />{module.label}</label></th>
-                  {PERMISSION_ACTIONS.map(action => <td key={action.key} className="px-2 py-2.5 text-center"><input type="checkbox" aria-label={`${module.label} ${action.label}`} checked={Boolean(roleForm.permissions[module.key]?.[action.key])} disabled={!module.actions.includes(action.key)} onChange={event => setPermission(module.key, action.key, event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 disabled:cursor-not-allowed disabled:opacity-20" /></td>)}
+                  <th className="whitespace-nowrap px-4 py-2.5 text-left font-semibold text-slate-800"><label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" aria-label={`Select all ${module.label} permissions`} checked={allSelected} onChange={event => setModulePermissions(module, event.target.checked)} className="h-4 w-4 rounded border-slate-300 accent-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2" />{module.label}</label></th>
+                  {PERMISSION_ACTIONS.map(action => <td key={action.key} className="px-2 py-2.5 text-center"><input type="checkbox" aria-label={`${module.label} ${action.label}`} checked={Boolean(roleForm.permissions[module.key]?.[action.key])} disabled={!module.actions.includes(action.key)} onChange={event => setPermission(module.key, action.key, event.target.checked)} className="h-4 w-4 rounded border-slate-300 accent-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-20" /></td>)}
                 </tr>;
               })}
             </tbody>
@@ -350,7 +348,7 @@ export default function MasterAdmin() {
 
     {activeTab === 'users' && showCreateForm && <form onSubmit={createAccount} className="max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">Create login</h2><p className="mt-1 text-sm text-slate-500">Set the employee’s email and password, then assign a saved access role.</p></div><button type="button" onClick={() => setShowCreateForm(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button></div>
-      {canCreateMasterAdmin && <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><input type="checkbox" checked={accountForm.masterAdmin} onChange={event => setAccountForm(current => ({ ...current, masterAdmin: event.target.checked }))} className="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-700 focus:ring-amber-600" /><span><strong>Give this login full CRM access (Master Admin)</strong><span className="mt-1 block text-xs text-amber-800">Enable this to create the login without a custom role. The CEO account stays unchanged.</span></span></label>}
+      {canCreateMasterAdmin && <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><input type="checkbox" checked={accountForm.masterAdmin} onChange={event => setAccountForm(current => ({ ...current, masterAdmin: event.target.checked }))} className="mt-0.5 h-4 w-4 rounded border-amber-400 accent-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2" /><span><strong>Give this login full CRM access (Master Admin)</strong><span className="mt-1 block text-xs text-amber-800">Enable this to create the login without a custom role. The CEO account stays unchanged.</span></span></label>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Full name</span><input required value={accountForm.name} onChange={event => setAccountForm(current => ({ ...current, name: event.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
         <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Login email</span><input required type="email" value={accountForm.email} onChange={event => setAccountForm(current => ({ ...current, email: event.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
