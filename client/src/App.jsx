@@ -5,6 +5,8 @@ import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Leads from './pages/Leads';
+import ClientLeads from './pages/ClientLeads';
+import ClientLeadReview from './pages/ClientLeadReview';
 import NewLead from './pages/NewLead';
 import LeadDetail from './pages/LeadDetail';
 import EditLead from './pages/EditLead';
@@ -46,6 +48,8 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/client-leads" element={<ClientLeads />} />
+              <Route path="/client-leads/:submissionId" element={<ClientLeadReview />} />
               <Route path="/admissions" element={<Admissions />} />
               <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />

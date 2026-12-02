@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { hasPermission as checkPermission } from './accessPermissions';
 
 const AuthContext = createContext(null);
 
@@ -96,6 +97,7 @@ export const AuthProvider = ({ children }) => {
         isHR,
         isBranchAdmin,
         canEditLeads,
+        hasPermission: (module, action = 'list') => checkPermission(user, module, action),
         canCreateAccounts,
         canManageDirectors,
         canManageBranchAdmins,
