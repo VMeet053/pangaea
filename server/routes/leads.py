@@ -1584,7 +1584,9 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
         })
 
     serialized["relatedLeads"] = related_leads
-    return serialized
+    # Related service summaries are assembled after the lead serializer and may
+    # contain legacy BSON values (for example ObjectIds in old service fields).
+    return _json_safe(serialized)
 
 
 @router.post("/{lead_id}/send-reminder")
