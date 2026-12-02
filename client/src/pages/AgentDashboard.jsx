@@ -203,7 +203,7 @@ const AgentDashboard = () => {
       
       {activeTab === 'pipeline' ? (
         <div>
-        <div className="flex space-x-4 md:space-x-6 overflow-x-auto pb-8 snap-x snap-mandatory">
+        <div className="grid grid-cols-1 gap-5 pb-8 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {KANBAN_STAGES.map(stage => {
                // Keep every case visible in its saved stage, including older approvals.
              const stageCases = cases.filter(c => {
@@ -218,8 +218,8 @@ const AgentDashboard = () => {
              });
              
              return (
-            <div key={stage} className="snap-center snap-always min-w-[280px] sm:min-w-[340px] w-[280px] sm:w-[340px] flex flex-col h-[65vh] md:h-[75vh]">
-              <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/60 p-4 sm:p-5 flex flex-col h-full">
+            <div key={stage} className="min-w-0 min-h-[280px] flex flex-col sm:min-h-[320px]">
+              <div className="min-w-0 min-h-[280px] max-h-[70vh] bg-white/80 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/60 p-4 sm:p-5 flex flex-col h-full sm:min-h-[320px]">
                 <div className="flex justify-between items-center mb-5 pb-4 border-b border-slate-100">
                   <h2 className="font-bold text-lg text-slate-700 tracking-wide">{stage}</h2>
                   <span className="bg-gradient-to-r from-blue-100 to-indigo-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full shadow-inner">
@@ -227,7 +227,7 @@ const AgentDashboard = () => {
                   </span>
                 </div>
                 
-                <div className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
+                <div className="min-h-0 flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
                   {stageCases.map(caseItem => (
                     <div 
                       key={caseItem.trackingId} 
