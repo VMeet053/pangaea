@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FileText, ShieldCheck } from 'lucide-react';
 import axios from 'axios';
 import { PlacementControls, SignaturePad } from '../components/ManualAgreementSignatureModal';
@@ -14,9 +14,34 @@ export default function SharedManualAgreement() {
   const [placement, setPlacement] = useState({ xOffset: 0, yOffset: 0, scale: 1 });
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [pdfLoading, setPdfLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [pdfError, setPdfError] = useState('');
+
+  const loadAgreementPdf = useCallback(async (accessToken, isActive = () => true) => {
+    setPdfLoading(true);
+    setPdfError('');
+    try {
+      const { data } = await axios.get('/api/digio/manual/public/pdf', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        responseType: 'blob',
+      });
+      const nextUrl = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
+      if (!isActive()) {
+        URL.revokeObjectURL(nextUrl);
+        return;
+      }
+      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
+      pdfUrlRef.current = nextUrl;
+      setPdfUrl(nextUrl);
+    } catch {
+      if (isActive()) setPdfError('The agreement preview could not be loaded. Retry to try again.');
+    } finally {
+      if (isActive()) setPdfLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -63,14 +88,11 @@ export default function SharedManualAgreement() {
 
     const headers = { Authorization: `Bearer ${accessToken}` };
     setToken(accessToken);
-    Promise.all([
-      axios.get('/api/digio/manual/public', { headers }),
-      axios.get('/api/digio/manual/public/pdf', { headers, responseType: 'blob' }),
-    ]).then(([details, pdf]) => {
+    loadAgreementPdf(accessToken, () => active);
+    axios.get('/api/digio/manual/public', { headers }).then(details => {
       if (!active) return;
-      pdfUrlRef.current = URL.createObjectURL(new Blob([pdf.data], { type: 'application/pdf' }));
       setAgreement(details.data);
-      setPdfUrl(pdfUrlRef.current);
+      setLoading(false);
     }).catch(requestError => {
       const status = requestError.response?.status;
       fail(status === 410
@@ -85,7 +107,7 @@ export default function SharedManualAgreement() {
       if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
       pdfUrlRef.current = '';
     };
-  }, []);
+  }, [loadAgreementPdf]);
 
   const submit = async event => {
     event.preventDefault();
@@ -99,12 +121,8 @@ export default function SharedManualAgreement() {
         clientConfirmed: confirmed,
         clientPlacement: placement,
       }, { headers });
-      const pdf = await axios.get('/api/digio/manual/public/pdf', { headers, responseType: 'blob' });
-      const nextUrl = URL.createObjectURL(new Blob([pdf.data], { type: 'application/pdf' }));
-      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
-      pdfUrlRef.current = nextUrl;
-      setPdfUrl(nextUrl);
       setAgreement(current => ({ ...current, status: data.status }));
+      loadAgreementPdf(token);
     } catch (requestError) {
       setError(requestError.response?.data?.detail || requestError.message || 'Could not save your signature. Please try again.');
     } finally {
@@ -120,11 +138,7 @@ export default function SharedManualAgreement() {
       const headers = { Authorization: `Bearer ${token}` };
       const { data } = await axios.get('/api/digio/manual/public', { headers });
       setAgreement(data);
-      const pdf = await axios.get('/api/digio/manual/public/pdf', { headers, responseType: 'blob' });
-      const nextUrl = URL.createObjectURL(new Blob([pdf.data], { type: 'application/pdf' }));
-      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
-      pdfUrlRef.current = nextUrl;
-      setPdfUrl(nextUrl);
+      loadAgreementPdf(token);
     } catch (requestError) {
       setError(requestError.response?.data?.detail || 'Could not refresh signing status. Please try again.');
     } finally {
@@ -164,7 +178,9 @@ export default function SharedManualAgreement() {
             <div className="flex justify-end border-t border-slate-200 pt-4"><button type="submit" disabled={!signature || !confirmed || saving} className="rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50">{saving ? 'Saving your signature…' : 'Submit my signature'}</button></div>
           </form>}
 
-          {pdfUrl && <section className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-200 px-4 py-3"><h3 className="text-sm font-semibold text-slate-800">Agreement PDF</h3></div><iframe title="Agreement PDF" src={`${pdfUrl}#toolbar=0`} className="h-[55vh] min-h-80 w-full border-0 sm:h-[68vh]" /></section>}
+          {pdfLoading && !pdfUrl && <section className="mb-4 flex min-h-24 items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500" role="status">Loading agreement preview…</section>}
+          {pdfError && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert"><span>{pdfError}</span><button type="button" onClick={() => loadAgreementPdf(token)} disabled={pdfLoading} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 disabled:opacity-50">{pdfLoading ? 'Retrying…' : 'Retry PDF'}</button></div>}
+          {pdfUrl && <section className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><h3 className="text-sm font-semibold text-slate-800">Agreement PDF</h3>{pdfLoading && <span className="text-xs text-slate-500" role="status">Refreshing…</span>}</div><iframe title="Agreement PDF" src={`${pdfUrl}#toolbar=0`} className="h-[55vh] min-h-80 w-full border-0 sm:h-[68vh]" /></section>}
         </>}
       </div>
     </main>
