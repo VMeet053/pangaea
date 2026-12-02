@@ -73,6 +73,10 @@ class AccessUserUpdate(BaseModel):
         return value
 
 
+class AccessUserPermissions(BaseModel):
+    permissions: dict
+
+
 def _require_master_admin(user):
     if not is_separate_master_admin(user):
         raise HTTPException(status_code=403, detail="Master Admin access is required.")
@@ -369,3 +373,67 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
         update["$unset"] = unset
     db.users.update_one({"_id": target_id}, update)
     return {"message": "Account access updated."}
+
+
+@router.patch("/users/{user_id}/permissions")
+def update_user_permissions(user_id: str, payload: AccessUserPermissions, current_user=Depends(get_current_user)):
+    _require_master_admin(current_user)
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    target_id = ObjectId(user_id)
+    target = db.users.find_one({"_id": target_id})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if target_id == current_user["_id"]:
+        raise HTTPException(status_code=400, detail="Manage your own account from Profile.")
+    if target.get("role") in {"CEO", "MASTER_ADMIN"} or target.get("systemRole") == "MASTER_ADMIN":
+        raise HTTPException(status_code=403, detail="This account's access is managed separately.")
+
+    base_role = target.get("role")
+    if base_role not in BASE_ROLES:
+        raise HTTPException(status_code=400, detail="This user does not have a supported account role.")
+    permissions = normalize_permissions(payload.permissions)
+    now = datetime.now(timezone.utc)
+    existing_role = None
+    current_role_id = target.get("accessRoleId")
+    if isinstance(current_role_id, ObjectId):
+        existing_role = db.accessRoles.find_one({"_id": current_role_id})
+
+    current_role_users = db.users.count_documents({"accessRoleId": current_role_id}) if current_role_id else 0
+    role_is_individual = bool(
+        existing_role
+        and (
+            existing_role.get("ownerUserId") == target_id
+            or (current_role_users <= 1 and "individual access" in str(existing_role.get("name", "")).casefold())
+        )
+    )
+    if role_is_individual:
+        role_id = existing_role["_id"]
+        role_name = existing_role.get("name") or f"{target.get('name') or target.get('email', 'User')} - Individual access"
+        db.accessRoles.update_one({"_id": role_id}, {"$set": {
+            "baseRole": base_role,
+            "permissions": permissions,
+            "ownerUserId": target_id,
+            "updatedAt": now,
+        }})
+    else:
+        user_label = str(target.get("name") or target.get("email") or "User").strip()
+        suffix = f" - Individual access ({str(target_id)[-6:]})"
+        role_name = f"{user_label[:max(2, 60 - len(suffix))]}{suffix}"
+        role_id = db.accessRoles.insert_one({
+            "name": role_name,
+            "baseRole": base_role,
+            "permissions": permissions,
+            "ownerUserId": target_id,
+            "createdAt": now,
+            "updatedAt": now,
+        }).inserted_id
+
+    db.users.update_one({"_id": target_id}, {"$set": {
+        "accessRoleId": role_id,
+        "accessRoleName": role_name,
+        "permissions": permissions,
+        "updatedAt": now,
+    }})
+    return {"message": "Individual permissions saved for this user.", "userId": str(target_id), "accessRoleId": str(role_id)}
