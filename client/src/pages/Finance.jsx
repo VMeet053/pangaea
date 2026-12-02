@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { CircleDollarSign, Clock3, Download, Landmark, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const COUNTRY_LABELS = {
   au: 'Australia', aus: 'Australia', australia: 'Australia',
@@ -41,6 +42,7 @@ export default function Finance() {
   const filteredInvoices = selectedCountry
     ? invoices.filter(invoice => countryKey(invoiceCountry(invoice)) === countryKey(selectedCountry))
     : invoices;
+  const pagination = useClientPagination(filteredInvoices, 10, selectedCountry);
   const activeInvoices = filteredInvoices.filter(invoice => invoice.status !== 'VOID');
   const summarize = valueFor => activeInvoices.reduce((totals, invoice) => {
     const currency = String(invoice.currency || 'AUD').toUpperCase();
@@ -168,7 +170,7 @@ export default function Finance() {
               ) : filteredInvoices.length === 0 ? (
                 <tr><td colSpan="6" className="px-6 py-4 text-center text-slate-500">{selectedCountry ? `No invoices found for ${selectedCountry}.` : 'No invoices found.'}</td></tr>
               ) : (
-                filteredInvoices.map(inv => (
+                pagination.pageItems.map(inv => (
                   <tr key={inv._id} tabIndex={0} aria-label={"Open invoice " + inv.number} onClick={() => openInvoice(inv._id)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openInvoice(inv._id); } }} className="hover:bg-sky-50 focus:bg-sky-50 cursor-pointer transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-sky-700">
                       <a href={invoiceUrl(inv._id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{inv.number}</a>
@@ -201,6 +203,7 @@ export default function Finance() {
             </tbody>
           </table>
         </div>
+        {!loading && !error && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Bell, Check, Clock3, Megaphone, Plus, Send, Users, X } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const ROLE_LABELS = {
   CEO: 'CEO',
@@ -52,6 +53,7 @@ export default function Announcements() {
   }, []);
 
   const unreadCount = announcements.filter(item => !item.isRead).length;
+  const announcementPagination = useClientPagination(announcements, 10);
 
   const handleCreate = async event => {
     event.preventDefault();
@@ -193,7 +195,7 @@ export default function Announcements() {
           </div>
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
-            {announcements.map(announcement => (
+            {announcementPagination.pageItems.map(announcement => (
               <article key={announcement._id} className={`rounded-2xl border bg-white p-5 shadow-sm transition ${announcement.isRead ? 'border-slate-200' : 'border-sky-200 ring-1 ring-sky-100'}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -221,6 +223,7 @@ export default function Announcements() {
             ))}
           </div>
         )}
+        {!loading && !loadError && announcements.length > 0 && <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><PaginationControls {...announcementPagination} onPageChange={announcementPagination.setPage} loading={loading} /></div>}
       </section>
     </div>
   );

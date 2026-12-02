@@ -3,6 +3,7 @@ import axios from 'axios';
 import { BookOpen, Building2, Clock3, GraduationCap, MapPin, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { COURSE_CATALOG, COURSE_NAME_SET } from '../data/courseCatalog';
 import { campusLocation, campusNameForCourse } from '../lib/collegeCampus';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const CUSTOM_COURSE = '__custom_course__';
 
@@ -310,6 +311,7 @@ export default function CollegesCourses() {
       ...(college.courses || []).flatMap(course => [course.courseName, course.campus]),
     ].join(' ').toLocaleLowerCase().includes(query));
   }, [savedColleges, search]);
+  const collegePagination = useClientPagination(filteredSavedColleges, 10, search);
 
   return <div className="mx-auto max-w-7xl space-y-6 pb-10">
     <header className="relative isolate overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-900 via-slate-800 to-sky-950 px-5 py-6 shadow-sm sm:px-7 sm:py-7">
@@ -359,7 +361,7 @@ export default function CollegesCourses() {
 
       <div className="space-y-4 bg-slate-50/60 p-3 sm:p-4">
         {loading && !savedColleges.length ? <div className="space-y-3" aria-label="Loading colleges">{[0, 1].map(item => <div key={item} className="animate-pulse overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="h-20 border-b border-slate-100 bg-slate-50" /><div className="space-y-3 p-4"><div className="h-3 w-1/3 rounded bg-slate-100" /><div className="h-3 w-full rounded bg-slate-100" /></div></div>)}</div>
-          : filteredSavedColleges.length ? filteredSavedColleges.map(college => <article key={college._id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition duration-200 hover:border-slate-300 hover:shadow-md">
+          : filteredSavedColleges.length ? collegePagination.pageItems.map(college => <article key={college._id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition duration-200 hover:border-slate-300 hover:shadow-md">
             <header className="flex flex-col gap-4 border-b border-slate-100 bg-gradient-to-r from-white to-slate-50/80 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <div className="flex min-w-0 items-start gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-100"><Building2 size={20} strokeWidth={1.8} /></div>
@@ -390,6 +392,7 @@ export default function CollegesCourses() {
             <p className="mx-auto mt-1.5 max-w-md text-sm leading-6 text-slate-500">{savedColleges.length ? 'Try a different college, course or campus search.' : 'Add a college with its campuses, available courses and fee details to keep everything in one place.'}</p>
             {!savedColleges.length && <button type="button" onClick={() => setAddCollegeOpen(true)} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 focus:outline-none focus:ring-4 focus:ring-sky-200"><Plus size={16} />Add your first college</button>}
           </div>}
+        {!loading && filteredSavedColleges.length > 0 && <PaginationControls {...collegePagination} onPageChange={collegePagination.setPage} loading={loading} />}
       </div>
     </section>
 

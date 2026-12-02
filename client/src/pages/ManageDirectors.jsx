@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Globe, Users, UserCheck, UserX, AlertCircle, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageDirectors.css';
 
 export default function ManageDirectors() {
@@ -52,15 +53,6 @@ export default function ManageDirectors() {
     setTimeout(() => setActionMsg({ type: '', text: '' }), 4000);
   };
 
-  if (!isCEO) {
-    return (
-      <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
-        <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
-        <h2>CEO Access Required</h2>
-      </div>
-    );
-  }
-
   // Extract unique countries
   const countries = Array.from(new Set(directors.map(d => d.country).filter(Boolean))).sort();
 
@@ -78,9 +70,19 @@ export default function ManageDirectors() {
     
     return matchesSearch && matchesStatus && matchesCountry;
   });
+  const directorPagination = useClientPagination(filteredDirectors, 10, JSON.stringify([searchTerm, statusFilter, countryFilter]));
+
+  if (!isCEO) {
+    return (
+      <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
+        <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
+        <h2>CEO Access Required</h2>
+      </div>
+    );
+  }
 
   // Group by country
-  const byCountry = filteredDirectors.reduce((acc, d) => {
+  const byCountry = directorPagination.pageItems.reduce((acc, d) => {
     const c = d.country || 'Unassigned';
     if (!acc[c]) acc[c] = [];
     acc[c].push(d);
@@ -158,7 +160,8 @@ export default function ManageDirectors() {
           <p>No directors match your filters.</p>
         </div>
       ) : (
-        Object.entries(byCountry).map(([country, dirs]) => (
+        <>
+        {Object.entries(byCountry).map(([country, dirs]) => (
           <div key={country} className="manage-directors-country-group">
             <div className="manage-directors-country-header">
               <span className="manage-directors-country-emoji">🌍</span>
@@ -217,7 +220,9 @@ export default function ManageDirectors() {
               ))}
             </div>
           </div>
-        ))
+        ))}
+        <PaginationControls {...directorPagination} onPageChange={directorPagination.setPage} />
+        </>
       )}
     </div>
   );

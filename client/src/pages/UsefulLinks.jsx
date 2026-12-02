@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ExternalLink, Link2, Mail, Search, X } from 'lucide-react';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const LINK_GROUPS = [
   {
@@ -85,15 +86,18 @@ const LINK_GROUPS = [
 export default function UsefulLinks() {
   const [searchQuery, setSearchQuery] = useState('');
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleGroups = LINK_GROUPS.map(group => {
+  const filteredLinks = LINK_GROUPS.flatMap(group => {
     const groupMatches = normalizedQuery && group.title.toLowerCase().includes(normalizedQuery);
-    return {
-      ...group,
-      links: groupMatches
-        ? group.links
-        : group.links.filter(item => `${item.name} ${item.url}`.toLowerCase().includes(normalizedQuery)),
-    };
-  }).filter(group => group.links.length > 0);
+    const links = groupMatches ? group.links : group.links.filter(item => `${item.name} ${item.url}`.toLowerCase().includes(normalizedQuery));
+    return links.map(item => ({ ...item, groupTitle: group.title }));
+  });
+  const pagination = useClientPagination(filteredLinks, 12, normalizedQuery);
+  const visibleGroups = pagination.pageItems.reduce((groups, item) => {
+    let group = groups.find(entry => entry.title === item.groupTitle);
+    if (!group) { group = { title: item.groupTitle, links: [] }; groups.push(group); }
+    group.links.push(item);
+    return groups;
+  }, []);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -153,6 +157,7 @@ export default function UsefulLinks() {
       )) : <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500" role="status">
         No useful links found for “{searchQuery.trim()}”.
       </p>}
+      {filteredLinks.length > 0 && <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><PaginationControls {...pagination} onPageChange={pagination.setPage} /></div>}
     </div>
   );
 }

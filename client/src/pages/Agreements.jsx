@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Upload, FileText } from 'lucide-react';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 export default function Agreements() {
   const [agreements, setAgreements] = useState([]);
   const [regionFilter, setRegionFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [uploadData, setUploadData] = useState({ region: 'Canada', kind: 'University' });
+  const agreementPagination = useClientPagination(agreements, 10, regionFilter);
 
   useEffect(() => {
     fetchAgreements();
@@ -89,8 +91,9 @@ export default function Agreements() {
         ) : agreements.length === 0 ? (
           <p className="text-sm text-slate-500 py-4">No agreements found.</p>
         ) : (
+          <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {agreements.map(a => (
+            {agreementPagination.pageItems.map(a => (
               <div key={a._id} className="border border-sky-100 rounded-lg p-4 bg-slate-50 flex items-start space-x-3">
                 <FileText className="w-8 h-8 text-sky-600 mt-1 flex-shrink-0" />
                 <div className="flex-1 overflow-hidden">
@@ -104,6 +107,8 @@ export default function Agreements() {
               </div>
             ))}
           </div>
+          <PaginationControls {...agreementPagination} onPageChange={agreementPagination.setPage} loading={loading} />
+          </>
         )}
       </div>
     </div>

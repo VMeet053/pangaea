@@ -6,6 +6,7 @@ import {
   Filter, User, Clock, Link2, X, CheckCircle, ClipboardList 
 } from 'lucide-react';
 import { format, isBefore, startOfDay, parseISO } from 'date-fns';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 export default function Tasks() {
   const { user } = useAuth();
@@ -188,6 +189,7 @@ export default function Tasks() {
   };
 
   const filteredTasks = getFilteredTasks();
+  const taskPagination = useClientPagination(filteredTasks, 12, JSON.stringify([activeTab, searchTerm, statusFilter, priorityFilter]));
 
   return (
     <div className="space-y-6">
@@ -296,8 +298,9 @@ export default function Tasks() {
           <p className="text-sm text-slate-400 mt-1 max-w-sm mx-auto">There are no tasks matching the selected filters, or no tasks have been assigned yet.</p>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredTasks.map((task) => {
+          {taskPagination.pageItems.map((task) => {
             const completed = task.completedAt !== null;
             const overdue = isOverdue(task);
             
@@ -386,6 +389,8 @@ export default function Tasks() {
             );
           })}
         </div>
+        <PaginationControls {...taskPagination} onPageChange={taskPagination.setPage} loading={loading} />
+        </>
       )}
 
       {/* Create Task Modal */}

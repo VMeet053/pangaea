@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Building2, Plus, Globe, MapPin, Trash2, Pencil, AlertCircle, CheckCircle, X, Search } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageBranches.css';
 
 const COUNTRIES_FALLBACK = [
@@ -154,16 +155,6 @@ export default function ManageBranches() {
     setTimeout(() => setActionMsg({ type: '', text: '' }), 4000);
   };
 
-  if (!isCEO && !isDirector) {
-    return (
-      <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
-        <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
-        <h2>Access Denied</h2>
-        <p>Only CEOs and Directors can manage branches.</p>
-      </div>
-    );
-  }
-
   const uniqueCountries = Array.from(new Set(branches.map(b => b.country).filter(Boolean))).sort();
 
   const filtered = branches.filter(b => {
@@ -174,6 +165,17 @@ export default function ManageBranches() {
     const matchesCountry = countryFilter === 'all' || b.country === countryFilter;
     return matchesSearch && matchesCountry;
   });
+  const branchPagination = useClientPagination(filtered, 10, JSON.stringify([searchTerm, countryFilter]));
+
+  if (!isCEO && !isDirector) {
+    return (
+      <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
+        <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
+        <h2>Access Denied</h2>
+        <p>Only CEOs and Directors can manage branches.</p>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -333,8 +335,9 @@ export default function ManageBranches() {
           <p>{branches.length === 0 ? 'No branches yet. Click "Add Branch" to create the first one.' : 'No branches match your search.'}</p>
         </div>
       ) : (
+        <>
         <div className="mb-grid">
-          {filtered.map(branch => (
+          {branchPagination.pageItems.map(branch => (
             <div key={branch._id} className="mb-card">
               <div className="mb-card-left">
                 <div className="mb-card-avatar">
@@ -376,6 +379,8 @@ export default function ManageBranches() {
             </div>
           ))}
         </div>
+        <PaginationControls {...branchPagination} onPageChange={branchPagination.setPage} />
+        </>
       )}
     </div>
   );

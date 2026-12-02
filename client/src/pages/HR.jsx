@@ -6,6 +6,7 @@ import {
   Search, ShieldAlert, HeartHandshake, User, Check, X, FileText 
 } from 'lucide-react';
 import { format, differenceInMinutes, parseISO } from 'date-fns';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 export default function HR() {
   const { user, resourceCache } = useAuth();
@@ -108,6 +109,8 @@ export default function HR() {
     l.userName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     l.reason?.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const attendancePagination = useClientPagination(filteredAttendance, 10, `attendance:${searchTerm}`);
+  const leavePagination = useClientPagination(filteredLeaves, 10, `leave:${searchTerm}`);
 
   return (
     <div className="space-y-6">
@@ -207,6 +210,7 @@ export default function HR() {
               <p className="text-sm font-semibold">No attendance records found</p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-100 text-sm">
                 <thead className="bg-slate-50 text-slate-700">
@@ -221,7 +225,7 @@ export default function HR() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-600 bg-white">
-                  {filteredAttendance.map((rec) => (
+                  {attendancePagination.pageItems.map((rec) => (
                     <tr key={rec._id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-6 py-4 font-semibold text-slate-800 flex items-center gap-2">
                         <div className="w-7 h-7 bg-sky-100 text-sky-800 rounded-full flex items-center justify-center text-xs font-bold uppercase">
@@ -277,6 +281,8 @@ export default function HR() {
                 </tbody>
               </table>
             </div>
+            <PaginationControls {...attendancePagination} onPageChange={attendancePagination.setPage} loading={loading} />
+            </>
           )
         ) : (
           /* Leave Section */
@@ -286,6 +292,7 @@ export default function HR() {
               <p className="text-sm font-semibold">No leave requests found</p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-100 text-sm">
                 <thead className="bg-slate-50 text-slate-700">
@@ -299,7 +306,7 @@ export default function HR() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-600 bg-white">
-                  {filteredLeaves.map((leave) => (
+                  {leavePagination.pageItems.map((leave) => (
                     <tr key={leave._id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-6 py-4 font-semibold text-slate-800 flex items-center gap-2">
                         <div className="w-7 h-7 bg-rose-100 text-rose-800 rounded-full flex items-center justify-center text-xs font-bold uppercase">
@@ -354,6 +361,8 @@ export default function HR() {
                 </tbody>
               </table>
             </div>
+            <PaginationControls {...leavePagination} onPageChange={leavePagination.setPage} loading={loading} />
+            </>
           )
         )}
       </div>

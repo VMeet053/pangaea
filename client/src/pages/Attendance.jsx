@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Clock, Calendar as CalendarIcon, CheckCircle, XCircle, LogIn, Zap, Coffee } from 'lucide-react';
 import { format } from 'date-fns';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const SOURCE_LABELS = {
   login: { label: 'Auto (Login)', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
@@ -52,6 +53,7 @@ export default function Attendance() {
   const totalBreakTime = breaks.reduce((total, pause) => total + breakDuration(pause), 0);
 
   const [leaveForm, setLeaveForm] = useState({ startDate: '', endDate: '', reason: '' });
+  const leavePagination = useClientPagination(leaves, 10);
 
   useEffect(() => {
     fetchHRData();
@@ -347,7 +349,7 @@ export default function Attendance() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-sky-50">
-                {leaves.map(l => (
+                {leavePagination.pageItems.map(l => (
                   <tr key={l._id}>
                     <td className="px-4 py-2 text-sm whitespace-nowrap">{l.startDate} to {l.endDate}</td>
                     <td className="px-4 py-2 text-sm text-slate-500">{l.reason}</td>
@@ -360,6 +362,7 @@ export default function Attendance() {
                 ))}
               </tbody>
             </table>
+              <PaginationControls {...leavePagination} onPageChange={leavePagination.setPage} />
           </div>
         )}
       </div>

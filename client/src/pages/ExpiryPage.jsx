@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { AlertTriangle, ArrowUpRight, CalendarDays, Clock3, FileText, Plane, RefreshCw, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const PAGE_CONFIG = {
   passport: {
@@ -61,27 +62,22 @@ export default function ExpiryPage({ kind }) {
   const visibleRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (!query) return rows;
-    return rows.filter(row => [row.clientName, row.leadCode, row.leadNo, row.visaType]
+    return rows.filter(row => [row.clientName, row.leadCode, row.leadNo, config.detail(row)]
       .some(value => String(value || '').toLocaleLowerCase().includes(query)));
-  }, [rows, search]);
+  }, [rows, search, config]);
+  const pagination = useClientPagination(visibleRows, 10, search);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <section className="overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-sky-900 to-indigo-900 p-6 text-white shadow-lg sm:p-8">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-4">
-            <div className="rounded-xl bg-white/10 p-3"><Icon className="h-6 w-6" /></div>
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-200">Client document reminders</p>
-              <h1 className="mt-1 text-2xl font-black sm:text-3xl">{config.title}</h1>
-              <p className="mt-2 max-w-2xl text-sm text-sky-100">{config.description}</p>
-            </div>
-          </div>
-          <button type="button" onClick={() => loadRows(true)} disabled={refreshing} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-60">
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-800"><Icon className="h-5 w-5" /></span>
+          <div><h1 className="text-2xl font-bold text-slate-900">{config.title}</h1><p className="mt-1 text-sm text-slate-500">{config.description}</p></div>
         </div>
-      </section>
+        <button type="button" onClick={() => loadRows(true)} disabled={refreshing} className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60 sm:self-auto">
+          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+        </button>
+      </header>
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -107,7 +103,7 @@ export default function ExpiryPage({ kind }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? <tr><td colSpan={5} className="px-5 py-14 text-center text-slate-500">Loading expiry records…</td></tr>
-                : visibleRows.length ? visibleRows.map(row => (
+                : visibleRows.length ? pagination.pageItems.map(row => (
                   <tr key={`${row._id}:${row.expiryDate}`} className="hover:bg-sky-50/40">
                     <td className="px-5 py-4"><p className="font-bold text-slate-900">{row.clientName}</p><p className="mt-0.5 text-xs text-slate-500">{row.leadCode || (row.leadNo ? `Lead #${row.leadNo}` : 'Client record')}</p></td>
                     <td className="px-5 py-4 text-slate-700">{config.detail(row)}</td>
@@ -119,7 +115,7 @@ export default function ExpiryPage({ kind }) {
             </tbody>
           </table>
         </div>
-        {!loading && visibleRows.length > 0 && <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Showing {visibleRows.length} of {rows.length} records</div>}
+        {!loading && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
       </section>
     </div>
   );

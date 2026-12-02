@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { ADDITIONAL_IMMIGRATION_FORMS } from './additionalImmigrationForms';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const AVAILABLE_FORMS = [{
   formType: '1002',
@@ -187,6 +188,8 @@ export default function ImpForms() {
   const [submissionsError, setSubmissionsError] = useState('');
   const [selectedSubmission, setSelectedSubmission] = useState('');
   const [revokingId, setRevokingId] = useState('');
+  const formsPagination = useClientPagination(AVAILABLE_FORMS, 10);
+  const submissionsPagination = useClientPagination(submissions, 10);
 
   const loadSubmissions = useCallback(async () => {
     setSubmissionsLoading(true);
@@ -231,7 +234,7 @@ export default function ImpForms() {
 
       <section aria-labelledby="available-immigration-forms" className="space-y-3">
         <h2 id="available-immigration-forms" className="text-lg font-semibold text-slate-800">Available forms</h2>
-        {AVAILABLE_FORMS.map(form => (
+        {formsPagination.pageItems.map(form => (
           <article key={form.formType} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-4">
@@ -250,6 +253,7 @@ export default function ImpForms() {
             </div>
           </article>
         ))}
+        <PaginationControls {...formsPagination} onPageChange={formsPagination.setPage} />
       </section>
 
       {canViewSubmissions && <section aria-labelledby="client-form-activity" className="space-y-3">
@@ -268,7 +272,7 @@ export default function ImpForms() {
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3 font-semibold">Client</th><th className="px-4 py-3 font-semibold">Form</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Updated</th><th className="px-4 py-3 font-semibold">Actions</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {submissions.map(item => <tr key={item.id}>
+                {submissionsPagination.pageItems.map(item => <tr key={item.id}>
                   <td className="px-4 py-3 font-medium text-slate-800">{item.leadName}{item.leadCode && <span className="ml-2 text-xs font-normal text-slate-500">{item.leadCode}</span>}</td>
                   <td className="px-4 py-3 text-slate-700">{item.formTitle}</td>
                   <td className="px-4 py-3"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${item.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : item.status === 'open' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-600'}`}>
@@ -285,6 +289,7 @@ export default function ImpForms() {
               </tbody>
             </table>
           </div>}
+          {!submissionsLoading && !submissionsError && submissions.length > 0 && <PaginationControls {...submissionsPagination} onPageChange={submissionsPagination.setPage} loading={submissionsLoading} />}
         </div>
         {submissions.some(item => item.answersUnavailable) && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">One or more older saved records cannot be opened because their original encryption key is unavailable. Other form activity remains accessible.</p>}
       </section>}

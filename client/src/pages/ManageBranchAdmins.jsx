@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Building2, Users, UserCheck, UserX, AlertCircle, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageBranchAdmins.css';
 
 export default function ManageBranchAdmins() {
@@ -53,15 +54,6 @@ export default function ManageBranchAdmins() {
     setTimeout(() => setActionMsg({ type: '', text: '' }), 4000);
   };
 
-  if (!isCEO && !isDirector) {
-    return (
-      <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
-        <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
-        <h2>Access Denied</h2>
-      </div>
-    );
-  }
-
   // Extract unique branches and countries
   const uniqueBranches = Array.from(new Set(admins.map(a => a.branchName).filter(Boolean))).sort();
   const uniqueCountries = Array.from(new Set(admins.map(a => a.country).filter(Boolean))).sort();
@@ -81,6 +73,16 @@ export default function ManageBranchAdmins() {
     
     return matchesSearch && matchesStatus && matchesBranch && matchesCountry;
   });
+  const adminPagination = useClientPagination(filteredAdmins, 10, JSON.stringify([searchTerm, statusFilter, branchFilter, countryFilter]));
+
+  if (!isCEO && !isDirector) {
+    return (
+      <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
+        <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
+        <h2>Access Denied</h2>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -168,8 +170,9 @@ export default function ManageBranchAdmins() {
           <p>No branch admins match your filters.</p>
         </div>
       ) : (
+        <>
         <div className="manage-admins-grid">
-          {filteredAdmins.map(admin => (
+          {adminPagination.pageItems.map(admin => (
             <div key={admin._id} className={`manage-admins-card ${admin.isActive === false ? 'inactive' : ''}`}>
               <div className="manage-admins-card-left">
                 <div className="manage-admins-avatar">
@@ -225,6 +228,8 @@ export default function ManageBranchAdmins() {
             </div>
           ))}
         </div>
+        <PaginationControls {...adminPagination} onPageChange={adminPagination.setPage} />
+        </>
       )}
     </div>
   );

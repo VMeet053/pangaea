@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, Clock3, Eye, FileText, LoaderCircle, RefreshCw
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '-';
 
@@ -20,6 +21,7 @@ export default function FormReplies() {
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const pagination = useClientPagination(submissions, 10);
 
   const loadReplies = useCallback(async () => {
     setLoading(true);
@@ -71,7 +73,7 @@ export default function FormReplies() {
               <th className="px-4 py-3 font-semibold">Client</th><th className="px-4 py-3 font-semibold">Form</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Last saved</th><th className="px-4 py-3 font-semibold">Action</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {submissions.map(submission => {
+              {pagination.pageItems.map(submission => {
                 const status = replyStatus(submission);
                 const StatusIcon = status.Icon;
                 return <tr key={submission.id}>
@@ -85,6 +87,7 @@ export default function FormReplies() {
             </tbody>
           </table>
         </div>
+        <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />
       </section>}
 
       <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">Saved replies stay in the CRM when a share link expires or is revoked. Only CRM users with access to the client record can open the filled form.</p>

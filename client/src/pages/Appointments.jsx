@@ -7,6 +7,7 @@ import {
   CalendarDays, List, ArrowLeft, ArrowRight, CalendarPlus, User, Link2, FileText, PlusCircle
 } from 'lucide-react';
 import { format, startOfWeek, addDays, differenceInCalendarDays, parseISO, isToday } from 'date-fns';
+import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const getRelativeDayLabel = date => {
   const day = typeof date === 'string' ? parseISO(date) : date;
@@ -190,6 +191,7 @@ export default function Appointments() {
     
     return matchesSearch && matchesStatus && matchesType;
   });
+  const appointmentPagination = useClientPagination(filteredAppointments, 10, JSON.stringify([searchTerm, statusFilter, typeFilter]));
 
   // Color mapper for appointments
   const getStatusColor = (status) => {
@@ -608,7 +610,7 @@ export default function Appointments() {
                     </td>
                   </tr>
                 ) : (
-                  filteredAppointments.map((appt) => {
+                  appointmentPagination.pageItems.map((appt) => {
                     const statusStyles = getStatusColor(appt.status);
                     return (
                       <tr key={appt._id} className="hover:bg-slate-50/50 transition-colors">
@@ -711,6 +713,7 @@ export default function Appointments() {
               </tbody>
             </table>
           </div>
+          <PaginationControls {...appointmentPagination} onPageChange={appointmentPagination.setPage} loading={loading} />
         </div>
       )}
 
