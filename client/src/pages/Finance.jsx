@@ -1,17 +1,62 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Download, Trash2 } from 'lucide-react';
+import { CircleDollarSign, Clock3, Download, Landmark, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 
+const COUNTRY_LABELS = {
+  au: 'Australia', aus: 'Australia', australia: 'Australia',
+  in: 'India', ind: 'India', india: 'India',
+};
+const CURRENCY_COUNTRIES = { AUD: 'Australia', INR: 'India' };
+const countryKey = country => {
+  const value = String(country || '').trim().toLocaleLowerCase();
+  return COUNTRY_LABELS[value]?.toLocaleLowerCase() || value;
+};
+const countryLabel = country => {
+  const value = String(country || '').trim();
+  return COUNTRY_LABELS[value.toLocaleLowerCase()] || value;
+};
+const invoiceCountry = invoice => CURRENCY_COUNTRIES[String(invoice.currency || '').trim().toUpperCase()]
+  || invoice.issuerCountry
+  || invoice.country;
 
 export default function Finance() {
   const [invoices, setInvoices] = useState([]);
+  const [branchCountries, setBranchCountries] = useState([]);
+  const [selectedCountry, setSelectedCountry] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [deletingInvoiceId, setDeletingInvoiceId] = useState('');
   const { user } = useAuth();
   const isCEO = user?.role === 'CEO';
+  const countriesByKey = new Map();
+  [...branchCountries, ...invoices.map(invoiceCountry)]
+    .map(countryLabel)
+    .filter(Boolean)
+    .forEach(country => {
+      if (!countriesByKey.has(countryKey(country))) countriesByKey.set(countryKey(country), country);
+    });
+  const countries = [...countriesByKey.values()].sort((a, b) => a.localeCompare(b));
+  const filteredInvoices = selectedCountry
+    ? invoices.filter(invoice => countryKey(invoiceCountry(invoice)) === countryKey(selectedCountry))
+    : invoices;
+  const activeInvoices = filteredInvoices.filter(invoice => invoice.status !== 'VOID');
+  const summarize = valueFor => activeInvoices.reduce((totals, invoice) => {
+    const currency = String(invoice.currency || 'AUD').toUpperCase();
+    totals[currency] = (totals[currency] || 0) + valueFor(invoice);
+    return totals;
+  }, {});
+  const totalInvoiced = summarize(invoice => Number(invoice.totalAmount || 0));
+  const totalPaid = summarize(invoice => Number(invoice.paidAmount || 0));
+  const totalPending = summarize(invoice => Math.max(0, Number(invoice.totalAmount || 0) - Number(invoice.paidAmount || 0)));
+  const pendingInvoiceCount = activeInvoices.filter(invoice => Number(invoice.totalAmount || 0) > Number(invoice.paidAmount || 0)).length;
+  const formatAmount = (currency, amount) => `${currency} ${Number(amount || 0).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const amountLines = totals => {
+    const entries = Object.entries(totals);
+    if (entries.length === 0) return <span className="text-2xl font-semibold text-slate-400">—</span>;
+    return entries.map(([currency, amount]) => <span key={currency} className="block text-xl font-semibold leading-7 text-slate-900">{formatAmount(currency, amount)}</span>);
+  };
   const invoiceUrl = id => '/api/finance/invoices/' + encodeURIComponent(id) + '/pdf?inline=true';
   const openInvoice = id => window.open(invoiceUrl(id), '_blank', 'noopener,noreferrer');
 
@@ -42,7 +87,16 @@ export default function Finance() {
         setLoading(false);
       }
     };
+    const fetchBranchCountries = async () => {
+      try {
+        const res = await axios.get('/api/meta/branches');
+        setBranchCountries((res.data || []).map(branch => branch.country).filter(Boolean));
+      } catch (err) {
+        console.error('Could not load branch countries', err);
+      }
+    };
     fetchInvoices();
+    fetchBranchCountries();
   }, []);
 
   const getStatusColor = (status) => {
@@ -57,7 +111,40 @@ export default function Finance() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold text-pangaea-deep">Finance Hub</h2>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="text-2xl font-bold text-pangaea-deep">Finance Hub</h2>
+          <p className="mt-1 text-sm text-slate-500">Invoice totals and outstanding balances by country.</p>
+        </div>
+        <label className="block w-full text-sm font-medium text-slate-700 sm:w-64">
+          Country
+          <select aria-label="Filter invoices by country" value={selectedCountry} onChange={event => setSelectedCountry(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
+            <option value="">All countries</option>
+            {countries.map(country => <option key={country} value={country}>{country}</option>)}
+          </select>
+          <span aria-live="polite" className="mt-1 block text-xs font-normal text-slate-500">
+            {selectedCountry || 'All countries'} · {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}
+          </span>
+        </label>
+      </div>
+
+      <section aria-label="Finance summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <article className="rounded-xl border border-sky-100 bg-white p-5 shadow-sm">
+          <div className="flex items-center gap-3"><span className="rounded-lg bg-sky-50 p-2 text-sky-700"><Landmark className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Total Invoiced</h3></div>
+          <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalInvoiced)}</div>
+          <p className="mt-2 text-xs text-slate-500">Across {activeInvoices.length} active invoice{activeInvoices.length === 1 ? '' : 's'}</p>
+        </article>
+        <article className="rounded-xl border border-emerald-100 bg-white p-5 shadow-sm">
+          <div className="flex items-center gap-3"><span className="rounded-lg bg-emerald-50 p-2 text-emerald-700"><CircleDollarSign className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Total Paid</h3></div>
+          <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPaid)}</div>
+          <p className="mt-2 text-xs text-slate-500">Payments received</p>
+        </article>
+        <article className="rounded-xl border border-amber-100 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-1">
+          <div className="flex items-center gap-3"><span className="rounded-lg bg-amber-50 p-2 text-amber-700"><Clock3 className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Pending Balance</h3></div>
+          <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPending)}</div>
+          <p className="mt-2 text-xs text-slate-500">Outstanding across {pendingInvoiceCount} invoice{pendingInvoiceCount === 1 ? '' : 's'}</p>
+        </article>
+      </section>
       
       {actionError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</div>}
       <div className="bg-white rounded-xl shadow-sm border border-sky-100 overflow-hidden">
@@ -78,10 +165,10 @@ export default function Finance() {
                 <tr><td colSpan="6" className="px-6 py-4 text-center text-slate-500">Loading invoices...</td></tr>
               ) : error ? (
                 <tr><td colSpan="6" role="alert" className="px-6 py-4 text-center text-red-600">{error}</td></tr>
-              ) : invoices.length === 0 ? (
-                <tr><td colSpan="6" className="px-6 py-4 text-center text-slate-500">No invoices found.</td></tr>
+              ) : filteredInvoices.length === 0 ? (
+                <tr><td colSpan="6" className="px-6 py-4 text-center text-slate-500">{selectedCountry ? `No invoices found for ${selectedCountry}.` : 'No invoices found.'}</td></tr>
               ) : (
-                invoices.map(inv => (
+                filteredInvoices.map(inv => (
                   <tr key={inv._id} tabIndex={0} aria-label={"Open invoice " + inv.number} onClick={() => openInvoice(inv._id)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openInvoice(inv._id); } }} className="hover:bg-sky-50 focus:bg-sky-50 cursor-pointer transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-sky-700">
                       <a href={invoiceUrl(inv._id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{inv.number}</a>

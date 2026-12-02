@@ -8,6 +8,7 @@ Role hierarchy:
 """
 from fastapi import APIRouter, Response, Request, HTTPException, Depends, BackgroundTasks
 from bson import ObjectId
+from pymongo import ReturnDocument
 import os
 import logging
 from datetime import datetime, timezone
@@ -46,11 +47,25 @@ def _serialize_user(user: dict) -> dict:
         "tokenVersion": user.get("tokenVersion", 1),
     }
 
+def _increment_token_version_pipeline():
+    """Atomically advance session version, including legacy users without the field."""
+    return [{"$set": {
+        "tokenVersion": {"$add": [{"$ifNull": ["$tokenVersion", 1]}, 1]}
+    }}]
+
 import os as _os
 _IS_PRODUCTION = _os.environ.get("ENV", "development") == "production"
 
 def create_session(user: dict, response: Response):
-    """Create JWT session cookie and return user info."""
+    """Revoke older sessions, then create the user's only active session."""
+    user = db.users.find_one_and_update(
+        {"_id": user["_id"], "isActive": {"$ne": False}},
+        _increment_token_version_pipeline(),
+        return_document=ReturnDocument.AFTER,
+    )
+    if not user:
+        raise HTTPException(status_code=403, detail="Account has been deactivated")
+
     payload = _serialize_user(user)
     token = create_access_token(payload)
     response.set_cookie(
@@ -493,9 +508,11 @@ def totp_setup(current_user=Depends(get_current_user)):
 
 @router.post("/totp/enable")
 def totp_enable(data: VerifyEnableMfa, current_user=Depends(get_current_user)):
-    if not current_user.get("totpSecret"):
+    user = db.users.find_one({"_id": current_user["_id"]}, {"totpSecret": 1})
+    secret = user.get("totpSecret") if user else None
+    if not secret:
         raise HTTPException(status_code=400, detail="MFA setup not initiated")
-    totp = pyotp.TOTP(current_user["totpSecret"])
+    totp = pyotp.TOTP(secret)
     if not totp.verify(data.code):
         raise HTTPException(status_code=400, detail="Invalid code")
     db.users.update_one({"_id": current_user["_id"]}, {"$set": {"totpEnabled": True}})
@@ -516,15 +533,26 @@ def logout(request: Request, response: Response):
             payload = decode_access_token(token)
             if payload and "sub" in payload:
                 user_oid = ObjectId(payload["sub"])
-                # Auto clock-out before invalidating session
-                try:
-                    auto_clock_out_user(user_oid, source="logout")
-                except Exception:
-                    pass
-                db.users.update_one(
-                    {"_id": user_oid},
-                    {"$inc": {"tokenVersion": 1}}
+                # Only the current session may revoke itself. A stale browser
+                # must not invalidate a newer login from another device.
+                active_session = db.users.find_one_and_update(
+                    {
+                        "_id": user_oid,
+                        "$expr": {
+                            "$eq": [
+                                {"$ifNull": ["$tokenVersion", 1]},
+                                payload.get("tokenVersion", 1),
+                            ]
+                        },
+                    },
+                    _increment_token_version_pipeline(),
+                    return_document=ReturnDocument.BEFORE,
                 )
+                if active_session:
+                    try:
+                        auto_clock_out_user(user_oid, source="logout")
+                    except Exception:
+                        pass
         except Exception:
             pass
     response.delete_cookie("pangaea_session")
@@ -535,13 +563,25 @@ def get_me(current_user=Depends(get_current_user)):
     # A valid cookie can restore a user session without hitting /login again.
     # Treat that as today's login too, so attendance is created after a new day.
     ensure_login_attendance(current_user, source="session_restore")
+    # Match photo presence without returning the image payload from MongoDB.
+    has_profile_photo = bool(db.users.find_one(
+        {"_id": current_user["_id"], "profilePhoto": {"$exists": True, "$nin": [None, ""]}},
+        {"_id": 1},
+    ))
     return {
+        "_id": str(current_user.get("_id", "")),
         "id": str(current_user.get("_id", "")),
         "email": current_user.get("email", ""),
         "name": current_user.get("name", ""),
         "role": current_user.get("role", ""),
+        "systemRole": current_user.get("systemRole"),
+        "accessRoleId": str(current_user["accessRoleId"]) if current_user.get("accessRoleId") else None,
+        "accessRoleName": current_user.get("accessRoleName"),
+        "permissions": current_user.get("permissions"),
         "country": current_user.get("country"),
-        "branchId": str(current_user["branchId"]) if current_user.get("branchId") else None,
+        "branchId": str(current_user.get("assignedBranchId", current_user.get("branchId"))) if current_user.get("assignedBranchId", current_user.get("branchId")) else None,
         "totpEnabled": current_user.get("totpEnabled", False),
         "isActive": current_user.get("isActive", True),
+        "hasProfilePhoto": has_profile_photo,
+        "profilePhotoUpdatedAt": current_user.get("profilePhotoUpdatedAt"),
     }

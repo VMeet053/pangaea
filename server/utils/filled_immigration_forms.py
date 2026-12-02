@@ -1,17 +1,12 @@
 """Fill official Home Affairs PDFs with the CRM answers supplied for one form."""
 from __future__ import annotations
 
-import base64
 import io
 import re
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
 from pypdf import PdfReader, PdfWriter
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfgen import canvas
 
 
 FORM_PDF_DIR = Path(__file__).resolve().parents[1] / "assets" / "immigration-forms"
@@ -432,84 +427,3 @@ def fill_official_immigration_pdf(form_type: str, answers: dict[str, Any]) -> by
     output = io.BytesIO()
     writer.write(output)
     return output.getvalue()
-
-
-def validate_signature_data_url(data_url: str) -> bytes:
-    """Validate and decode a drawn or uploaded PNG/JPG signature image."""
-    match = re.fullmatch(r"data:image/(png|jpeg);base64,([A-Za-z0-9+/=\r\n]+)", str(data_url or ""))
-    if not match:
-        raise ValueError("Signature must be a PNG or JPG image.")
-    try:
-        image_bytes = base64.b64decode(match.group(2), validate=True)
-        if not image_bytes or len(image_bytes) > 2 * 1024 * 1024:
-            raise ValueError("Signature image is empty or too large.")
-        with Image.open(io.BytesIO(image_bytes)) as image:
-            if image.format not in {"PNG", "JPEG"} or image.width < 2 or image.height < 2 or image.width * image.height > 16_000_000:
-                raise ValueError("Signature image dimensions are invalid.")
-            image.verify()
-        return image_bytes
-    except Exception as exc:
-        raise ValueError("Signature must be a valid PNG or JPG image no larger than 2 MB.") from exc
-
-
-def append_form_signature_record(
-    pdf_bytes: bytes,
-    form_type: str,
-    client_signature: str,
-    owner_signature: str,
-    client_name: str,
-    owner_name: str,
-    client_signed_at: str,
-    owner_signed_at: str,
-) -> bytes:
-    """Append a consistent, auditable signature page to a completed CRM form copy."""
-    client_image = validate_signature_data_url(client_signature)
-    owner_image = validate_signature_data_url(owner_signature)
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    if not reader.pages:
-        raise ValueError("The completed form PDF has no pages.")
-
-    packet = io.BytesIO()
-    page = canvas.Canvas(packet, pagesize=letter)
-    page.setFillColorRGB(0.07, 0.18, 0.32)
-    page.setFont("Helvetica-Bold", 18)
-    page.drawString(54, 735, "Electronic signature record")
-    page.setFillColorRGB(0.34, 0.41, 0.52)
-    page.setFont("Helvetica", 10)
-    page.drawString(54, 714, f"Form {form_type} - signed working copy")
-    page.drawString(54, 694, "This page records the client signature and Pangaea Pathways countersignature.")
-
-    blocks = [
-        (54, 478, client_image, "Client signature", client_name, client_signed_at),
-        (322, 478, owner_image, "Pangaea Pathways signature", owner_name, owner_signed_at),
-    ]
-    for x, image_y, image_bytes, label, signer_name, signed_at in blocks:
-        page.setStrokeColorRGB(0.82, 0.86, 0.91)
-        page.roundRect(x, 398, 236, 145, 10, stroke=1, fill=0)
-        page.drawImage(ImageReader(io.BytesIO(image_bytes)), x + 12, image_y, width=212, height=48,
-                       preserveAspectRatio=True, anchor="c", mask="auto")
-        page.setFillColorRGB(0.12, 0.20, 0.31)
-        page.setFont("Helvetica-Bold", 10)
-        page.drawString(x + 12, 454, label)
-        page.setFont("Helvetica", 9)
-        page.drawString(x + 12, 436, _signature_ascii(signer_name))
-        page.setFillColorRGB(0.39, 0.46, 0.57)
-        page.setFont("Helvetica", 8)
-        page.drawString(x + 12, 418, f"Signed at: {_signature_ascii(signed_at)}")
-
-    page.setFillColorRGB(0.39, 0.46, 0.57)
-    page.setFont("Helvetica", 8)
-    page.drawString(54, 56, "Captured through the secure Pangaea Pathways client link and CRM countersign workflow.")
-    page.save()
-    packet.seek(0)
-
-    writer = PdfWriter(clone_from=reader)
-    record_page = writer.add_blank_page(width=letter[0], height=letter[1])
-    record_page.merge_page(PdfReader(packet).pages[0])
-    output = io.BytesIO()
-    writer.write(output)
-    return output.getvalue()
-
-
-def _signature_ascii(value: str) -> str:
-    return str(value or "-").replace("\n", " ").encode("ascii", "replace").decode("ascii")[:120]

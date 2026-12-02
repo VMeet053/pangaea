@@ -47,8 +47,8 @@ export default function Tasks() {
     try {
       const promises = [
         axios.get('/api/tasks/me'),
-        axios.get('/api/users'),
-        axios.get('/api/leads'),
+        axios.get('/api/users').catch(() => ({ data: [] })),
+        axios.get('/api/leads?view=lookup'),
         axios.get('/api/immigration/cases').catch(() => ({ data: [] })) // Fallback if no cases
       ];
 

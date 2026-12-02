@@ -120,30 +120,27 @@ class SigningTests(unittest.TestCase):
     def setUp(self):
         source = Path(__file__).parent / "routes" / "digio.py"
         tree = ast.parse(source.read_text(encoding="utf-8"))
-        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-                     and node.name in ("_client_address_country", "_is_india_country", "_signing_contact", "start_signing")]
-        function = next(node for node in functions if node.name == "start_signing")
+        function = next(node for node in tree.body
+                        if isinstance(node, ast.FunctionDef) and node.name == "start_signing")
         function.decorator_list = []
         self.doc = {"_id": "doc", "originalFileName": "agreement.pdf"}
         self.provider = Mock()
         self.provider.return_value.json.return_value = {"id": "DID123", "access_token": {"id": "token"}}
         self.documents = Mock()
-        self.lead = {"fullName": "Customer", "phone": "+91 9876543210", "email": "client@example.com", "country": "India"}
+        self.lead = {"fullName": "Customer", "phone": "+91 9876543210", "email": "client@example.com"}
         namespace = {
             "base64": base64, "re": re, "datetime": datetime, "timezone": timezone,
             "HTTPException": HTTPException, "Depends": lambda value: None,
             "get_current_user": Mock(), "_config": lambda: (None, None, "sandbox"),
             "_lead": lambda *args: self.lead,
             "_document": self.document,
-            "_client_address_country": None,
-            "_is_india_country": None,
             "signature_coordinates": signature_coordinates,
             "_digio_request": self.provider, "db": SimpleNamespace(documents=self.documents),
         }
-        helper_nodes = [node for node in functions if node.name in ("_client_address_country", "_is_india_country", "_signing_contact")]
-        exec(compile(ast.Module(body=helper_nodes + [function], type_ignores=[]), str(source), "exec"), namespace)
+        helper = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_signing_contact")
+        exec(compile(ast.Module(body=[helper, function], type_ignores=[]), str(source), "exec"), namespace)
         self.start = namespace["start_signing"]
-        self.user = {"_id": "sender-id", "email": "sender@example.com", "name": "Sender", "signingCountry": "India"}
+        self.user = {"_id": "sender-id", "email": "sender@example.com", "name": "Sender"}
 
     def document(self, lead, kind):
         writer = PdfWriter()
@@ -177,35 +174,6 @@ class SigningTests(unittest.TestCase):
             self.assertEqual(caught.exception.status_code, 400)
         self.provider.assert_not_called()
         self.documents.update_one.assert_not_called()
-
-    def test_overseas_clients_use_manual_signing_for_both_agreements(self):
-        self.lead["country"] = "Australia"
-        for kind in ("client", "payment"):
-            with self.subTest(kind=kind):
-                result = self.start("lead", kind, self.user)
-                self.assertEqual(result["method"], "manual")
-                self.assertTrue(result["manualRequired"])
-                self.assertEqual(result["clientCountry"], "Australia")
-        self.provider.assert_not_called()
-        self.documents.update_one.assert_not_called()
-
-    def test_current_overseas_address_overrides_indian_default(self):
-        self.lead.update(country="India", addresses=[
-            {"addressType": "Permanent", "isDefault": True, "country": "India"},
-            {"addressType": "Current", "country": "Australia"},
-        ])
-        result = self.start("lead", "client", self.user)
-        self.assertEqual(result["method"], "manual")
-        self.assertEqual(result["clientCountry"], "Australia")
-        self.provider.assert_not_called()
-
-    def test_missing_client_country_is_blocked_before_digio(self):
-        self.lead.pop("country")
-        with self.assertRaises(HTTPException) as caught:
-            self.start("lead", "client", self.user)
-        self.assertEqual(caught.exception.status_code, 400)
-        self.assertIn("Add the client's country", caught.exception.detail)
-        self.provider.assert_not_called()
 
     def test_international_client_uses_email_electronic_signing(self):
         for phone in ("+61 412345678", "0044 7700900123", "+1 9175550123"):

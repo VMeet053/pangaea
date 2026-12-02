@@ -36,8 +36,8 @@ class AccessUserCreate(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     roleId: str | None = None
     branchId: str | None = None
-    branchIds: list[str] | None = None
     country: str | None = None
+    masterAdmin: bool = False
 
     @field_validator("email")
     @classmethod
@@ -56,12 +56,11 @@ class AccessUserCreate(BaseModel):
 
 class AccessUserUpdate(BaseModel):
     roleId: str | None = None
-    permissions: dict | None = None
     branchId: str | None = None
-    branchIds: list[str] | None = None
     country: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     isActive: bool | None = None
+    masterAdmin: bool = False
 
     @field_validator("password")
     @classmethod
@@ -114,41 +113,23 @@ def _validate_role_payload(payload):
     return normalize_permissions(payload.permissions)
 
 
-def _resolve_branch_scope(base_role, branch_ids, country):
-    resolved = []
-    branches = []
-    seen = set()
-    for branch_id in branch_ids or []:
-        branch_id = str(branch_id or "").strip()
-        if not branch_id or branch_id in seen:
-            continue
+def _resolve_scope(base_role, branch_id, country):
+    branch = None
+    if branch_id:
         if not ObjectId.is_valid(branch_id):
-            raise HTTPException(status_code=400, detail="Choose valid branches.")
-        branch = db.branches.find_one({"_id": ObjectId(branch_id), "isDeleted": {"$ne": True}}, {"name": 1, "country": 1})
+            raise HTTPException(status_code=400, detail="Choose a valid branch.")
+        branch = db.branches.find_one({"_id": ObjectId(branch_id)}, {"name": 1, "country": 1})
         if not branch:
-            raise HTTPException(status_code=404, detail="A selected branch was not found.")
-        seen.add(branch_id)
-        resolved.append(branch["_id"])
-        branches.append(branch)
+            raise HTTPException(status_code=404, detail="Branch not found.")
 
-    if base_role in {"DIRECTOR", "BRANCH_ADMIN", "ADMIN"} and not branches:
+    if base_role in {"DIRECTOR", "BRANCH_ADMIN", "ADMIN"} and not branch:
         raise HTTPException(status_code=400, detail="A branch is required for this role.")
-    countries = {str(branch.get("country") or "").strip() for branch in branches if branch.get("country")}
-    if len(branches) == 1:
-        branch_country = branches[0].get("country")
-        if country and branch_country and country.casefold() != branch_country.casefold():
+    if branch:
+        branch_country = branch.get("country")
+        if country and branch_country and country != branch_country:
             raise HTTPException(status_code=400, detail="Branch country does not match the selected country.")
         country = branch_country or country
-    elif len(countries) == 1:
-        country = next(iter(countries))
-    elif len(countries) > 1:
-        country = None
-    return resolved, country
-
-
-def _resolve_scope(base_role, branch_id, country):
-    branch_ids, country = _resolve_branch_scope(base_role, [branch_id] if branch_id else [], country)
-    return (branch_ids[0] if branch_ids else None), country
+    return ObjectId(branch_id) if branch_id else None, country
 
 
 @router.get("/bootstrap-status")
@@ -191,7 +172,7 @@ def bootstrap_master_admin(payload: AccessUserCreate, current_user=Depends(get_c
 @router.get("/roles")
 def list_access_roles(current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
-    return [_serialize_role(role) for role in db.accessRoles.find({"isUserSpecific": {"$ne": True}}).sort("name", 1)]
+    return [_serialize_role(role) for role in db.accessRoles.find({}).sort("name", 1)]
 
 
 @router.post("/roles")
@@ -261,26 +242,20 @@ def list_access_users(current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
     projection = {
         "name": 1, "email": 1, "role": 1, "systemRole": 1, "accessRoleId": 1,
-        "accessRoleName": 1, "permissions": 1, "isActive": 1, "branchId": 1, "branchIds": 1, "country": 1, "createdAt": 1,
+        "accessRoleName": 1, "permissions": 1, "isActive": 1, "branchId": 1, "country": 1, "createdAt": 1,
     }
     users = []
     for user in db.users.find({}, projection).sort("createdAt", -1):
-        assigned_role = db.accessRoles.find_one({"_id": user.get("accessRoleId")}, {"isUserSpecific": 1}) if user.get("accessRoleId") else None
-        is_user_specific = bool(assigned_role and assigned_role.get("isUserSpecific"))
-        access_role_name = "Individual access" if is_user_specific else user.get("accessRoleName")
         users.append({
             "_id": str(user["_id"]),
             "name": user.get("name", ""),
             "email": user.get("email", ""),
             "role": user.get("role", ""),
-            "roleName": "Master Admin" if user.get("role") == "MASTER_ADMIN" else access_role_name or user.get("role", ""),
-            "accessRoleName": access_role_name,
-            "accessRoleId": str(user["accessRoleId"]) if user.get("accessRoleId") and not is_user_specific else "",
-            "hasIndividualAccess": is_user_specific,
+            "roleName": "Master Admin" if user.get("role") == "MASTER_ADMIN" else user.get("accessRoleName") or user.get("role", ""),
+            "accessRoleId": str(user["accessRoleId"]) if user.get("accessRoleId") else "",
             "isActive": user.get("isActive", True),
             "country": user.get("country"),
             "branchId": str(user["branchId"]) if user.get("branchId") else "",
-            "branchIds": [str(value) for value in user.get("branchIds", [])] if isinstance(user.get("branchIds"), list) else ([str(user["branchId"])] if user.get("branchId") else []),
             "permissions": user.get("permissions", {}),
         })
     return users
@@ -293,16 +268,34 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
     now = datetime.now(timezone.utc)
+    if payload.masterAdmin:
+        new_user = {
+            "email": payload.email,
+            "name": payload.name.strip(),
+            "passwordHash": hash_password(payload.password),
+            "googleId": None,
+            "role": "MASTER_ADMIN",
+            "systemRole": "MASTER_ADMIN",
+            "country": None,
+            "branchId": None,
+            "createdBy": current_user["_id"],
+            "emailVerifiedAt": now,
+            "isActive": True,
+            "totpEnabled": False,
+            "totpSecret": None,
+            "tokenVersion": 1,
+            "createdAt": now,
+            "updatedAt": now,
+        }
+        result = db.users.insert_one(new_user)
+        return {"message": "Master Admin account created.", "userId": str(result.inserted_id)}
+
     if not payload.roleId:
         raise HTTPException(status_code=400, detail="Choose an access role.")
     role = _role_document(payload.roleId)
     if role.get("baseRole") not in BASE_ROLES:
         raise HTTPException(status_code=400, detail="The selected access role is not valid.")
-    requested_branch_ids = payload.branchIds if payload.branchIds is not None else ([payload.branchId] if payload.branchId else [])
-    branch_ids, country = _resolve_branch_scope(role["baseRole"], requested_branch_ids, payload.country)
-    if payload.branchIds is not None and not branch_ids:
-        raise HTTPException(status_code=400, detail="Assign at least one valid branch to this user.")
-    branch_id = branch_ids[0] if branch_ids else None
+    branch_id, country = _resolve_scope(role["baseRole"], payload.branchId, payload.country)
 
     new_user = {
         "email": payload.email,
@@ -324,8 +317,6 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
         "createdAt": now,
         "updatedAt": now,
     }
-    if payload.branchIds is not None or payload.branchId:
-        new_user["branchIds"] = branch_ids
     result = db.users.insert_one(new_user)
     return {"message": "Account created with the selected access role.", "userId": str(result.inserted_id)}
 
@@ -333,8 +324,6 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
 @router.patch("/users/{user_id}")
 def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
-    if payload.branchIds is not None and not payload.branchIds:
-        raise HTTPException(status_code=400, detail="Assign at least one branch to this user.")
     if not ObjectId.is_valid(user_id):
         raise HTTPException(status_code=404, detail="User not found.")
     target_id = ObjectId(user_id)
@@ -344,78 +333,30 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
     if target_id == current_user["_id"]:
         raise HTTPException(status_code=400, detail="Manage your own account from Profile.")
 
-    if target.get("role") in {"CEO", "MASTER_ADMIN"} or target.get("systemRole") == "MASTER_ADMIN":
-        raise HTTPException(status_code=403, detail="System administrator accounts are managed separately.")
+    if target.get("role") == "CEO":
+        raise HTTPException(status_code=403, detail="The CEO account is managed separately.")
 
     updates = {"updatedAt": datetime.now(timezone.utc)}
     unset = {}
-    if payload.roleId:
+    if payload.masterAdmin:
+        updates.update({"role": "MASTER_ADMIN", "systemRole": "MASTER_ADMIN", "branchId": None, "country": None})
+        for field in ("accessRoleId", "accessRoleName", "permissions"):
+            unset[field] = ""
+    elif payload.roleId:
         role = _role_document(payload.roleId)
         if role.get("baseRole") not in BASE_ROLES:
             raise HTTPException(status_code=400, detail="The selected access role is not valid.")
-        if payload.branchIds is not None:
-            requested_branch_ids = payload.branchIds
-        elif payload.branchId:
-            requested_branch_ids = [payload.branchId]
-        elif isinstance(target.get("branchIds"), list):
-            requested_branch_ids = target["branchIds"]
-        else:
-            requested_branch_ids = [str(target["branchId"])] if target.get("branchId") else []
-        branch_ids, country = _resolve_branch_scope(role["baseRole"], requested_branch_ids, payload.country)
-        if payload.branchIds is not None and not branch_ids:
-            raise HTTPException(status_code=400, detail="Assign at least one valid branch to this user.")
+        current_branch = payload.branchId or str(target.get("branchId") or "")
+        branch_id, country = _resolve_scope(role["baseRole"], current_branch, payload.country or target.get("country"))
         updates.update({
             "role": role["baseRole"],
             "accessRoleId": role["_id"],
             "accessRoleName": role["name"],
             "permissions": role.get("permissions", {}),
-            "branchId": branch_ids[0] if branch_ids else None,
-            "branchIds": branch_ids,
+            "branchId": branch_id,
             "country": country,
         })
         unset["systemRole"] = ""
-    elif payload.branchIds is not None or payload.branchId is not None:
-        requested_branch_ids = payload.branchIds if payload.branchIds is not None else ([payload.branchId] if payload.branchId else [])
-        branch_ids, country = _resolve_branch_scope(target.get("role") or "", requested_branch_ids, payload.country)
-        if not branch_ids:
-            raise HTTPException(status_code=400, detail="Assign at least one valid branch to this user.")
-        updates.update({
-            "branchId": branch_ids[0] if branch_ids else None,
-            "branchIds": branch_ids,
-            "country": country,
-        })
-
-    if payload.permissions is not None:
-        permissions = normalize_permissions(payload.permissions)
-        personal_role = db.accessRoles.find_one({"assignedUserId": target_id, "isUserSpecific": True})
-        now = datetime.now(timezone.utc)
-        role_base = target.get("role") if target.get("role") in BASE_ROLES else "BRANCH_ADMIN"
-        if personal_role:
-            db.accessRoles.update_one({"_id": personal_role["_id"]}, {"$set": {
-                "name": f"{target.get('name') or target.get('email')} · Individual access",
-                "baseRole": role_base,
-                "permissions": permissions,
-                "updatedAt": now,
-            }})
-            access_role_id = personal_role["_id"]
-        else:
-            personal_role = {
-                "name": f"{target.get('name') or target.get('email')} · Individual access",
-                "baseRole": role_base,
-                "permissions": permissions,
-                "assignedUserId": target_id,
-                "isUserSpecific": True,
-                "createdBy": current_user["_id"],
-                "createdAt": now,
-                "updatedAt": now,
-            }
-            access_role_id = db.accessRoles.insert_one(personal_role).inserted_id
-        updates.update({
-            "accessRoleId": access_role_id,
-            "accessRoleName": "Individual access",
-            "permissions": permissions,
-        })
-        unset.pop("accessRoleId", None)
 
     if payload.isActive is not None:
         updates["isActive"] = payload.isActive

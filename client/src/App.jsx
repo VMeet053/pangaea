@@ -1,44 +1,69 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './lib/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import RouteMetadata from './components/RouteMetadata';
 import Layout from './components/Layout';
-import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Leads from './pages/Leads';
-import ClientLeads from './pages/ClientLeads';
-import ClientLeadReview from './pages/ClientLeadReview';
-import NewLead from './pages/NewLead';
-import LeadDetail from './pages/LeadDetail';
-import EditLead from './pages/EditLead';
-import Finance from './pages/Finance';
-import Agreements from './pages/Agreements';
-import CreateAccount from './pages/CreateAccount';
-import ManageDirectors from './pages/ManageDirectors';
-import ManageBranchAdmins from './pages/ManageBranchAdmins';
-import ManageBranches from './pages/ManageBranches';
-import Attendance from './pages/Attendance';
-import LeadTransfer from './pages/LeadTransfer';
-import Profile from './pages/Profile';
-import AgentDashboard from './pages/AgentDashboard';
-import ClientPortal from './pages/ClientPortal';
-import Tasks from './pages/Tasks';
-import HR from './pages/HR';
-import Appointments from './pages/Appointments';
-import Trash from './pages/Trash';
-import AuditLogs from './pages/AuditLogs';
-import Eoi from './pages/Eoi';
-import EoiTracking from './pages/EoiTracking';
-import Admissions from './pages/Admissions';
-import AdmissionDetail from './pages/AdmissionDetail';
-import CollegesCourses from './pages/CollegesCourses';
+const Login = lazy(() => import('./pages/Login'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Leads = lazy(() => import('./pages/Leads'));
+const NewLead = lazy(() => import('./pages/NewLead'));
+const LeadDetail = lazy(() => import('./pages/LeadDetail'));
+const EditLead = lazy(() => import('./pages/EditLead'));
+const Finance = lazy(() => import('./pages/Finance'));
+const Vevo = lazy(() => import('./pages/Vevo'));
+const UsefulLinks = lazy(() => import('./pages/UsefulLinks'));
+const ImpForms = lazy(() => import('./pages/ImpForms'));
+const Form1002 = lazy(() => import('./pages/Form1002'));
+const Form1006 = lazy(() => import('./pages/Form1006'));
+const AdditionalImmigrationForm = lazy(() => import('./pages/AdditionalImmigrationForm'));
+const FormReplies = lazy(() => import('./pages/FormReplies'));
+const FormReplyDetail = lazy(() => import('./pages/FormReplyDetail'));
+const ClientLeads = lazy(() => import('./pages/ClientLeads'));
+const ClientLeadReview = lazy(() => import('./pages/ClientLeadReview'));
+const SharedClientLead = lazy(() => import('./pages/SharedClientLead'));
+const SharedClientForm = lazy(() => import('./pages/SharedClientForm'));
+const Agreements = lazy(() => import('./pages/Agreements'));
+const CreateAccount = lazy(() => import('./pages/CreateAccount'));
+const ManageDirectors = lazy(() => import('./pages/ManageDirectors'));
+const ManageBranchAdmins = lazy(() => import('./pages/ManageBranchAdmins'));
+const ManageBranches = lazy(() => import('./pages/ManageBranches'));
+const Attendance = lazy(() => import('./pages/Attendance'));
+const LeadTransfer = lazy(() => import('./pages/LeadTransfer'));
+const Profile = lazy(() => import('./pages/Profile'));
+const AgentDashboard = lazy(() => import('./pages/AgentDashboard'));
+const ClientPortal = lazy(() => import('./pages/ClientPortal'));
+const Tasks = lazy(() => import('./pages/Tasks'));
+const Announcements = lazy(() => import('./pages/Announcements'));
+const HR = lazy(() => import('./pages/HR'));
+const Appointments = lazy(() => import('./pages/Appointments'));
+const Trash = lazy(() => import('./pages/Trash'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs'));
+const Eoi = lazy(() => import('./pages/Eoi'));
+const EoiTracking = lazy(() => import('./pages/EoiTracking'));
+const Admissions = lazy(() => import('./pages/Admissions'));
+const AdmissionDetail = lazy(() => import('./pages/AdmissionDetail'));
+const CollegesCourses = lazy(() => import('./pages/CollegesCourses'));
+const SkillAssessment = lazy(() => import('./pages/SkillAssessment'));
+const ExpiryPage = lazy(() => import('./pages/ExpiryPage'));
+const MasterAdmin = lazy(() => import('./pages/MasterAdmin'));
+const MasterAdminSetup = lazy(() => import('./pages/MasterAdminSetup'));
+
+function PageLoading() {
+  return <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500" role="status">Loading page…</div>;
+}
 
 function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <RouteMetadata />
+        <Suspense fallback={<PageLoading />}>
         <Routes>
           {/* Public routes */}
           <Route path="/login" element={<Login />} />
+          <Route path="/shared/forms" element={<SharedClientForm />} />
+          <Route path="/shared/client-lead" element={<SharedClientLead />} />
 
           {/* All authenticated users */}
           <Route element={<ProtectedRoute />}>
@@ -50,6 +75,10 @@ function App() {
               <Route path="/leads" element={<Leads />} />
               <Route path="/client-leads" element={<ClientLeads />} />
               <Route path="/client-leads/:submissionId" element={<ClientLeadReview />} />
+              <Route path="/passport-expiry" element={<ExpiryPage kind="passport" />} />
+              <Route path="/visa-expiry" element={<ExpiryPage kind="visa" />} />
+              <Route path="/skill-assessment" element={<SkillAssessment />} />
+              <Route path="/skill-assessment/:id" element={<LeadDetail />} />
               <Route path="/admissions" element={<Admissions />} />
               <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />
@@ -60,8 +89,17 @@ function App() {
               <Route path="/leads/:id" element={<LeadDetail />} />
               <Route path="/leads/:id/edit" element={<EditLead />} />
               <Route path="/agreements" element={<Agreements />} />
+              <Route path="/vevo" element={<Vevo />} />
+              <Route path="/useful-links" element={<UsefulLinks />} />
+              <Route path="/imp-forms" element={<ImpForms />} />
+              <Route path="/imp-forms/replies" element={<FormReplies />} />
+              <Route path="/imp-forms/replies/:submissionId" element={<FormReplyDetail />} />
+              <Route path="/imp-forms/1002" element={<Form1002 />} />
+              <Route path="/imp-forms/1006" element={<Form1006 />} />
+              <Route path="/imp-forms/:formType" element={<AdditionalImmigrationForm />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />
+              <Route path="/announcements" element={<Announcements />} />
               <Route path="/appointments" element={<Appointments />} />
 
               {/* CEO + Director only */}
@@ -72,6 +110,11 @@ function App() {
                 <Route path="/leads/transfer" element={<LeadTransfer />} />
               </Route>
 
+              {/* CEO-only one-time setup, hidden from the sidebar and disabled after first setup */}
+              <Route element={<ProtectedRoute ceoOnly />}>
+                <Route path="/setup-admin-login" element={<MasterAdminSetup />} />
+              </Route>
+
               {/* CEO + Director + HR */}
               <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR', 'HR']} />}>
                 <Route path="/hr" element={<HR />} />
@@ -79,6 +122,11 @@ function App() {
 
               <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN']} />}>
                 <Route path="/colleges-courses" element={<CollegesCourses />} />
+              </Route>
+
+              {/* Separate Master Admin login only */}
+              <Route element={<ProtectedRoute masterAdminOnly />}>
+                <Route path="/access-control" element={<MasterAdmin />} />
               </Route>
 
               {/* CEO only */}
@@ -100,6 +148,7 @@ function App() {
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
   );

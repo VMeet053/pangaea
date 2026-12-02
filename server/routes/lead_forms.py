@@ -23,11 +23,7 @@ from utils.db import db
 from utils.rate_limiter import limiter
 from utils.email_utils import send_reminder_email
 from utils.lead_email import registered_email
-from utils.filled_immigration_forms import (
-    append_form_signature_record,
-    fill_official_immigration_pdf,
-    validate_signature_data_url,
-)
+from utils.filled_immigration_forms import fill_official_immigration_pdf
 
 
 router = APIRouter(prefix="/api/lead-forms", tags=["lead-forms"])
@@ -107,16 +103,6 @@ class FormAnswersRequest(BaseModel):
 
 class SavePublicFormRequest(FormAnswersRequest):
     complete: bool = False
-
-
-class ClientFormSignatureRequest(BaseModel):
-    clientSignature: str = Field(min_length=1, max_length=3_000_000)
-    clientConfirmed: bool = False
-
-
-class OwnerFormSignatureRequest(BaseModel):
-    ownerSignature: str = Field(min_length=1, max_length=3_000_000)
-    ownerConfirmed: bool = False
 
 
 class SaveStaffFormRequest(FormAnswersRequest):
@@ -247,25 +233,6 @@ def _answer_count(answers: dict) -> int:
     return sum(1 for value in answers.values() if value is True or isinstance(value, str) and bool(value.strip()))
 
 
-def _form_signing_data(share: dict) -> dict | None:
-    client_encrypted = share.get("clientSignatureEncrypted")
-    owner_encrypted = share.get("ownerSignatureEncrypted")
-    if not client_encrypted and not owner_encrypted:
-        return None
-    if not client_encrypted or not owner_encrypted:
-        raise HTTPException(status_code=503, detail="The saved form signatures are incomplete.")
-    client_signature = _decrypt_answers(client_encrypted)
-    owner_signature = _decrypt_answers(owner_encrypted)
-    return {
-        "clientSignature": client_signature.get("signature", ""),
-        "ownerSignature": owner_signature.get("signature", ""),
-        "clientName": share.get("clientSignerName") or "Client",
-        "ownerName": share.get("ownerSignerName") or "Pangaea Pathways",
-        "clientSignedAt": _iso(share.get("clientSignedAt")),
-        "ownerSignedAt": _iso(share.get("ownerSignedAt")),
-    }
-
-
 def _read_token(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
@@ -275,36 +242,28 @@ def _read_token(authorization: str | None) -> str:
     return token
 
 
-def _public_share(authorization: str | None, allowed_statuses: set[str] | None = None) -> dict:
+def _public_share(authorization: str | None) -> dict:
     token = _read_token(authorization)
     token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
     share = db.leadFormShares.find_one({"tokenHash": token_hash})
-    if not share or share.get("status") not in (allowed_statuses or {"open"}) or _as_utc(share.get("expiresAt")) <= _now():
+    if not share or share.get("status") != "open" or _as_utc(share.get("expiresAt")) <= _now():
         raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
     if share.get("formType") not in FORM_CATALOG:
         raise HTTPException(status_code=410, detail="This form link is no longer supported.")
     return share
 
 
-def _pdf_response(form_type: str, answers: dict[str, Any], signing: dict | None = None) -> Response:
+def _pdf_response(form_type: str, answers: dict[str, Any]) -> Response:
     try:
         pdf_bytes = fill_official_immigration_pdf(form_type, answers)
-        if signing:
-            pdf_bytes = append_form_signature_record(
-                pdf_bytes, form_type,
-                signing["clientSignature"], signing["ownerSignature"],
-                signing.get("clientName", "Client"), signing.get("ownerName", "Pangaea Pathways"),
-                signing.get("clientSignedAt", ""), signing.get("ownerSignedAt", ""),
-            )
     except Exception as exc:
         # A malformed/updated source PDF should fail as a clear API response,
         # never as an HTML traceback or broken download.
         raise HTTPException(status_code=503, detail="The official PDF could not be generated. Please contact your representative.") from exc
-    filename_state = "signed" if signing else "filled"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="Form-{form_type}-{filename_state}.pdf"', "Cache-Control": "no-store, private", "Pragma": "no-cache"},
+        headers={"Content-Disposition": f'attachment; filename="Form-{form_type}-filled.pdf"', "Cache-Control": "no-store, private", "Pragma": "no-cache"},
     )
 
 
@@ -342,7 +301,7 @@ def create_share(payload: CreateShareRequest, response: Response, current_user=D
 
     # A newly generated link replaces any unfinished links for this client/form.
     db.leadFormShares.update_many(
-        {"leadId": lead_id, "formType": payload.formType, "status": {"$in": ["open", "pending_client_signature"]}},
+        {"leadId": lead_id, "formType": payload.formType, "status": "open"},
         {"$set": {"status": "revoked", "revokedAt": now, "updatedAt": now}},
     )
 
@@ -373,14 +332,14 @@ def create_share(payload: CreateShareRequest, response: Response, current_user=D
         html_content = (
             f"<p>Dear {client_name},</p>"
             f"<p>Pangaea Pathways has shared <strong>{safe_form_title}</strong> with you. "
-            f"Use the secure link below to complete and sign the form. Pangaea Pathways will countersign after you:</p>"
+            f"Use the secure link below to open and complete the form:</p>"
             f'<p><a href="{safe_share_url}">Open your secure form</a></p>'
             f"<p>This private link expires in {SHARE_EXPIRY_DAYS} days.</p>"
             "<p>Regards,<br><strong>Pangaea Pathways</strong></p>"
         )
         text_content = (
             f"Dear {lead.get('fullName') or 'Client'},\n\n"
-            f"Pangaea Pathways has shared {form_title} with you. Open, complete and sign it here. Pangaea Pathways will countersign after you:\n"
+            f"Pangaea Pathways has shared {form_title} with you. Open and complete it here:\n"
             f"{share_url}\n\nThis private link expires in {SHARE_EXPIRY_DAYS} days.\n\n"
             "Regards,\nPangaea Pathways"
         )
@@ -410,7 +369,7 @@ def get_public_form(
     _disable_caching(response)
     if form_type is not None and form_type not in FORM_CATALOG:
         raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
-    share = _public_share(authorization, {"open", "pending_client_signature", "pending_owner_signature", "completed"})
+    share = _public_share(authorization)
     if form_type is not None and share["formType"] != form_type:
         raise HTTPException(status_code=404, detail="This form link is invalid or unavailable.")
     form = FORM_CATALOG[share["formType"]]
@@ -418,8 +377,7 @@ def get_public_form(
         "formType": share["formType"],
         "title": form["title"],
         "description": form["description"],
-        "status": share.get("status", "open"),
-        "signingComplete": share.get("status") == "completed" and bool(_form_signing_data(share)),
+        "status": "open",
         "answers": _decrypt_answers(share.get("answersEncrypted", "")),
         "expiresAt": _iso(share.get("expiresAt")),
     }
@@ -438,16 +396,12 @@ def download_public_form_pdf(
     token = _read_token(authorization)
     token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
     share = db.leadFormShares.find_one({"tokenHash": token_hash})
-    if not share or share.get("formType") != form_type or share.get("status") not in {"open", "pending_client_signature", "pending_owner_signature", "completed"}:
+    if not share or share.get("formType") != form_type or share.get("status") not in {"open", "completed"}:
         raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
     if _as_utc(share.get("expiresAt")) <= _now():
         raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
-    status = share.get("status", "open")
-    if status in {"pending_client_signature", "pending_owner_signature", "client_signing", "owner_signing"}:
-        raise HTTPException(status_code=409, detail="The completed PDF will be available after both signatures are saved.")
     answers = _decrypt_answers(share.get("answersEncrypted", ""))
-    signing = _form_signing_data(share) if status == "completed" else None
-    return _pdf_response(form_type, answers, signing)
+    return _pdf_response(form_type, answers)
 
 
 @router.post("/pdf/{form_type}")
@@ -479,7 +433,7 @@ def save_public_form(
         "updatedAt": now,
     }
     if payload.complete:
-        fields.update({"status": "pending_client_signature", "submittedAt": now})
+        fields.update({"status": "completed", "submittedAt": now})
 
     result = db.leadFormShares.update_one(
         {"_id": share["_id"], "status": "open", "expiresAt": {"$gt": now}},
@@ -487,58 +441,7 @@ def save_public_form(
     )
     if result.modified_count != 1:
         raise HTTPException(status_code=410, detail="This form link has expired or is no longer available.")
-    return {"status": "pending_client_signature" if payload.complete else "saved", "savedAt": now.isoformat()}
-
-
-@router.post("/public/sign")
-def sign_public_form(
-    payload: ClientFormSignatureRequest,
-    response: Response,
-    authorization: str | None = Header(default=None),
-    _rl=Depends(limiter.limit(12, 300)),
-):
-    _disable_caching(response)
-    if not payload.clientConfirmed:
-        raise HTTPException(status_code=400, detail="Confirm that you are signing this form before submitting.")
-    try:
-        validate_signature_data_url(payload.clientSignature)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    share = _public_share(authorization, {"pending_client_signature"})
-    now = _now()
-    lead = db.leads.find_one({"_id": share["leadId"], "isDeleted": {"$ne": True}}, {"fullName": 1})
-    if not lead:
-        raise HTTPException(status_code=404, detail="Client not found.")
-    claimed = db.leadFormShares.update_one(
-        {"_id": share["_id"], "status": "pending_client_signature", "expiresAt": {"$gt": now}},
-        {"$set": {"status": "client_signing", "updatedAt": now}},
-    )
-    if claimed.modified_count != 1:
-        raise HTTPException(status_code=409, detail="This form has already been signed or is no longer available.")
-    try:
-        result = db.leadFormShares.update_one(
-            {"_id": share["_id"], "status": "client_signing"},
-            {"$set": {
-                "status": "pending_owner_signature",
-                "clientSignatureEncrypted": _encrypt_answers({"signature": payload.clientSignature}),
-                "clientSignerName": str(lead.get("fullName") or "Client")[:120],
-                "clientSignedAt": now,
-                "clientConfirmed": True,
-                "updatedAt": now,
-            }},
-        )
-        if result.modified_count != 1:
-            raise HTTPException(status_code=409, detail="The form status changed before your signature could be saved.")
-    except Exception as exc:
-        db.leadFormShares.update_one(
-            {"_id": share["_id"], "status": "client_signing"},
-            {"$set": {"status": "pending_client_signature", "updatedAt": _now()}},
-        )
-        if isinstance(exc, HTTPException):
-            raise
-        raise HTTPException(status_code=500, detail="Could not save your signature. Please try again.") from exc
-    return {"status": "pending_owner_signature", "message": "Your signature is saved. Pangaea Pathways will countersign next."}
+    return {"status": "completed" if payload.complete else "saved", "savedAt": now.isoformat()}
 
 
 @router.get("/submissions")
@@ -561,7 +464,7 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
         try:
             lead = lead_map.get(share.get("leadId"), {})
             status = share.get("status", "open")
-            if status in {"open", "pending_client_signature"} and _as_utc(share.get("expiresAt")) <= now:
+            if status == "open" and _as_utc(share.get("expiresAt")) <= now:
                 status = "expired"
             answer_count = share.get("answerCount")
             answers_unavailable = False
@@ -581,16 +484,12 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
                 "formType": share.get("formType"),
                 "formTitle": form.get("title", "Immigration form"),
                 "status": status,
-                "signingComplete": status == "completed" and bool(share.get("clientSignatureEncrypted") and share.get("ownerSignatureEncrypted")),
                 "source": share.get("source", "client"),
                 "answerCount": answer_count if isinstance(answer_count, int) else 0,
                 "answersUnavailable": answers_unavailable,
                 "createdAt": _iso(share.get("createdAt")),
                 "updatedAt": _iso(share.get("updatedAt")),
                 "submittedAt": _iso(share.get("submittedAt")),
-                "clientSignedAt": _iso(share.get("clientSignedAt")),
-                "ownerSignedAt": _iso(share.get("ownerSignedAt")),
-                "ownerSignerName": share.get("ownerSignerName"),
                 "expiresAt": _iso(share.get("expiresAt")),
             })
         except Exception:
@@ -640,7 +539,7 @@ def get_submission(share_id: str, response: Response, current_user=Depends(get_c
     lead = _find_scoped_lead(share["leadId"], current_user)
     form = FORM_CATALOG[share["formType"]]
     status = share.get("status", "open")
-    if status in {"open", "pending_client_signature"} and _as_utc(share.get("expiresAt")) <= _now():
+    if status == "open" and _as_utc(share.get("expiresAt")) <= _now():
         status = "expired"
     answers_unavailable = False
     try:
@@ -658,16 +557,12 @@ def get_submission(share_id: str, response: Response, current_user=Depends(get_c
         "formType": share["formType"],
         "formTitle": form["title"],
         "status": status,
-        "signingComplete": status == "completed" and bool(_form_signing_data(share)),
         "source": share.get("source", "client"),
         "answers": answers,
         "answersUnavailable": answers_unavailable,
         "createdAt": _iso(share.get("createdAt")),
         "updatedAt": _iso(share.get("updatedAt")),
         "submittedAt": _iso(share.get("submittedAt")),
-        "clientSignedAt": _iso(share.get("clientSignedAt")),
-        "ownerSignedAt": _iso(share.get("ownerSignedAt")),
-        "ownerSignerName": share.get("ownerSignerName"),
         "expiresAt": _iso(share.get("expiresAt")),
     }
 
@@ -685,60 +580,7 @@ def download_submission_pdf(share_id: str, response: Response, current_user=Depe
         answers = _decrypt_answers(share.get("answersEncrypted", ""))
     except HTTPException as exc:
         raise HTTPException(status_code=503, detail="This saved reply cannot be downloaded until its original form-storage key is restored.") from exc
-    signing = _form_signing_data(share) if share.get("status") == "completed" else None
-    return _pdf_response(share["formType"], answers, signing)
-
-
-@router.post("/submissions/{share_id}/sign")
-def sign_submission(share_id: str, payload: OwnerFormSignatureRequest, response: Response, current_user=Depends(get_current_user)):
-    _disable_caching(response)
-    if not ObjectId.is_valid(share_id):
-        raise HTTPException(status_code=404, detail="Form submission not found.")
-    if not payload.ownerConfirmed:
-        raise HTTPException(status_code=400, detail="Confirm that you are authorised to countersign this form.")
-    try:
-        validate_signature_data_url(payload.ownerSignature)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    share = db.leadFormShares.find_one({"_id": ObjectId(share_id), "formType": {"$in": list(FORM_CATALOG)}})
-    if not share:
-        raise HTTPException(status_code=404, detail="Form submission not found.")
-    lead = _find_scoped_lead(share["leadId"], current_user)
-    if share.get("status") != "pending_owner_signature":
-        raise HTTPException(status_code=409, detail="The client must sign this form before you can countersign it.")
-    now = _now()
-    claimed = db.leadFormShares.update_one(
-        {"_id": share["_id"], "status": "pending_owner_signature"},
-        {"$set": {"status": "owner_signing", "updatedAt": now}},
-    )
-    if claimed.modified_count != 1:
-        raise HTTPException(status_code=409, detail="This form is already being countersigned. Refresh and try again.")
-    owner_name = str(current_user.get("name") or current_user.get("fullName") or current_user.get("email") or "Pangaea Pathways")[:120]
-    try:
-        result = db.leadFormShares.update_one(
-            {"_id": share["_id"], "status": "owner_signing"},
-            {"$set": {
-                "status": "completed",
-                "ownerSignatureEncrypted": _encrypt_answers({"signature": payload.ownerSignature}),
-                "ownerSignerName": owner_name,
-                "ownerSignedAt": now,
-                "ownerSignedBy": current_user["_id"],
-                "ownerConfirmed": True,
-                "updatedAt": now,
-            }},
-        )
-        if result.modified_count != 1:
-            raise HTTPException(status_code=409, detail="The form status changed before the countersignature could be saved.")
-    except Exception as exc:
-        db.leadFormShares.update_one(
-            {"_id": share["_id"], "status": "owner_signing"},
-            {"$set": {"status": "pending_owner_signature", "updatedAt": _now()}},
-        )
-        if isinstance(exc, HTTPException):
-            raise
-        raise HTTPException(status_code=500, detail="Could not save the countersignature. Please try again.") from exc
-    return {"status": "completed", "ownerSignerName": owner_name, "ownerSignedAt": now.isoformat()}
+    return _pdf_response(share["formType"], answers)
 
 
 @router.patch("/shares/{share_id}/revoke")
@@ -749,10 +591,10 @@ def revoke_share(share_id: str, current_user=Depends(get_current_user)):
     if not share:
         raise HTTPException(status_code=404, detail="Form link not found.")
     _find_scoped_lead(share["leadId"], current_user)
-    if share.get("status") not in {"open", "pending_client_signature"}:
-        raise HTTPException(status_code=409, detail="Only an active form link awaiting client action can be revoked.")
+    if share.get("status") != "open":
+        raise HTTPException(status_code=409, detail="Only an active form link can be revoked.")
     db.leadFormShares.update_one(
-        {"_id": share["_id"], "status": {"$in": ["open", "pending_client_signature"]}},
+        {"_id": share["_id"], "status": "open"},
         {"$set": {"status": "revoked", "revokedAt": _now(), "updatedAt": _now()}},
     )
     return {"status": "revoked"}

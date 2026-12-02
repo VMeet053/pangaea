@@ -4,8 +4,13 @@ Users route — scoped by role:
   DIRECTOR     → sees Branch Admins in their country
   BRANCH_ADMIN → no access
 """
-from fastapi import APIRouter, Depends, HTTPException
+import base64
+import binascii
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Response
 from bson import ObjectId
+from bson.errors import InvalidId
 from utils.db import db
 from middleware.auth import get_current_user
 from utils.trash import archive_record
@@ -16,10 +21,44 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 from models.schemas import UserProfileUpdate
 from utils.auth_utils import hash_password, verify_password
 
-def _serialize(user: dict) -> dict:
+PROFILE_PHOTO_MAX_BYTES = 1024 * 1024
+USER_LIST_PROJECTION = {"profilePhoto": 0, "passwordHash": 0, "totpSecret": 0}
+
+
+def _validate_profile_photo(photo: str) -> str:
+    if photo == "":
+        return ""
+
+    header, separator, encoded = photo.partition(",")
+    if not separator or header not in {"data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64"}:
+        raise HTTPException(status_code=400, detail="Choose a PNG, JPG, or WebP profile photo.")
+
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=400, detail="The profile photo is not valid.")
+
+    if not image or len(image) > PROFILE_PHOTO_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="Profile photos must be 1 MB or smaller.")
+
+    valid_image = (
+        (header == "data:image/png;base64" and image.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (header == "data:image/jpeg;base64" and image.startswith(b"\xff\xd8\xff"))
+        or (header == "data:image/webp;base64" and image[:4] == b"RIFF" and image[8:12] == b"WEBP")
+    )
+    if not valid_image:
+        raise HTTPException(status_code=400, detail="The file contents do not match a PNG, JPG, or WebP image.")
+
+    return photo
+
+
+def _serialize(user: dict, include_profile_photo: bool = False) -> dict:
     user["_id"] = str(user["_id"])
     user.pop("passwordHash", None)
     user.pop("totpSecret", None)
+    if not include_profile_photo:
+        user.pop("profilePhoto", None)
+        user.pop("profilePhotoUpdatedAt", None)
     if user.get("branchId"):
         user["branchId"] = str(user["branchId"])
     if user.get("createdBy"):
@@ -40,6 +79,13 @@ def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_
         if existing:
             raise HTTPException(status_code=400, detail="This email is already in use by another account.")
         update_data["email"] = data.email
+
+    if data.signingCountry is not None:
+        update_data["signingCountry"] = data.signingCountry.strip() or None
+
+    if data.profilePhoto is not None:
+        update_data["profilePhoto"] = _validate_profile_photo(data.profilePhoto) or None
+        update_data["profilePhotoUpdatedAt"] = datetime.now(timezone.utc)
 
     if data.password:
         if not data.oldPassword:
@@ -66,11 +112,76 @@ def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_
 def get_my_profile(current_user=Depends(get_current_user)):
     """Returns the profile information for the currently logged in user."""
     user = dict(current_user)
-    user = _serialize(user)
+    photo_fields = db.users.find_one({"_id": current_user["_id"]}, {"profilePhoto": 1}) or {}
+    if photo_fields.get("profilePhoto"):
+        user["profilePhoto"] = photo_fields["profilePhoto"]
+    user = _serialize(user, include_profile_photo=True)
     if user.get("branchId"):
         branch = db.branches.find_one({"_id": ObjectId(user["branchId"])})
         user["branchName"] = branch["name"] if branch else "Unknown"
     return user
+
+
+@router.get("/me/photo")
+def get_my_profile_photo(current_user=Depends(get_current_user)):
+    user = db.users.find_one({"_id": current_user["_id"]}, {"profilePhoto": 1})
+    photo = user.get("profilePhoto") if user else None
+    if not photo:
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+
+    header, separator, encoded = photo.partition(",")
+    content_types = {
+        "data:image/png;base64": "image/png",
+        "data:image/jpeg;base64": "image/jpeg",
+        "data:image/webp;base64": "image/webp",
+    }
+    content_type = content_types.get(header)
+    if not separator or not content_type:
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+    if not image:
+        raise HTTPException(status_code=404, detail="Profile photo not found.")
+
+    return Response(content=image, media_type=content_type, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/{user_id}/photo")
+def get_user_profile_photo(user_id: str, current_user=Depends(get_current_user)):
+    try:
+        target_id = ObjectId(user_id)
+    except (InvalidId, TypeError, ValueError):
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+
+    visible_user_ids = {person["_id"] for person in list_users(current_user)}
+    if user_id not in visible_user_ids:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+
+    target = db.users.find_one({"_id": target_id}, {"profilePhoto": 1})
+    photo = target.get("profilePhoto") if target else None
+    if not photo:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+
+    header, separator, encoded = photo.partition(",")
+    content_types = {
+        "data:image/png;base64": "image/png",
+        "data:image/jpeg;base64": "image/jpeg",
+        "data:image/webp;base64": "image/webp",
+    }
+    content_type = content_types.get(header)
+    if not separator or not content_type:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+    if not image:
+        raise HTTPException(status_code=404, detail="User profile photo not found.")
+
+    return Response(content=image, media_type=content_type, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("")
@@ -81,100 +192,63 @@ def list_users(current_user=Depends(get_current_user)):
     Branch Admin → 403
     """
     role = current_user["role"]
+    branch_id = current_user.get("branchId")
+    user_id = current_user["_id"]
 
     if role == "CEO":
-        cursor = db.users.find({}).sort("createdAt", -1)
+        active_branch_id = current_user.get("activeBranchId")
+        query = {"branchId": {"$in": [ObjectId(str(active_branch_id)), str(active_branch_id)]}} if active_branch_id else {}
+    elif role == "DIRECTOR" and branch_id:
+        query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
     elif role == "DIRECTOR":
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            cursor = db.users.find({
-                "$or": [
-                    {"branchId": branch_id},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        else:
-            # Fallback for legacy Directors without branchId
-            cursor = db.users.find({
-                "$or": [
-                    {"country": current_user.get("country")},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
+        # Preserve the legacy director fallback, including profiles without a
+        # country value.
+        query = {"$or": [{"country": current_user.get("country")}, {"_id": user_id}]}
+    elif role == "HR" and branch_id:
+        query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+    elif role == "HR" and current_user.get("country"):
+        query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     elif role == "HR":
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            cursor = db.users.find({
-                "$or": [
-                    {"branchId": branch_id},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        elif current_user.get("country"):
-            cursor = db.users.find({
-                "$or": [
-                    {"country": current_user.get("country")},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        else:
-            cursor = db.users.find({}).sort("createdAt", -1)
+        query = {}
+    elif role in ("BRANCH_ADMIN", "ADMIN") and branch_id:
+        try:
+            query = {"$or": [{"branchId": ObjectId(branch_id)}, {"_id": user_id}]}
+        except Exception:
+            query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
     elif role in ("BRANCH_ADMIN", "ADMIN"):
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            try:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": ObjectId(branch_id)},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-            except Exception:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": branch_id},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-        else:
-            return [_serialize(current_user)]
+        return [_serialize(current_user)]
+    elif branch_id:
+        try:
+            query = {"$or": [{"branchId": ObjectId(branch_id)}, {"_id": user_id}]}
+        except Exception:
+            query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+    elif current_user.get("country"):
+        query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     else:
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            try:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": ObjectId(branch_id)},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-            except Exception:
-                cursor = db.users.find({
-                    "$or": [
-                        {"branchId": branch_id},
-                        {"_id": current_user["_id"]}
-                    ]
-                }).sort("createdAt", -1)
-        elif current_user.get("country"):
-            cursor = db.users.find({
-                "$or": [
-                    {"country": current_user.get("country")},
-                    {"_id": current_user["_id"]}
-                ]
-            }).sort("createdAt", -1)
-        else:
-            return [_serialize(current_user)]
+        return [_serialize(current_user)]
 
-    return [_serialize(u) for u in cursor]
+    cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
+    return [_serialize(user) for user in cursor]
 
 
 @router.get("/directors")
 def list_directors(current_user=Depends(get_current_user)):
     """CEO only — list all Directors."""
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="CEO access required")
 
-    cursor = db.users.find({"role": "DIRECTOR"}).sort("createdAt", -1)
+    query = {"role": "DIRECTOR"}
+    if current_user.get("activeBranchId"):
+        branch_id = current_user["activeBranchId"]
+        query["branchId"] = {"$in": [ObjectId(str(branch_id)), str(branch_id)]}
+    elif current_user["role"] != "CEO":
+        if current_user.get("branchId"):
+            query["branchId"] = current_user["branchId"]
+        elif current_user.get("country"):
+            query["country"] = current_user["country"]
+        else:
+            query["_id"] = current_user["_id"]
+    cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
     directors = []
     for u in cursor:
         u = _serialize(u)
@@ -192,18 +266,21 @@ def list_branch_admins(current_user=Depends(get_current_user)):
     Director → Branch Admins in their country only
     """
     role = current_user["role"]
-    if role in ("BRANCH_ADMIN", "ADMIN"):
+    if role in ("BRANCH_ADMIN", "ADMIN") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     query = {"role": {"$in": ["BRANCH_ADMIN", "ADMIN"]}}
-    if role == "DIRECTOR":
+    if role == "CEO" and current_user.get("activeBranchId"):
+        branch_id = current_user["activeBranchId"]
+        query["branchId"] = {"$in": [ObjectId(str(branch_id)), str(branch_id)]}
+    elif role == "DIRECTOR" or (current_user.get("accessRoleId") and role != "CEO"):
         branch_id = current_user.get("branchId")
         if branch_id:
             query["branchId"] = branch_id
         else:
             query["country"] = current_user.get("country")
 
-    cursor = db.users.find(query).sort("createdAt", -1)
+    cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
     users = []
     for u in cursor:
         u = _serialize(u)

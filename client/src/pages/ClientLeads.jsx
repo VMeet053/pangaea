@@ -3,7 +3,6 @@ import { CheckCircle2, Clock3, Copy, ExternalLink, FilePlus2, FileText, LoaderCi
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
-import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '-';
 const statusInfo = status => ({
@@ -23,15 +22,13 @@ export default function ClientLeads() {
   const [branches, setBranches] = useState([]);
   const [branchId, setBranchId] = useState('');
   const [loadingBranches, setLoadingBranches] = useState(true);
-  const [allSubmissions, setAllSubmissions] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [revokingId, setRevokingId] = useState('');
   const [share, setShare] = useState(null);
   const [copied, setCopied] = useState(false);
-  const pagination = useClientPagination(allSubmissions);
-  const submissions = pagination.pageItems;
 
   useEffect(() => {
     if (!canCreateLink) { setLoadingBranches(false); return; }
@@ -50,7 +47,7 @@ export default function ClientLeads() {
     setError('');
     try {
       const { data } = await axios.get('/api/client-leads/submissions');
-      setAllSubmissions(Array.isArray(data) ? data : []);
+      setSubmissions(Array.isArray(data) ? data : []);
     } catch (requestError) {
       setError(requestError.response?.status === 403 ? 'Your CRM role does not have access to Client Leads.' : requestError.response?.data?.detail || 'Client lead submissions could not be loaded.');
     } finally { setLoading(false); }
@@ -126,8 +123,8 @@ export default function ClientLeads() {
           <button type="button" onClick={loadSubmissions} disabled={loading} className="inline-flex items-center gap-2 text-sm font-semibold text-sky-800 hover:underline disabled:opacity-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> Refresh</button></div>
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           {loading && <div className="flex items-center gap-2 p-5 text-sm text-slate-500" role="status"><LoaderCircle size={16} className="animate-spin" /> Loading client submissions…</div>}
-          {!loading && !error && allSubmissions.length === 0 && <div className="p-8 text-center"><FileText size={28} className="mx-auto text-slate-400" aria-hidden="true" /><h3 className="mt-3 font-semibold text-slate-900">No client submissions yet</h3><p className="mt-1 text-sm text-slate-500">Create and share a secure form link to get started.</p></div>}
-          {!loading && allSubmissions.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm">
+          {!loading && !error && submissions.length === 0 && <div className="p-8 text-center"><FileText size={28} className="mx-auto text-slate-400" aria-hidden="true" /><h3 className="mt-3 font-semibold text-slate-900">No client submissions yet</h3><p className="mt-1 text-sm text-slate-500">Create and share a secure form link to get started.</p></div>}
+          {!loading && submissions.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3 font-semibold">Client</th><th className="px-4 py-3 font-semibold">Email</th><th className="px-4 py-3 font-semibold">Branch</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Documents</th><th className="px-4 py-3 font-semibold">Submitted</th><th className="px-4 py-3 font-semibold">Review</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{submissions.map(item => { const [label, style, StatusIcon] = statusInfo(item.status); return <tr key={item.id}>
               <td className="px-4 py-3 font-medium text-slate-800">{item.clientName || 'New link'}<div className="mt-1 text-xs font-normal text-slate-500">{item.phone}</div></td><td className="px-4 py-3 text-slate-700">{item.email || '—'}</td><td className="px-4 py-3 text-slate-700">{item.branchName}</td>
@@ -135,7 +132,6 @@ export default function ClientLeads() {
               <td className="px-4 py-3">{item.status !== 'link_open' && item.status !== 'expired' ? <Link to={`/client-leads/${encodeURIComponent(item.id)}`} className="font-semibold text-sky-800 hover:underline">{item.status === 'accepted' && item.leadId ? 'Open Lead' : item.status === 'revoked' ? 'Details' : 'Review'}</Link> : item.status === 'link_open' && hasPermission('leads', 'edit') ? <button type="button" onClick={() => revokeLink(item)} disabled={revokingId === item.id} className="text-xs font-semibold text-rose-700 hover:underline disabled:opacity-50">{revokingId === item.id ? 'Revoking…' : 'Revoke'}</button> : <span className="text-xs text-slate-400">Waiting</span>}</td>
             </tr>; })}</tbody>
           </table></div>}
-          {!loading && allSubmissions.length > 0 && <PaginationControls {...pagination} onPageChange={pagination.setPage} loading={loading} />}
         </div>
       </section>
       <p className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"><ShieldCheck size={17} className="mt-0.5 shrink-0" aria-hidden="true" /> Client data and uploaded documents remain in a private review queue until a CRM user accepts the submission. Link holders cannot open CRM pages or other records.</p>

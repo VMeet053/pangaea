@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 import { Lock, Mail, Shield, AlertCircle, KeyRound, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react';
@@ -37,6 +37,17 @@ export default function Login() {
     const { login, googleLogin, verifyMfa } = useAuth();
     const navigate = useNavigate();
 
+    useEffect(() => {
+        try {
+            if (window.sessionStorage.getItem('pangaea_session_expired')) {
+                window.sessionStorage.removeItem('pangaea_session_expired');
+                setError('You were signed out because this account signed in on another device.');
+            }
+        } catch {
+            // The login form remains usable when session storage is unavailable.
+        }
+    }, []);
+
     // Standard email/password login
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -48,7 +59,10 @@ export default function Login() {
                 setView('mfa');
                 setCode('');
             } else {
-                navigate('/dashboard');
+                const destination = res?.user?.systemRole === 'MASTER_ADMIN' || res?.user?.role === 'MASTER_ADMIN'
+                    ? '/access-control'
+                    : '/dashboard';
+                navigate(destination, { replace: true });
             }
         } catch (err) {
             const status = err.response?.status;
@@ -72,8 +86,11 @@ export default function Login() {
         setError('');
         setLoading(true);
         try {
-            await verifyMfa(email, code);
-            navigate('/dashboard');
+            const user = await verifyMfa(email, code);
+            const destination = user?.systemRole === 'MASTER_ADMIN' || user?.role === 'MASTER_ADMIN'
+                ? '/access-control'
+                : '/dashboard';
+            navigate(destination, { replace: true });
         } catch (err) {
             setError(parseErrorDetail(err.response?.data?.detail) || 'Verification failed.');
         } finally {

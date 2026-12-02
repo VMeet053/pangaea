@@ -289,6 +289,134 @@
   color: #ffffff;
 }
 
+.dashboard-analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.dashboard-chart-card {
+  min-width: 0;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+}
+
+.dashboard-chart-header h2 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.dashboard-chart-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dashboard-chart-header p {
+  margin: .3rem 0 0;
+  color: #64748b;
+  font-size: .82rem;
+}
+
+.dashboard-chart-period {
+  display: grid;
+  flex: 0 0 156px;
+  gap: .3rem;
+  color: #64748b;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.dashboard-chart-period select {
+  width: 100%;
+  min-height: 2.4rem;
+  padding: .45rem .65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: .65rem;
+  background-color: #fff;
+  color: #334155;
+  font-size: .8rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  outline: none;
+}
+
+.dashboard-chart-period select:focus {
+  border-color: #0ea5e9;
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, .13);
+}
+
+.dashboard-chart-loading {
+  color: #0284c7;
+  font-size: .7rem;
+  font-weight: 600;
+}
+
+.dashboard-chart-plot {
+  width: 100%;
+  height: 280px;
+  margin-top: .75rem;
+}
+
+.dashboard-payment-chart-plot { height: 250px; }
+
+.dashboard-chart-empty {
+  display: grid;
+  min-height: 250px;
+  place-items: center;
+  color: #94a3b8;
+  font-size: .9rem;
+}
+
+.dashboard-payment-currency-summary {
+  display: grid;
+  gap: .5rem;
+  border-top: 1px solid #f1f5f9;
+  padding-top: .75rem;
+}
+
+.dashboard-payment-currency-summary > div {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr);
+  gap: .5rem;
+  color: #475569;
+  font-size: .75rem;
+}
+
+.dashboard-payment-currency-header {
+  color: #94a3b8 !important;
+  font-size: .65rem !important;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.dashboard-payment-currency-summary strong { color: #0f172a; }
+
+@media (max-width: 900px) {
+  .dashboard-analytics-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 560px) {
+  .dashboard-chart-card { padding: 1rem; }
+  .dashboard-chart-header { flex-direction: column; }
+  .dashboard-chart-period { width: 100%; flex-basis: auto; }
+  .dashboard-chart-plot { height: 245px; }
+  .dashboard-payment-chart-plot { height: 225px; }
+  .dashboard-payment-currency-summary > div { grid-template-columns: 1fr 1fr; }
+  .dashboard-payment-currency-summary > div:not(.dashboard-payment-currency-header) strong { grid-column: 1 / -1; }
+  .dashboard-payment-currency-summary > .dashboard-payment-currency-header { grid-template-columns: minmax(4rem, .65fr) repeat(2, minmax(0, 1fr)); }
+}
+
 .dashboard-stat-card-link {
   margin-top: 1rem;
   display: flex;

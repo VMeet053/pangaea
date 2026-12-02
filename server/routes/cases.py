@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user
 from models.schemas import CaseCreate
+from utils.serialization import json_safe
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
 
@@ -91,7 +92,7 @@ def get_cases_for_lead(lead_id: str, current_user = Depends(get_current_user)):
             c["assignedAgentId"] = str(c["assignedAgentId"])
         c["stage"] = c.get("stage") or c.get("pipelineStage") or "Intake"
         cases.append(c)
-    return cases
+    return json_safe(cases)
 
 @router.patch("/{case_id}/stage")
 def update_case_stage(case_id: str, stage_data: dict, current_user = Depends(get_current_user)):

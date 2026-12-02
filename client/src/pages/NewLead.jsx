@@ -1,11 +1,22 @@
 import RejectedCountries from '../components/RejectedCountries';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
-import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload } from 'lucide-react';
+import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload, ChevronDown } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
-import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
+import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
+
+const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
+const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
+const serviceCountryOptions = countries => [...new Map([
+  ...(countries || []),
+  ...defaultCountries,
+  { name: 'Europe', code: 'EU', dial_code: '' },
+].filter(country => country?.name && country?.code).map(country => [country.code, country])).values()]
+  .sort((a, b) => a.name.localeCompare(b.name));
+const countryProductLine = country => ({ US: 'USA', GB: 'UK', EU: 'EUROPE' }[country.code] || country.name.toUpperCase());
+
 const parseErrorDetail = (detail) => {
   if (!detail) return '';
   if (typeof detail === 'string') return detail;
@@ -20,6 +31,74 @@ const parseErrorDetail = (detail) => {
   }
   return String(detail);
 };
+
+function AddressAutocomplete({ id, ariaLabel, value, options, onChange, onBlur, placeholder, className, loading = false }) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const filteredOptions = [...new Set((options || []).map(option => String(option || '').trim()).filter(Boolean))]
+    .filter(option => option.toLocaleLowerCase().includes(String(value || '').trim().toLocaleLowerCase()));
+
+  const chooseOption = option => {
+    onChange(option);
+    setOpen(false);
+    setActiveIndex(-1);
+  };
+
+  const handleKeyDown = event => {
+    if (event.key === 'ArrowDown' && filteredOptions.length) {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex(current => current < filteredOptions.length - 1 ? current + 1 : 0);
+    } else if (event.key === 'ArrowUp' && filteredOptions.length) {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex(current => current > 0 ? current - 1 : filteredOptions.length - 1);
+    } else if (event.key === 'Enter' && open && filteredOptions.length) {
+      event.preventDefault();
+      chooseOption(filteredOptions[activeIndex >= 0 ? activeIndex : 0]);
+    } else if (event.key === 'Escape') {
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  };
+
+  return <div className="relative">
+    <input
+      id={id}
+      aria-label={ariaLabel}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={open}
+      aria-controls={`${id}-options`}
+      aria-activedescendant={open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
+      autoComplete="off"
+      value={value || ''}
+      onChange={event => { onChange(event.target.value); setOpen(true); setActiveIndex(-1); }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => { setOpen(false); onBlur?.(value || ''); }}
+      onKeyDown={handleKeyDown}
+      placeholder={placeholder}
+      className={`${className} pr-9`}
+    />
+    <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" />
+    {open && <div id={`${id}-options`} role="listbox" className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+      {loading ? <p className="px-3 py-2 text-xs text-slate-500">Loading suggestions…</p>
+        : filteredOptions.length ? filteredOptions.map((option, index) => <button
+          type="button"
+          key={option}
+          id={`${id}-option-${index}`}
+          role="option"
+          aria-selected={index === activeIndex}
+          onMouseDown={event => event.preventDefault()}
+          onMouseEnter={() => setActiveIndex(index)}
+          onClick={() => chooseOption(option)}
+          className={`block w-full px-3 py-2 text-left text-sm ${index === activeIndex ? 'bg-sky-50 text-sky-900' : 'text-slate-700 hover:bg-slate-50'}`}
+        >{option}</button>)
+          : <p className="px-3 py-2 text-xs text-slate-500">No matching suggestions. You can still type a custom value.</p>}
+    </div>}
+  </div>;
+}
+
 export default function NewLead() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -41,15 +120,31 @@ export default function NewLead() {
   const [addressCities, setAddressCities] = useState({});
   const [loadingStates, setLoadingStates] = useState({});
   const [loadingCities, setLoadingCities] = useState({});
+  const stateRequestIds = useRef({});
+  const stateRequestSequence = useRef(0);
+  const cityRequestIds = useRef({});
+  const cityRequestSequence = useRef(0);
 
   const defaultService = {
-    productLine: 'CANADA',
+    serviceType: '',
+    productLine: '',
     customServiceName: '',
+    workPermitType: '',
+    skillsAssessmentBody: '',
+    englishExam: '',
+    englishExamCountry: '',
+    admissionCourse: '',
+    admissionCountry: '',
     assignTo: user?._id || '',
     leadStatus: 'NEW',
     leadQuality: '',
     source: 'WEBSITE',
     comments: '',
+    traId: '',
+    traPassword: '',
+    traSecurityQuestion: '',
+    traSecurityAnswer: '',
+    traSecurityQA: [],
   };
 
   const [formData, setFormData] = useState({
@@ -57,6 +152,7 @@ export default function NewLead() {
     lastName: '',
     gender: '',
     dateOfBirth: '',
+    source: 'WEBSITE',
     visaExpiryDate: '',
     maritalStatus: '',
     passportNumber: '',
@@ -356,6 +452,10 @@ export default function NewLead() {
         }
         return next;
       });
+      stateRequestIds.current = {};
+      cityRequestIds.current = {};
+      setLoadingStates({});
+      setLoadingCities({});
     }
   };
 
@@ -363,52 +463,44 @@ export default function NewLead() {
     let newAddresses = [...formData.addresses];
 
     if (field === 'country') {
+      const stateRequestId = ++stateRequestSequence.current;
+      stateRequestIds.current[index] = stateRequestId;
+      cityRequestIds.current[index] = ++cityRequestSequence.current;
       newAddresses[index] = {
         ...newAddresses[index],
         country: value,
         state: '',
         city: ''
       };
+      setFormData({ ...formData, addresses: newAddresses });
       setAddressCities(prev => ({ ...prev, [index]: [] }));
+      setAddressStates(prev => ({ ...prev, [index]: [] }));
+      setErrors(prev => ({ ...prev, [`addresses_${index}_country`]: null, [`addresses_${index}_state`]: null, [`addresses_${index}_city`]: null }));
 
       if (value) {
         setLoadingStates(prev => ({ ...prev, [index]: true }));
         try {
           const res = await axios.post('/api/meta/states', { country: value });
-          setAddressStates(prev => ({ ...prev, [index]: res.data.states || [] }));
+          setAddressStates(prev => stateRequestIds.current[index] === stateRequestId ? { ...prev, [index]: res.data.states || [] } : prev);
         } catch (err) {
           console.error("Error fetching states", err);
-          setAddressStates(prev => ({ ...prev, [index]: [] }));
+          setAddressStates(prev => stateRequestIds.current[index] === stateRequestId ? { ...prev, [index]: [] } : prev);
         } finally {
-          setLoadingStates(prev => ({ ...prev, [index]: false }));
+          setLoadingStates(prev => stateRequestIds.current[index] === stateRequestId ? { ...prev, [index]: false } : prev);
         }
       } else {
         setAddressStates(prev => ({ ...prev, [index]: [] }));
+        setLoadingStates(prev => ({ ...prev, [index]: false }));
       }
+      return;
     } else if (field === 'state') {
+      cityRequestIds.current[index] = ++cityRequestSequence.current;
       newAddresses[index] = {
         ...newAddresses[index],
         state: value,
         city: ''
       };
-
-      if (value && newAddresses[index].country) {
-        setLoadingCities(prev => ({ ...prev, [index]: true }));
-        try {
-          const res = await axios.post('/api/meta/cities', {
-            country: newAddresses[index].country,
-            state: value
-          });
-          setAddressCities(prev => ({ ...prev, [index]: res.data.cities || [] }));
-        } catch (err) {
-          console.error("Error fetching cities", err);
-          setAddressCities(prev => ({ ...prev, [index]: [] }));
-        } finally {
-          setLoadingCities(prev => ({ ...prev, [index]: false }));
-        }
-      } else {
-        setAddressCities(prev => ({ ...prev, [index]: [] }));
-      }
+      setAddressCities(prev => ({ ...prev, [index]: [] }));
     } else if (field === 'isDefault' && value === true) {
       newAddresses = newAddresses.map((addr, i) => {
         if (i === index) return { ...addr, isDefault: true };
@@ -427,10 +519,7 @@ export default function NewLead() {
     if (newErrors[`addresses_${index}_${field}`]) {
       newErrors[`addresses_${index}_${field}`] = null;
     }
-    if (field === 'country') {
-      newErrors[`addresses_${index}_state`] = null;
-      newErrors[`addresses_${index}_city`] = null;
-    } else if (field === 'state') {
+    if (field === 'state') {
       newErrors[`addresses_${index}_city`] = null;
     }
 
@@ -439,10 +528,60 @@ export default function NewLead() {
 
   const handleServiceChange = (index, field, value) => {
     const newServices = [...formData.services];
-    newServices[index][field] = value;
-    setFormData({ ...formData, services: newServices });
-    if (errors[`service_${index}_${field}`]) {
-      setErrors({ ...errors, [`service_${index}_${field}`]: null });
+    const service = { ...newServices[index] };
+    if (field === 'serviceType') {
+      service.serviceType = value;
+      service.productLine = value === 'Other' ? 'OTHER' : '';
+      service.customServiceName = '';
+      service.workPermitType = '';
+      service.skillsAssessmentBody = '';
+      service.englishExam = '';
+      service.englishExamCountry = '';
+      service.admissionCourse = '';
+      service.admissionCountry = '';
+    } else {
+      service[field] = value;
+      if (field === 'skillsAssessmentBody') {
+        service.productLine = isTraAssessmentBody(value) ? 'AUSTRALIA' : '';
+      }
+      if (field === 'englishExam') service.productLine = value;
+      if (field === 'admissionCourse') service.productLine = value;
+    }
+    newServices[index] = service;
+    setFormData({
+      ...formData,
+      services: newServices,
+      ...(field === 'skillsAssessmentBody' && index === 0 ? { skillsAssessmentBody: value } : {}),
+    });
+    setErrors(current => Object.fromEntries(Object.entries(current).filter(([key]) =>
+      field === 'serviceType'
+        ? !key.startsWith(`service_${index}_`)
+        : key !== `service_${index}_${field}`
+    )));
+  };
+
+  const loadCitiesForAddressState = async (index, stateValue) => {
+    const country = formData.addresses[index]?.country;
+    const state = String(stateValue || '').trim();
+    if (!country || !state) {
+      setAddressCities(prev => ({ ...prev, [index]: [] }));
+      setLoadingCities(prev => ({ ...prev, [index]: false }));
+      return;
+    }
+
+    const requestId = ++cityRequestSequence.current;
+    cityRequestIds.current[index] = requestId;
+    setLoadingCities(prev => ({ ...prev, [index]: true }));
+    try {
+      const res = await axios.post('/api/meta/cities', { country, state });
+      if (cityRequestIds.current[index] === requestId) {
+        setAddressCities(prev => ({ ...prev, [index]: res.data.cities || [] }));
+      }
+    } catch (err) {
+      console.error('Error fetching cities', err);
+      if (cityRequestIds.current[index] === requestId) setAddressCities(prev => ({ ...prev, [index]: [] }));
+    } finally {
+      if (cityRequestIds.current[index] === requestId) setLoadingCities(prev => ({ ...prev, [index]: false }));
     }
   };
 
@@ -491,7 +630,7 @@ export default function NewLead() {
   const validateTab = (tabIndex) => {
     const newErrors = {};
     if (tabIndex === 0 && formData.preferredVisa === 'TRA' && !formData.skillsAssessmentBody) {
-      newErrors.skillsAssessmentBody = 'Select a Skills Assessment Body';
+      newErrors.skillsAssessmentBody = 'Select a skills assessment body';
     }
 
     if (!isEmployer) {
@@ -563,12 +702,23 @@ export default function NewLead() {
       } else if (tabIndex === 2) {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
-          if (srv.productLine === 'OTHER' && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
-          if (!srv.productLine) newErrors[`service_${idx}_productLine`] = 'Required';
+          if (!srv.serviceType) newErrors[`service_${idx}_serviceType`] = 'Required';
+          if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors[`service_${idx}_skillsAssessmentBody`] = 'Select a skills assessment body';
+          else if (srv.serviceType === 'TRA' && !isTraAssessmentBody(srv.skillsAssessmentBody) && !srv.productLine) newErrors[`service_${idx}_productLine`] = 'Select a country';
+          else if (srv.serviceType === 'English Exams') {
+            if (!srv.englishExam) newErrors[`service_${idx}_englishExam`] = 'Select an English exam';
+            if (!srv.englishExamCountry) newErrors[`service_${idx}_englishExamCountry`] = 'Select a country';
+          } else if (srv.serviceType === 'Admission') {
+            if (!srv.admissionCourse) newErrors[`service_${idx}_admissionCourse`] = 'Select an admission course';
+            if (!srv.admissionCountry) newErrors[`service_${idx}_admissionCountry`] = 'Select a country';
+          } else if (srv.serviceType === 'Other') {
+            if (!srv.customServiceName?.trim()) newErrors[`service_${idx}_customServiceName`] = 'Service name is required';
+          } else if (srv.serviceType && srv.serviceType !== 'TRA' && !srv.productLine) {
+            newErrors[`service_${idx}_productLine`] = 'Required';
+          }
           if (!srv.assignTo) newErrors[`service_${idx}_assignTo`] = 'Required';
           if (!srv.leadStatus) newErrors[`service_${idx}_leadStatus`] = 'Required';
           if (!srv.leadQuality) newErrors[`service_${idx}_leadQuality`] = 'Required';
-          if (!srv.source) newErrors[`service_${idx}_source`] = 'Required';
         });
       } else if (tabIndex === 3) {
         formData.secondaryApplicants.forEach((sa, index) => {
@@ -595,12 +745,23 @@ export default function NewLead() {
       } else if (tabIndex === 2) {
         if (!formData.branchId) newErrors.branchId = 'Branch is required';
         formData.services.forEach((srv, idx) => {
-          if (srv.productLine === 'OTHER' && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
-          if (!srv.productLine) newErrors[`service_${idx}_productLine`] = 'Required';
+          if (!srv.serviceType) newErrors[`service_${idx}_serviceType`] = 'Required';
+          if (srv.serviceType === 'TRA' && !srv.skillsAssessmentBody) newErrors[`service_${idx}_skillsAssessmentBody`] = 'Select a skills assessment body';
+          else if (srv.serviceType === 'TRA' && !isTraAssessmentBody(srv.skillsAssessmentBody) && !srv.productLine) newErrors[`service_${idx}_productLine`] = 'Select a country';
+          else if (srv.serviceType === 'English Exams') {
+            if (!srv.englishExam) newErrors[`service_${idx}_englishExam`] = 'Select an English exam';
+            if (!srv.englishExamCountry) newErrors[`service_${idx}_englishExamCountry`] = 'Select a country';
+          } else if (srv.serviceType === 'Admission') {
+            if (!srv.admissionCourse) newErrors[`service_${idx}_admissionCourse`] = 'Select an admission course';
+            if (!srv.admissionCountry) newErrors[`service_${idx}_admissionCountry`] = 'Select a country';
+          } else if (srv.serviceType === 'Other') {
+            if (!srv.customServiceName?.trim()) newErrors[`service_${idx}_customServiceName`] = 'Service name is required';
+          } else if (srv.serviceType && srv.serviceType !== 'TRA' && !srv.productLine) {
+            newErrors[`service_${idx}_productLine`] = 'Required';
+          }
           if (!srv.assignTo) newErrors[`service_${idx}_assignTo`] = 'Required';
           if (!srv.leadStatus) newErrors[`service_${idx}_leadStatus`] = 'Required';
           if (!srv.leadQuality) newErrors[`service_${idx}_leadQuality`] = 'Required';
-          if (!srv.source) newErrors[`service_${idx}_source`] = 'Required';
         });
       }
     }
@@ -653,20 +814,48 @@ export default function NewLead() {
     setGlobalError('');
 
     // The primary service fields should map to the root of the Lead object for backward compatibility
-    const primaryService = formData.services[0];
+    const services = formData.services.map(service => {
+      if (service.serviceType !== 'TRA') return { ...service, source: formData.source || service.source || 'WEBSITE' };
+      const hasCredentials = Boolean(service.skillsAssessmentBody && service.skillsAssessmentBody === formData.skillsAssessmentBody);
+      return {
+        ...service,
+        source: formData.source || service.source || 'WEBSITE',
+        productLine: isTraAssessmentBody(service.skillsAssessmentBody) ? 'AUSTRALIA' : service.productLine,
+        serviceType: getAssessmentServiceType(service.skillsAssessmentBody),
+        ...(hasCredentials ? {
+          traId: formData.traId,
+          traPassword: formData.traPassword,
+          traSecurityQA: (formData.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer),
+          traSecurityQuestion: formData.traSecurityQuestion,
+          traSecurityAnswer: formData.traSecurityAnswer,
+        } : {}),
+      };
+    });
+    const primaryService = services[0];
+    const hasAssessmentCredentials = Boolean(formData.skillsAssessmentBody);
 
     let payload = {
       ...formData,
-      traSecurityQA: (formData.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer),
+      services,
+      traSecurityQA: hasAssessmentCredentials
+        ? (formData.traSecurityQA || []).map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer)
+        : [],
+      traId: hasAssessmentCredentials ? formData.traId : '',
+      traPassword: hasAssessmentCredentials ? formData.traPassword : '',
+      traSecurityQuestion: hasAssessmentCredentials ? formData.traSecurityQuestion : '',
+      traSecurityAnswer: hasAssessmentCredentials ? formData.traSecurityAnswer : '',
       ...paymentDetails,
       isEmployer,
       tags: formData.tags ? formData.tags.split(',').map(t => t.trim()) : [],
       productLine: primaryService.productLine,
+      serviceType: primaryService.serviceType,
+      workPermitType: primaryService.workPermitType || undefined,
+      skillsAssessmentBody: primaryService.skillsAssessmentBody || formData.skillsAssessmentBody,
       assignTo: primaryService.assignTo,
       ownerId: primaryService.assignTo,
       leadStatus: primaryService.leadStatus,
       leadQuality: primaryService.leadQuality,
-      source: primaryService.source,
+      source: formData.source || primaryService.source || 'WEBSITE',
       notes: primaryService.comments,
     };
 
@@ -790,7 +979,7 @@ export default function NewLead() {
         {/* EMPLOYER TAB 0: Company Info */}
         {isEmployer && activeTab === 0 && (
           <div className="space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               <div>
                 <label className={labelClass}>*Company Name</label>
                 <input type="text" name="companyName" value={formData.companyName} onChange={handleChange} className={getInputClass('companyName')} />
@@ -799,6 +988,18 @@ export default function NewLead() {
               <div>
                 <label className={labelClass}>Company Registration Number</label>
                 <input type="text" name="companyRegNumber" value={formData.companyRegNumber} onChange={handleChange} className={getInputClass('companyRegNumber')} />
+              </div>
+              <div>
+                <label className={labelClass}>Lead Source</label>
+                <select name="source" value={formData.source} onChange={handleChange} className={getInputClass('source')}>
+                  <option value="">Select Source</option>
+                  <option value="WEBSITE">Website</option>
+                  <option value="REFERRAL">Referral</option>
+                  <option value="WALK_IN">Walk In</option>
+                  <option value="SOCIAL">Social Media</option>
+                  <option value="PAID_ADS">Paid Ads</option>
+                  <option value="OTHER">Other</option>
+                </select>
               </div>
             </div>
 
@@ -920,7 +1121,18 @@ export default function NewLead() {
                 <label className={labelClass}>*Date of Birth</label>
                 <input type="date" required name="dateOfBirth" value={formData.dateOfBirth} onChange={handleChange} className={getInputClass('dateOfBirth')} />
               </div>
-
+              <div>
+                <label className={labelClass}>Lead Source</label>
+                <select name="source" value={formData.source} onChange={handleChange} className={getInputClass('source')}>
+                  <option value="">Select Source</option>
+                  <option value="WEBSITE">Website</option>
+                  <option value="REFERRAL">Referral</option>
+                  <option value="WALK_IN">Walk In</option>
+                  <option value="SOCIAL">Social Media</option>
+                  <option value="PAID_ADS">Paid Ads</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
             </div>
 
             <div>
@@ -987,26 +1199,28 @@ export default function NewLead() {
                   <option value="Visitor">Visitor</option>
                   <option value="Work Permit">Work Permit</option>
                   <option value="PR">PR</option>
-                  <option value="TRA">Skill Assessment</option>
+                  <option value="TRA">Skills assessment</option>
                 </select>
               </div>
-              {formData.preferredVisa === 'TRA' && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
+              {(formData.preferredVisa === 'TRA' || formData.skillsAssessmentBody) && <div className="md:col-span-2 rounded-lg border border-sky-100 bg-sky-50/40 p-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div className="md:col-span-2">
-                    <label className={labelClass}>Skills Assessment Body</label>
+                    <label className={labelClass}>Skills assessment body</label>
                     <select name="skillsAssessmentBody" value={formData.skillsAssessmentBody} onChange={handleChange} className={getInputClass('skillsAssessmentBody')} required>
-                      <option value="">Select Skills Assessment Body</option>
+                      <option value="">Select skills assessment body</option>
                       {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                     </select>
                     {errors.skillsAssessmentBody && <p className="mt-1 text-xs text-red-600">{errors.skillsAssessmentBody}</p>}
                   </div>
-                  <div><label className={labelClass}>ID</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
-                  <div><label className={labelClass}>Pass</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
+                  {formData.skillsAssessmentBody && <>
+                  <div><label className={labelClass}>{isTraAssessmentBody(formData.skillsAssessmentBody) ? 'TRA ID' : 'Assessment ID'}</label><input type="text" name="traId" value={formData.traId} onChange={handleChange} className={getInputClass('traId')} /></div>
+                  <div><label className={labelClass}>{isTraAssessmentBody(formData.skillsAssessmentBody) ? 'TRA Password' : 'Assessment Password'}</label><input type="password" name="traPassword" value={formData.traPassword} onChange={handleChange} className={getInputClass('traPassword')} autoComplete="new-password" /></div>
                   <div className="md:col-span-2 space-y-3">{(formData.traSecurityQA || []).map((row, index) => <div key={index} className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
                     <div><label className={labelClass}>Security Question</label><select value={row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question)) ? 'Other' : row.question} onChange={event => updateTraSecurityQA(index, event.target.value === 'Other' ? { question: TRA_SECURITY_QUESTIONS.includes(row.question) ? '' : row.question, custom: true } : { question: event.target.value, custom: false })} className={getInputClass(`traSecurityQA_${index}_question`)}><option value="">Select Security Question</option>{TRA_SECURITY_QUESTIONS.map(question => <option key={question} value={question}>{question}</option>)}<option value="Other">Write my own question…</option></select>{(row.custom || (row.question && !TRA_SECURITY_QUESTIONS.includes(row.question))) && <input type="text" value={row.question} onChange={event => updateTraSecurityQA(index, { question: event.target.value, custom: true })} placeholder="Type your security question" className={`${getInputClass(`traSecurityQA_${index}_custom`)} mt-2`} />}</div>
                     <div><label className={labelClass}>Security Answer</label><input type="text" value={row.answer || ''} onChange={event => updateTraSecurityQA(index, { answer: event.target.value })} className={getInputClass(`traSecurityQA_${index}_answer`)} /></div>
                     {formData.traSecurityQA.length > 1 && <button type="button" onClick={() => setFormData(current => { const rows = current.traSecurityQA.filter((_, rowIndex) => rowIndex !== index); return { ...current, traSecurityQA: rows, traSecurityQuestion: rows[0]?.question || '', traSecurityAnswer: rows[0]?.answer || '' }; })} className="mb-1 rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50" aria-label="Remove security question and answer"><X className="h-4 w-4" /></button>}
                   </div>)}<button type="button" onClick={() => setFormData(current => ({ ...current, traSecurityQA: [...(current.traSecurityQA || []), { question: '', answer: '', custom: false }] }))} className="inline-flex items-center gap-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50"><Plus className="h-4 w-4" /> Add security Q&amp;A</button></div>
+                  </>}
                 </div>
               </div>}
               <div>
@@ -1306,17 +1520,17 @@ export default function NewLead() {
                           {/* State Selector */}
                           <div>
                             <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">State</label>
-                            <input
-                              aria-label="state"
-                              list={'state-options-' + idx}
+                            <AddressAutocomplete
+                              id={`address-state-${idx}`}
+                              ariaLabel="State"
                               value={addr.state}
-                              onChange={e => handleAddressChange(idx, 'state', e.target.value)}
-                              placeholder="Select or type state"
+                              options={addressStates[idx] || []}
+                              loading={loadingStates[idx]}
+                              onChange={value => handleAddressChange(idx, 'state', value)}
+                              onBlur={value => loadCitiesForAddressState(idx, value)}
+                              placeholder={loadingStates[idx] ? 'Loading states…' : 'Select or type state'}
                               className={getInputClass('addresses_' + idx + '_state')}
                             />
-                            <datalist id={'state-options-' + idx}>
-                              {(addressStates[idx] || []).map(item => <option key={item} value={item} />)}
-                            </datalist>
                             {errors[`addresses_${idx}_state`] && (
                               <span className="text-[10px] text-red-500 mt-0.5 block">{errors[`addresses_${idx}_state`]}</span>
                             )}
@@ -1325,17 +1539,16 @@ export default function NewLead() {
                           {/* City/Suburb Selector */}
                           <div>
                             <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">City</label>
-                            <input
-                              aria-label="city"
-                              list={'city-options-' + idx}
+                            <AddressAutocomplete
+                              id={`address-city-${idx}`}
+                              ariaLabel="City"
                               value={addr.city}
-                              onChange={e => handleAddressChange(idx, 'city', e.target.value)}
-                              placeholder="Select or type city"
+                              options={addressCities[idx] || []}
+                              loading={loadingCities[idx]}
+                              onChange={value => handleAddressChange(idx, 'city', value)}
+                              placeholder={loadingCities[idx] ? 'Loading cities…' : 'Select or type city'}
                               className={getInputClass('addresses_' + idx + '_city')}
                             />
-                            <datalist id={'city-options-' + idx}>
-                              {(addressCities[idx] || []).map(item => <option key={item} value={item} />)}
-                            </datalist>
                             {errors[`addresses_${idx}_city`] && (
                               <span className="text-[10px] text-red-500 mt-0.5 block">{errors[`addresses_${idx}_city`]}</span>
                             )}
@@ -1494,22 +1707,73 @@ export default function NewLead() {
 
                 <div className="pr-16 space-y-4">
                   <div>
-                    <label className={labelClass}>*Service</label>
-                    <select value={srv.productLine} onChange={(e) => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)}>
-                      <option value="">Select Service</option>
-                      <option value="CANADA">Application + Student Visa - (Canada)</option>
-                      <option value="USA">Application + Student Visa - (USA)</option>
-                      <option value="UK">Application + Student Visa - (UK)</option>
-                      <option value="EUROPE">Application + Student Visa - (Europe)</option>
-                      <option value="AUSTRALIA">Application + Student Visa - (Australia)</option>
-                      <option value="OTHER">Other</option>
+                    <label className={labelClass}>*Service Type</label>
+                    <select value={srv.serviceType || ''} onChange={(e) => handleServiceChange(idx, 'serviceType', e.target.value)} className={getInputClass(`service_${idx}_serviceType`)}>
+                      <option value="">Select Service Type</option>
+                      <option value="Student Visa">Student Visa</option>
+                      <option value="Visitor Visa">Visitor Visa</option>
+                      <option value="PR Visa">PR Visa</option>
+                      <option value="Work Permit">Work Permit</option>
+                      <option value="TRA">Skills assessment</option>
+                      <option value="English Exams">English Exams</option>
+                      <option value="Admission">Admission</option>
+                      <option value="Other">Other</option>
                     </select>
-                    {srv.productLine === 'OTHER' && <div className="mt-3">
-                      <label className={labelClass}>*Service Name</label>
-                      <input type="text" value={srv.customServiceName || ''} placeholder="Enter service name" onChange={e => handleServiceChange(idx, 'customServiceName', e.target.value)} className={getInputClass('service_' + idx + '_customServiceName')} />
-                      {errors['service_' + idx + '_customServiceName'] && <p className="text-xs text-red-500">{errors['service_' + idx + '_customServiceName']}</p>}
-                    </div>}
-
+                    {errors[`service_${idx}_serviceType`] && <span className="mt-1 text-xs text-red-500">{errors[`service_${idx}_serviceType`]}</span>}
+                  </div>
+                  <div>
+                    <label className={labelClass}>{srv.serviceType === 'TRA' ? '*Skills assessment body' : '*Service'}</label>
+                    {srv.serviceType === 'TRA' ? (
+                      <div className="space-y-3">
+                        <select value={srv.skillsAssessmentBody || ''} onChange={e => handleServiceChange(idx, 'skillsAssessmentBody', e.target.value)} className={getInputClass(`service_${idx}_skillsAssessmentBody`)}>
+                          <option value="">Select skills assessment body</option>
+                          {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
+                        </select>
+                        {srv.skillsAssessmentBody && !isTraAssessmentBody(srv.skillsAssessmentBody) && <label className={labelClass}>*Country
+                          <select value={srv.productLine || ''} onChange={e => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)}>
+                            <option value="">Select Country</option>
+                            {serviceCountryOptions(countriesList).map(country => <option key={country.code} value={countryProductLine(country)}>{country.name}</option>)}
+                          </select>
+                          {errors[`service_${idx}_productLine`] && <span className="mt-1 block text-xs text-red-500">{errors[`service_${idx}_productLine`]}</span>}
+                        </label>}
+                      </div>
+                    ) : srv.serviceType === 'English Exams' ? (
+                      <div className="space-y-3">
+                        <select value={srv.englishExam || ''} onChange={e => handleServiceChange(idx, 'englishExam', e.target.value)} className={getInputClass(`service_${idx}_englishExam`)}>
+                          <option value="">Select English Exam</option>
+                          {ENGLISH_EXAMS.map(exam => <option key={exam} value={exam}>{exam}</option>)}
+                        </select>
+                        <select value={srv.englishExamCountry || ''} onChange={e => handleServiceChange(idx, 'englishExamCountry', e.target.value)} className={getInputClass(`service_${idx}_englishExamCountry`)}>
+                          <option value="">Select Country</option>
+                          {serviceCountryOptions(countriesList).map(country => <option key={country.code} value={country.name}>{country.name}</option>)}
+                        </select>
+                      </div>
+                    ) : srv.serviceType === 'Admission' ? (
+                      <div className="space-y-3">
+                        <select value={srv.admissionCourse || ''} onChange={e => handleServiceChange(idx, 'admissionCourse', e.target.value)} className={getInputClass(`service_${idx}_admissionCourse`)}>
+                          <option value="">Select Admission Course</option>
+                          {ADMISSION_COURSES.map(course => <option key={course} value={course}>{course}</option>)}
+                        </select>
+                        <select value={srv.admissionCountry || ''} onChange={e => handleServiceChange(idx, 'admissionCountry', e.target.value)} className={getInputClass(`service_${idx}_admissionCountry`)}>
+                          <option value="">Select Country</option>
+                          {serviceCountryOptions(countriesList).map(country => <option key={country.code} value={country.name}>{country.name}</option>)}
+                        </select>
+                      </div>
+                    ) : srv.serviceType === 'Other' ? (
+                      <input type="text" value={srv.customServiceName || ''} placeholder="Enter service name" onChange={e => handleServiceChange(idx, 'customServiceName', e.target.value)} className={getInputClass(`service_${idx}_customServiceName`)} />
+                    ) : (
+                      <select value={srv.productLine || ''} onChange={e => handleServiceChange(idx, 'productLine', e.target.value)} className={getInputClass(`service_${idx}_productLine`)} disabled={!srv.serviceType}>
+                        <option value="">{srv.serviceType ? 'Select Service' : 'Select service type first'}</option>
+                        {serviceCountryOptions(countriesList).map(country => <option key={country.code} value={countryProductLine(country)}>{srv.serviceType ? `${srv.serviceType} - (${country.name})` : country.name}</option>)}
+                      </select>
+                    )}
+                    {srv.serviceType === 'Work Permit' && srv.productLine && <label className="mt-3 block text-xs font-semibold text-slate-600">
+                      Work Permit Type
+                      <input type="text" value={srv.workPermitType || ''} onChange={e => handleServiceChange(idx, 'workPermitType', e.target.value)} placeholder="Enter work permit type" className={getInputClass(`service_${idx}_workPermitType`)} />
+                    </label>}
+                    {['skillsAssessmentBody', 'englishExam', 'englishExamCountry', 'admissionCourse', 'admissionCountry', 'productLine', 'customServiceName'].map(field => errors[`service_${idx}_${field}`] && (
+                      <p key={field} className="mt-1 text-xs text-red-500">{errors[`service_${idx}_${field}`]}</p>
+                    ))}
                   </div>
                   <div>
                     <label className={labelClass}>*Assign To</label>
@@ -1540,18 +1804,6 @@ export default function NewLead() {
                       <option value="Hot">Hot</option>
                       <option value="Warm">Warm</option>
                       <option value="Cold">Cold</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelClass}>*Lead Source</label>
-                    <select value={srv.source} onChange={(e) => handleServiceChange(idx, 'source', e.target.value)} className={getInputClass(`service_${idx}_source`)}>
-                      <option value="">Select Source</option>
-                      <option value="WEBSITE">Website</option>
-                      <option value="WALK_IN">Walk-in</option>
-                      <option value="REFERRAL">Referral</option>
-                      <option value="PARTNER">Partner</option>
-                      <option value="SOCIAL">Social Media</option>
-                      <option value="EVENT">Event</option>
                     </select>
                   </div>
                   <div>

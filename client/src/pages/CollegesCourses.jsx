@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { BookOpen, Building2, Clock3, GraduationCap, MapPin, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { COURSE_CATALOG, COURSE_NAME_SET } from '../data/courseCatalog';
+import { campusLocation, campusNameForCourse } from '../lib/collegeCampus';
 
 const CUSTOM_COURSE = '__custom_course__';
 
@@ -29,10 +30,6 @@ const CURRENCIES = [
   { code: 'GBP', label: 'GBP (£)', symbol: '£' },
   { code: 'EUR', label: 'EUR (€)', symbol: '€' },
 ];
-
-const campusLocation = branch => typeof branch === 'string'
-  ? { campus: branch, city: '' }
-  : { campus: String(branch?.campus || branch?.name || ''), city: String(branch?.city || '') };
 
 const currencySymbol = code => CURRENCIES.find(currency => currency.code === code)?.symbol || '$';
 
@@ -66,29 +63,27 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
   const editing = Boolean(college);
   const [collegeName, setCollegeName] = useState(() => college?.collegeName || '');
   const [city, setCity] = useState(() => college?.city || '');
-  const [branches, setBranches] = useState(() => (college?.branches || []).map(campusLocation).filter(location => location.campus));
+  const [branches, setBranches] = useState(() => (college?.branches || []).map(campusLocation)
+    .filter(location => location.campus && location.campus.toLocaleLowerCase() !== String(college?.collegeName || '').trim().toLocaleLowerCase()));
   const [branchDraft, setBranchDraft] = useState('');
   const [branchCityDraft, setBranchCityDraft] = useState('');
   const [courses, setCourses] = useState(() => college?.courses?.length
     ? college.courses.map(course => {
-      const campus = course.campus || college.collegeName || '';
-      const campusCity = campus === college.collegeName ? college.city || '' : (college.branches || []).map(campusLocation).find(location => location.campus === campus)?.city || '';
-      return { ...emptyCourse(campus, campusCity), ...course, city: course.city || campusCity, currency: course.currency || 'AUD', customCourseName: Boolean(course.courseName && !COURSE_NAME_SET.has(course.courseName)) };
+      const campus = campusNameForCourse(college, course);
+      const campusCity = (college.branches || []).map(campusLocation).find(location => location.campus === campus)?.city || '';
+      return { ...emptyCourse(campus, campusCity), ...course, campus, city: course.city || campusCity, currency: course.currency || 'AUD', customCourseName: Boolean(course.courseName && !COURSE_NAME_SET.has(course.courseName)) };
     })
     : [emptyCourse('')]);
   const [sameCourseDetails, setSameCourseDetails] = useState(false);
   const [error, setError] = useState('');
 
-  const campuses = [
-    ...(collegeName.trim() ? [{ campus: collegeName.trim(), city }] : []),
-    ...branches.filter(location => location.campus.trim()),
-  ];
+  const campuses = branches.filter(location => location.campus.trim() && location.campus.toLocaleLowerCase() !== collegeName.trim().toLocaleLowerCase());
   const campusCity = campus => campuses.find(location => location.campus === campus)?.city || '';
 
   const addBranch = () => {
     const name = branchDraft.trim();
     if (!name) return;
-    if (campuses.some(location => location.campus.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+    if (name.toLocaleLowerCase() === collegeName.trim().toLocaleLowerCase() || campuses.some(location => location.campus.toLocaleLowerCase() === name.toLocaleLowerCase())) {
       setError('This campus is already in the list.');
       return;
     }
@@ -152,7 +147,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
         materialFees: course.materialFees.trim(),
         durationMonths: course.durationMonths.trim(),
         scholarshipFees: course.scholarshipFees.trim(),
-        city: campusCity(course.campus),
+        city: String(course.city || '').trim(),
         currency: course.currency || 'AUD',
       })),
     });
@@ -176,7 +171,6 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
             <input autoFocus required value={collegeName} onChange={event => {
               const nextName = event.target.value;
               setCollegeName(nextName);
-              setCourses(current => current.map(course => course.campus === collegeName ? { ...course, campus: nextName } : course));
             }} className={fieldClass} />
           </label>
           <label className="block space-y-1.5 text-xs font-medium text-slate-600"><span>Main Campus City</span><input value={city} onChange={event => setCity(event.target.value)} placeholder="College city" className={fieldClass} /></label>
@@ -190,7 +184,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
               <input value={branchCityDraft} onChange={event => setBranchCityDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addBranch(); } }} placeholder="City, e.g. Melbourne" className={fieldClass} />
               <button type="button" onClick={addBranch} className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-sky-200 hover:bg-sky-50 hover:text-sky-800">Add campus</button>
             </div>
-            {campuses.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{campuses.map(location => <span key={location.campus} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">{location.campus}{location.city ? ` · ${location.city}` : ''}{location.campus !== collegeName.trim() && <button type="button" onClick={() => { setBranches(current => current.filter(item => item.campus !== location.campus)); setCourses(current => current.map(course => course.campus === location.campus ? { ...course, campus: '', city: '' } : course)); }} aria-label={`Remove ${location.campus}`} className="ml-1 text-slate-500 hover:text-red-600"><X size={13} /></button>}</span>)}</div>}
+            {campuses.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{campuses.map(location => <span key={location.campus} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">{location.campus}{location.city ? ` · ${location.city}` : ''}<button type="button" onClick={() => { setBranches(current => current.filter(item => item.campus !== location.campus)); setCourses(current => current.map(course => course.campus === location.campus ? { ...course, campus: '', city: '' } : course)); }} aria-label={`Remove ${location.campus}`} className="ml-1 text-slate-500 hover:text-red-600"><X size={13} /></button></span>)}</div>}
           </section>
 
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -205,7 +199,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
                 const detailsDisabled = sameCourseDetails && index > 0;
                 return <div key={index} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                   <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold text-slate-500">Course {index + 1}</span>{courses.length > 1 && <button type="button" onClick={() => setCourses(current => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove course ${index + 1}`} className="rounded p-1 text-red-500 hover:bg-red-50"><Trash2 size={15} /></button>}</div>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="grid items-start gap-2 sm:grid-cols-3">
                     <div className="space-y-2">
                       <select required value={course.customCourseName ? CUSTOM_COURSE : course.courseName} onChange={event => {
                         const selected = event.target.value;
@@ -226,11 +220,11 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
                     <FeeInput value={course.materialFees} onChange={event => updateCourse(index, 'materialFees', event.target.value)} placeholder="Material" ariaLabel={{ label: `Material fees for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
                     <input type="number" min="0" step="1" value={course.durationMonths} onChange={event => updateCourse(index, 'durationMonths', event.target.value)} placeholder="Duration (months)" aria-label={`Duration for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass} />
                     <FeeInput value={course.scholarshipFees} onChange={event => updateCourse(index, 'scholarshipFees', event.target.value)} placeholder="Scholarship fees" ariaLabel={{ label: `Scholarship fees for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
-                    <select required value={course.campus} onChange={event => updateCourse(index, 'campus', event.target.value)} aria-label={`Campus for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass}>
+                    <select required value={course.campus} onChange={event => { const campus = event.target.value; updateCourse(index, 'campus', campus); updateCourse(index, 'city', campusCity(campus)); }} aria-label={`Campus for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass}>
                       <option value="">Campus</option>
                       {campuses.map(location => <option key={location.campus} value={location.campus}>{location.campus}</option>)}
                     </select>
-                    <input value={campusCity(course.campus)} readOnly aria-label={`City for course ${index + 1}`} placeholder="City" className={`${fieldClass} bg-slate-50 text-slate-600`} />
+                    <input value={course.city || ''} onChange={event => updateCourse(index, 'city', event.target.value)} aria-label={`City for course ${index + 1}`} disabled={detailsDisabled} placeholder="City" className={fieldClass} />
                   </div>
                 </div>;
               })}
@@ -302,7 +296,8 @@ export default function CollegesCourses() {
   };
 
   const courseCount = savedColleges.reduce((total, college) => total + (college.courses || []).length, 0);
-  const campusCount = new Set(savedColleges.flatMap(college => [college.collegeName, ...(college.branches || []).map(branch => campusLocation(branch).campus)]
+  const campusCount = new Set(savedColleges.flatMap(college => (college.branches || []).map(branch => campusLocation(branch).campus)
+    .filter(campus => campus.toLocaleLowerCase() !== String(college.collegeName || '').trim().toLocaleLowerCase())
     .map(campus => String(campus || '').trim().toLocaleLowerCase())
     .filter(Boolean))).size;
   const filteredSavedColleges = useMemo(() => {
@@ -370,7 +365,7 @@ export default function CollegesCourses() {
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-100"><Building2 size={20} strokeWidth={1.8} /></div>
                 <div className="min-w-0">
                   <h3 className="truncate text-base font-bold text-slate-900 sm:text-lg">{college.collegeName || 'Unnamed college'}</h3>
-                  <div className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-slate-500"><MapPin size={13} className="mt-0.5 shrink-0 text-slate-400" /><span>{[{ campus: college.collegeName, city: college.city }, ...(college.branches || []).map(campusLocation)].filter(location => location.campus).map(location => location.city ? `${location.campus} · ${location.city}` : location.campus).join(' · ') || 'No campuses added'}</span></div>
+                  <div className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-slate-500"><MapPin size={13} className="mt-0.5 shrink-0 text-slate-400" /><span>{(college.branches || []).map(campusLocation).filter(location => location.campus && location.campus.toLocaleLowerCase() !== String(college.collegeName || '').trim().toLocaleLowerCase()).map(location => { const city = location.city || college.city; return city ? location.campus + ' · ' + city : location.campus; }).join(' · ') || 'No campuses added'}</span></div>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -383,8 +378,9 @@ export default function CollegesCourses() {
               <table className="w-full min-w-[920px] text-left text-sm">
                 <thead className="bg-slate-50/80 text-[10px] font-semibold uppercase tracking-[0.13em] text-slate-500"><tr><th className="px-5 py-3">Course</th><th className="px-4 py-3">Tuition</th><th className="px-4 py-3">Material</th><th className="px-4 py-3">Duration</th><th className="px-4 py-3">Scholarship</th><th className="px-4 py-3">City</th><th className="px-5 py-3">Campus</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">{(college.courses || []).map((course, index) => {
-                  const courseCity = course.city || (course.campus === college.collegeName ? college.city : (college.branches || []).map(campusLocation).find(location => location.campus === course.campus)?.city) || '';
-                  return <tr key={`${course.courseName}-${index}`} className="transition-colors hover:bg-sky-50/50"><td className="px-5 py-3.5 font-semibold text-slate-800">{course.courseName}</td><td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-slate-700">{formatFee(course.tuitionFees, course.currency || 'AUD')}</td><td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-slate-700">{formatFee(course.materialFees, course.currency || 'AUD')}</td><td className="px-4 py-3.5 whitespace-nowrap text-slate-700">{course.durationMonths ? <span className="inline-flex items-center gap-1.5"><Clock3 size={13} className="text-slate-400" />{course.durationMonths} months</span> : '—'}</td><td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-slate-700">{formatFee(course.scholarshipFees, course.currency || 'AUD')}</td><td className="px-4 py-3.5 text-slate-700">{courseCity || '—'}</td><td className="px-5 py-3.5"><span className="inline-flex max-w-52 items-center gap-1.5 truncate rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700"><MapPin size={12} className="shrink-0 text-slate-400" />{course.campus || '—'}</span></td></tr>;
+                  const campus = campusNameForCourse(college, course);
+                  const courseCity = course.city || (college.branches || []).map(campusLocation).find(location => location.campus === campus)?.city || college.city || '';
+                  return <tr key={`${course.courseName}-${index}`} className="transition-colors hover:bg-sky-50/50"><td className="px-5 py-3.5 font-semibold text-slate-800">{course.courseName}</td><td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-slate-700">{formatFee(course.tuitionFees, course.currency || 'AUD')}</td><td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-slate-700">{formatFee(course.materialFees, course.currency || 'AUD')}</td><td className="px-4 py-3.5 whitespace-nowrap text-slate-700">{course.durationMonths ? <span className="inline-flex items-center gap-1.5"><Clock3 size={13} className="text-slate-400" />{course.durationMonths} months</span> : '-'}</td><td className="px-4 py-3.5 whitespace-nowrap tabular-nums text-slate-700">{formatFee(course.scholarshipFees, course.currency || 'AUD')}</td><td className="px-4 py-3.5 text-slate-700">{courseCity || '-'}</td><td className="px-5 py-3.5"><span className="inline-flex max-w-52 items-center gap-1.5 truncate rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700"><MapPin size={12} className="shrink-0 text-slate-400" />{campus || '-'}</span></td></tr>;
                 })}</tbody>
               </table>
             </div>

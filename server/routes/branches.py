@@ -32,7 +32,7 @@ def get_branches(current_user=Depends(get_current_user)):
     if role == "CEO":
         cursor = db.branches.find().sort("country", 1)
     elif role == "DIRECTOR":
-        branch_id = current_user.get("branchId")
+        branch_id = current_user.get("assignedBranchId", current_user.get("branchId"))
         if branch_id:
             try:
                 cursor = db.branches.find({"_id": ObjectId(branch_id)})
@@ -41,7 +41,7 @@ def get_branches(current_user=Depends(get_current_user)):
         else:
             cursor = db.branches.find({"country": current_user.get("country")}).sort("name", 1)
     elif role == "HR":
-        branch_id = current_user.get("branchId")
+        branch_id = current_user.get("assignedBranchId", current_user.get("branchId"))
         if branch_id:
             try:
                 cursor = db.branches.find({"_id": ObjectId(branch_id)})
@@ -51,8 +51,8 @@ def get_branches(current_user=Depends(get_current_user)):
             cursor = db.branches.find({"country": current_user.get("country")}).sort("name", 1)
         else:
             cursor = db.branches.find().sort("country", 1)
-    elif role == "BRANCH_ADMIN":
-        branch_id = current_user.get("branchId")
+    elif role in ("BRANCH_ADMIN", "ADMIN"):
+        branch_id = current_user.get("assignedBranchId", current_user.get("branchId"))
         if branch_id:
             try:
                 cursor = db.branches.find({"_id": ObjectId(branch_id)})
@@ -60,8 +60,10 @@ def get_branches(current_user=Depends(get_current_user)):
                 cursor = db.branches.find({"_id": branch_id})
         else:
             return []
+    elif current_user.get("accessRoleId") and current_user.get("country"):
+        cursor = db.branches.find({"country": current_user["country"]}).sort("name", 1)
     else:
-        cursor = db.branches.find()
+        cursor = db.branches.find({"_id": {"$exists": False}})
 
     branches = []
     for b in cursor:
@@ -76,7 +78,7 @@ def create_branch(branch: BranchCreate, current_user=Depends(get_current_user)):
     Director → can only create branch in their own country
     Branch Admin → no access
     """
-    if current_user["role"] not in ("CEO", "DIRECTOR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEOs and Directors can create branches")
 
     if not branch.country:
@@ -121,7 +123,7 @@ def get_branch(branch_id: str, current_user=Depends(get_current_user)):
 @router.delete("/{branch_id}")
 def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
     """Only the CEO can delete an unused branch."""
-    if current_user["role"] != "CEO":
+    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO can delete branches")
 
     try:
@@ -148,7 +150,7 @@ def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
 
 @router.put("/{branch_id}")
 def update_branch(branch_id: str, branch: BranchCreate, current_user=Depends(get_current_user)):
-    if current_user["role"] not in ("CEO", "DIRECTOR"):
+    if current_user["role"] not in ("CEO", "DIRECTOR") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEOs and Directors can edit branches")
     try:
         oid = ObjectId(branch_id)

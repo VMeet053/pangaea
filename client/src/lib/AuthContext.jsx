@@ -1,18 +1,45 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
-import { hasPermission as checkPermission } from './accessPermissions';
+import { hasPermission, isMasterAdminUser } from './accessPermissions';
 
 const AuthContext = createContext(null);
+const ACTIVE_BRANCH_HEADER = 'X-Active-Branch';
+
+const setActiveBranchHeader = branchId => {
+  if (branchId) axios.defaults.headers.common[ACTIVE_BRANCH_HEADER] = branchId;
+  else delete axios.defaults.headers.common[ACTIVE_BRANCH_HEADER];
+};
+
+const activeBranchStorageKey = userId => `pangaea_active_branch_${userId}`;
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [accessibleBranches, setAccessibleBranches] = useState([]);
+  const [activeBranchId, setActiveBranchId] = useState('');
   const resourceCache = useRef(new Map()).current;
+  const sessionInvalidated = useRef(false);
+
+  const expireSession = () => {
+    if (sessionInvalidated.current) return;
+    sessionInvalidated.current = true;
+    resourceCache.clear();
+    setActiveBranchHeader('');
+    setAccessibleBranches([]);
+    setActiveBranchId('');
+    setUser(null);
+    try {
+      window.sessionStorage.setItem('pangaea_session_expired', '1');
+    } catch {
+      // Session storage is only used to show a helpful message on the login page.
+    }
+  };
 
   useEffect(() => {
     // The public login/reset-password page has no session yet; avoid a
     // predictable 401 request there. Successful login still calls checkAuth().
-    if (window.location.pathname.replace(/\/$/, '') === '/login') {
+    const publicPath = window.location.pathname.replace(/\/$/, '');
+    if (publicPath === '/login' || publicPath === '/shared/forms' || publicPath === '/shared/client-lead') {
       setLoading(false);
       return;
     }
@@ -21,30 +48,111 @@ export const AuthProvider = ({ children }) => {
 
   const checkAuth = async () => {
     try {
-      const res = await axios.get('/api/auth/me', { withCredentials: true });
-      setUser(res.data);
+      const res = await axios.get('/api/auth/me', { withCredentials: true, headers: { [ACTIVE_BRANCH_HEADER]: '' } });
+      const authenticatedUser = res.data;
+      let branches = [];
+      try {
+        const branchResponse = await axios.get('/api/meta/branches', { headers: { [ACTIVE_BRANCH_HEADER]: '' } });
+        branches = (Array.isArray(branchResponse.data) ? branchResponse.data : [])
+          .filter(branch => branch?._id && !branch.isDeleted);
+      } catch {
+        // Keep sign-in available if branch metadata is temporarily unavailable.
+      }
+
+      const key = activeBranchStorageKey(authenticatedUser._id || authenticatedUser.id);
+      let savedChoice = null;
+      try { savedChoice = window.sessionStorage.getItem(key); } catch { /* Storage can be disabled. */ }
+      const hasSavedChoice = savedChoice !== null;
+      const isAvailable = branchId => branches.some(branch => String(branch._id) === String(branchId));
+      let selectedBranchId = '';
+      if (hasSavedChoice && (!savedChoice || isAvailable(savedChoice)) && (savedChoice || authenticatedUser.role === 'CEO')) {
+        selectedBranchId = savedChoice || '';
+      } else if (isAvailable(authenticatedUser.branchId)) {
+        selectedBranchId = String(authenticatedUser.branchId);
+      } else if (branches.length && authenticatedUser.role !== 'CEO') {
+        selectedBranchId = String(branches[0]._id);
+      }
+
+      try { window.sessionStorage.setItem(key, selectedBranchId); } catch { /* Storage can be disabled. */ }
+      setActiveBranchHeader(selectedBranchId);
+      setAccessibleBranches(branches);
+      setActiveBranchId(selectedBranchId);
+      sessionInvalidated.current = false;
+      setUser(authenticatedUser);
+      return authenticatedUser;
     } catch {
-      resourceCache.clear();
-      setUser(null);
+      // The response interceptor handles revoked/expired sessions. Keep the
+      // current UI session during temporary network or server errors.
+      return null;
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!user) return undefined;
+
+    const interceptorId = axios.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        const status = error.response?.status;
+        const url = error.config?.url || '';
+        const isAuthEndpoint = url.includes('/api/auth/');
+        if (status === 401 && (!isAuthEndpoint || url.includes('/api/auth/me'))) {
+          expireSession();
+        }
+        return Promise.reject(error);
+      },
+    );
+    const requestInterceptorId = axios.interceptors.request.use(config => {
+      const currentUrl = new URL(window.location.href);
+      const params = currentUrl.searchParams;
+      const explicitModule = params.get('module');
+      const allowedModules = new Set(['leads', 'admissions', 'skill_assessment', 'tra']);
+      let module = allowedModules.has(explicitModule) ? explicitModule : '';
+      const path = currentUrl.pathname;
+      if (!module && (path === '/admissions' || path.startsWith('/admissions/'))) module = 'admissions';
+      if (!module && (path === '/skill-assessment' || path.startsWith('/skill-assessment/'))) module = 'skill_assessment';
+      if (!module && path.startsWith('/leads') && params.get('serviceType')?.toUpperCase() === 'TRA') module = 'tra';
+
+      const requestPath = String(config.url || '').split('?')[0];
+      if (module && /^\/api\/(leads|documents|activities)(\/|$)/.test(requestPath)) {
+        config.params = { ...(config.params || {}), module };
+      }
+      return config;
+    });
+
+    // A user can leave the CRM open without making requests. Periodically
+    // verify the cookie so a login from another PC signs this page out too.
+    const intervalId = window.setInterval(() => {
+      axios.get('/api/auth/me', { withCredentials: true })
+        .then(response => setUser(response.data))
+        .catch((error) => {
+          if (error.response?.status === 401) expireSession();
+        });
+    }, 15000);
+
+    return () => {
+      axios.interceptors.response.eject(interceptorId);
+      axios.interceptors.request.eject(requestInterceptorId);
+      window.clearInterval(intervalId);
+    };
+  }, [user, resourceCache]);
 
   const login = async (email, password) => {
     const res = await axios.post('/api/auth/login', { email, password }, { withCredentials: true });
     if (res.data.needsMfa) {
       return { needsMfa: true };
     }
-    await checkAuth();
-    return { success: true };
+    const user = await checkAuth();
+    return { success: true, user };
   };
 
   const googleLogin = async (credential) => {
     const response = await axios.post('/api/auth/google/login', { credential }, { withCredentials: true });
     if (response.data.needsMfa) return { needsMfa: true };
-    await checkAuth();
-    return { success: true };
+    const user = await checkAuth();
+    return { success: true, user };
   };
 
   const googleCreateAccount = async (credential, role, country, branchId) => {
@@ -61,20 +169,39 @@ export const AuthProvider = ({ children }) => {
 
   const verifyMfa = async (email, code) => {
     await axios.post('/api/auth/mfa', { email, code }, { withCredentials: true });
-    await checkAuth();
+    return await checkAuth();
   };
 
   const logout = async () => {
-    await axios.post('/api/auth/logout', {}, { withCredentials: true });
-    resourceCache.clear();
-    setUser(null);
+    try {
+      await axios.post('/api/auth/logout', {}, { withCredentials: true });
+    } finally {
+      sessionInvalidated.current = true;
+      resourceCache.clear();
+      setActiveBranchHeader('');
+      setAccessibleBranches([]);
+      setActiveBranchId('');
+      setUser(null);
+    }
+  };
+
+  const switchActiveBranch = nextBranchId => {
+    const branchId = String(nextBranchId || '');
+    if (branchId && !accessibleBranches.some(branch => String(branch._id) === branchId)) return;
+    if (!branchId && !isCEO) return;
+    if (branchId === String(activeBranchId || '')) return;
+    try { window.sessionStorage.setItem(activeBranchStorageKey(user?._id || user?.id), branchId); } catch { /* Storage can be disabled. */ }
+    setActiveBranchId(branchId);
+    setActiveBranchHeader(branchId);
+    window.location.reload();
   };
 
   const isCEO = user?.role === 'CEO';
+  const isMasterAdmin = isMasterAdminUser(user);
   const isDirector = user?.role === 'DIRECTOR';
   const isHR = user?.role === 'HR';
   const isBranchAdmin = user?.role === 'BRANCH_ADMIN' || user?.role === 'ADMIN';
-  const canEditLeads = isCEO || isDirector || isBranchAdmin;
+  const canEditLeads = user?.accessRoleId ? hasPermission(user, 'leads', 'edit') : isCEO || isDirector || isBranchAdmin;
   const canCreateAccounts = isCEO || isDirector;
   const canManageDirectors = isCEO;
   const canManageBranchAdmins = isCEO || isDirector;
@@ -83,6 +210,9 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
+        accessibleBranches,
+        activeBranchId,
+        switchActiveBranch,
         resourceCache,
         loading,
         login,
@@ -93,14 +223,15 @@ export const AuthProvider = ({ children }) => {
         logout,
         checkAuth,
         isCEO,
+        isMasterAdmin,
         isDirector,
         isHR,
         isBranchAdmin,
         canEditLeads,
-        hasPermission: (module, action = 'list') => checkPermission(user, module, action),
         canCreateAccounts,
         canManageDirectors,
         canManageBranchAdmins,
+        hasPermission: (module, action = 'list') => hasPermission(user, module, action),
       }}
     >
       {children}

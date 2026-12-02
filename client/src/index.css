@@ -6,12 +6,23 @@
   --bg: #f0f9ff;
   --card: #ffffff;
   --ink: #0c4a6e;
+  color-scheme: light;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  min-width: 320px;
   height: 100%;
   height: 100dvh;
   overflow: hidden; /* Prevents outer browser window scrollbars completely */
@@ -20,10 +31,130 @@ body {
   font-family: 'Inter', sans-serif;
 }
 
+#root {
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
+img,
+video,
+canvas,
+iframe {
+  max-width: 100%;
+}
+
+input,
+select,
+textarea,
+button {
+  max-width: 100%;
+  font: inherit;
+}
+
+input,
+select,
+textarea {
+  min-width: 0;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Keep long names, addresses and data grids inside the viewport on every page. */
+.layout-container,
+.layout-main-area,
+.layout-content,
+.layout-content > *,
+.layout-content [class*='grid-cols-'],
+.layout-content [class*='flex'] > * {
+  min-width: 0;
+}
+
+.layout-content {
+  overflow-wrap: anywhere;
+  -webkit-overflow-scrolling: touch;
+}
+
+.layout-content [class*='overflow-x-auto'] {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.layout-content :is(td, th, dd) {
+  overflow-wrap: anywhere;
+}
+
+.layout-content pre,
+.layout-content code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.layout-content [role='dialog'] {
+  min-width: 0;
+  max-width: min(100%, 80rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 @media (max-width: 768px) {
   html,
   body {
     overflow: auto; /* Fallback scroll for mobile browsers if layout exceeds screen */
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  .layout-container {
+    width: 100%;
+    min-height: 100dvh;
+  }
+
+  .layout-content {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .layout-content [role='dialog'] {
+    max-height: calc(100dvh - 1rem);
+  }
+}
+
+@media (max-width: 480px) {
+  .layout-content .rounded-2xl,
+  .layout-content .rounded-3xl {
+    border-radius: 0.875rem;
+  }
+
+  .layout-content :is(input, select, textarea) {
+    font-size: 16px;
   }
 }
 

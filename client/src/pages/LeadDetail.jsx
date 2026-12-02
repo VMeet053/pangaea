@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import {
@@ -12,9 +12,8 @@ import {
 import FollowUpModal from '../components/FollowUpModal';
 import ManualAgreementSignatureModal from '../components/ManualAgreementSignatureModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
-import { loadDigioSdk } from '../lib/digio';
 import { countries as defaultCountries } from '../lib/countries';
-import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS } from '../lib/traOptions';
+import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
 
 const format = (date, formatStr) => {
   if (!date) return '';
@@ -41,6 +40,36 @@ const documentCategories = [
   'Other'
 ];
 
+const leadDocumentCategory = category => ({
+  'Passport or identity document': 'Identity',
+  'Supporting document': 'Other',
+}[category] || category);
+
+const downloadSignedDocument = (documentId, downloadedIds) => {
+  if (!documentId || downloadedIds.current.has(documentId)) return;
+  downloadedIds.current.add(documentId);
+  const link = document.createElement('a');
+  link.href = `/api/documents/download/${encodeURIComponent(documentId)}`;
+  link.download = '';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+};
+
+const clientAddressCountry = lead => {
+  const addresses = Array.isArray(lead?.addresses) ? lead.addresses : [];
+  const address = addresses.find(item => item?.isDefault)
+    || addresses.find(item => item?.isPreferred)
+    || addresses[0];
+  return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
+};
+
+const requiresManualAgreementSignatures = lead => {
+  const country = clientAddressCountry(lead).toLowerCase().replace(/[^a-z]/g, '');
+  return Boolean(country && !['india', 'ind', 'in', 'republicofindia'].includes(country));
+};
+
 const serviceLabels = {
   CANADA: 'Canada Student Visa',
   USA: 'USA Student Visa',
@@ -64,46 +93,116 @@ const emptyTraProgress = () => ({
   currentStage: 'PSA',
   stages: Object.fromEntries(TRA_STAGES.map(stage => [stage.code, Object.fromEntries(stage.factors.map((_, index) => [String(index), { status: 'Pending', date: '', notes: '' }]))])),
 });
-const isTraLead = lead => String(lead?.serviceType || '').trim().toUpperCase() === 'TRA'
-  || (lead?.services || []).some(service => typeof service === 'object'
-    && String(service?.serviceType || '').trim().toUpperCase() === 'TRA');
+const isTraService = service => isTraAssessmentBody(
+  service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment
+);
+const isTraLead = lead => isTraService(lead)
+  || (lead?.services || []).some(service => typeof service === 'object' && isTraService(service));
 
-const clientAddressCountry = lead => {
-  const addresses = Array.isArray(lead?.addresses) ? lead.addresses : [];
-  const hasCountry = item => String(item?.country || '').trim();
-  const address = addresses.find(item => hasCountry(item) && String(item?.addressType || '').trim().toLowerCase().startsWith('current'))
-    || addresses.find(item => item?.isPreferred && hasCountry(item))
-    || addresses.find(item => item?.isDefault && hasCountry(item))
-    || addresses.find(hasCountry);
-  return String(address?.country || lead?.addressCountry || lead?.country || '').trim();
+const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLead => {
+  const serviceRows = (relatedLead.services || []).filter(service => service && (typeof service === 'object' || typeof service === 'string'));
+  const rows = serviceRows.length ? serviceRows : [relatedLead];
+  return rows.map((service, serviceIndex) => {
+    const serviceRow = typeof service === 'string' ? { serviceType: service } : service;
+    const isPrimaryService = serviceIndex === 0;
+    const merged = {
+      ...relatedLead,
+      ...serviceRow,
+      id: relatedLead.id || relatedLead._id,
+      serviceType: serviceRow.serviceType || serviceRow.preferredVisa || (isPrimaryService ? relatedLead.serviceType || relatedLead.preferredVisa : '') || '',
+      preferredVisa: serviceRow.preferredVisa || (isPrimaryService ? relatedLead.preferredVisa : '') || '',
+      productLine: serviceRow.productLine || (isPrimaryService ? relatedLead.productLine : '') || '',
+      skillsAssessmentBody: serviceRow.skillsAssessmentBody || serviceRow.assessmentBody || serviceRow.mainAssessment
+        || (isPrimaryService ? relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment : '') || '',
+      admissionCourse: serviceRow.admissionCourse || serviceRow.courseName || (isPrimaryService ? relatedLead.admissionCourse || relatedLead.courseName : '') || '',
+      englishExam: serviceRow.englishExam || (isPrimaryService ? relatedLead.englishExam : '') || '',
+      englishExamCountry: serviceRow.englishExamCountry || (isPrimaryService ? relatedLead.englishExamCountry : '') || '',
+      admissionCountry: serviceRow.admissionCountry || (isPrimaryService ? relatedLead.admissionCountry : '') || '',
+      workPermitType: serviceRow.workPermitType || (isPrimaryService ? relatedLead.workPermitType : '') || '',
+      serviceIndex,
+      optionKey: `${relatedLead.id || relatedLead._id}:${serviceIndex}`,
+    };
+    return merged;
+  });
+});
+
+const formatRelatedLeadOption = relatedLead => {
+  const serviceType = String(relatedLead.serviceType || relatedLead.preferredVisa || '').trim();
+  const normalizedServiceType = ({ STUDENT: 'Student Visa', VISITOR: 'Visitor Visa', PR: 'PR Visa' })[serviceType.toUpperCase()] || serviceType;
+  const body = relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment || '';
+  const traService = isTraAssessmentBody(body) || serviceType.toUpperCase() === 'TRA';
+  const country = String(relatedLead.productLine || '').toUpperCase();
+  const countryName = ({ CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia' })[country]
+    || String(relatedLead.productLine || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
+  const isSkillsAssessment = normalizedServiceType.toLowerCase().includes('skill assessment');
+  const label = traService ? 'TRA' : isSkillsAssessment ? 'Skills assessment' : normalizedServiceType === 'Other' ? relatedLead.customServiceName || 'Other' : normalizedServiceType || 'Service';
+  const details = [];
+
+  if (traService || isSkillsAssessment) {
+    if (countryName) details.push(countryName);
+  } else if (normalizedServiceType === 'Admission') {
+    if (relatedLead.admissionCountry) details.push(relatedLead.admissionCountry);
+  } else if (normalizedServiceType === 'English Exams') {
+    if (relatedLead.englishExam) details.push(relatedLead.englishExam);
+    if (relatedLead.englishExamCountry) details.push(relatedLead.englishExamCountry);
+  } else if (normalizedServiceType !== 'Other' && countryName) {
+    details.push(countryName);
+  }
+  if (normalizedServiceType === 'Work Permit' && relatedLead.workPermitType) details.push(relatedLead.workPermitType);
+  return [label, ...details, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
 };
 
-const agreementSigningMethod = lead => {
-  const country = clientAddressCountry(lead).toLowerCase().replace(/[^a-z]/g, '');
-  if (!country) return 'country_required';
-  return ['india', 'ind', 'in', 'republicofindia'].includes(country) ? 'digio' : 'manual';
+const getUniqueRelatedServiceOptions = options => {
+  const seenLabels = new Set();
+  return options.filter(option => {
+    const label = formatRelatedLeadOption(option).trim().toLowerCase();
+    if (seenLabels.has(label)) return false;
+    seenLabels.add(label);
+    return true;
+  });
 };
 
 export default function LeadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const serviceView = searchParams.get('serviceType')?.toUpperCase() || '';
-  const { user, canEditLeads, isCEO } = useAuth();
+  const requestedModule = searchParams.get('module')?.toLowerCase()
+    || (location.pathname.startsWith('/skill-assessment/') ? 'skill_assessment' : '');
+  const editModule = serviceView === 'TRA' ? 'tra' : requestedModule === 'skill_assessment' ? 'skill_assessment' : 'leads';
+  const { user, isCEO, hasPermission } = useAuth();
+  const canEditLeads = hasPermission(editModule, 'edit');
+  const editModuleQuery = editModule === 'leads' ? '' : `?module=${editModule}`;
 
 
   const [lead, setLead] = useState(null);
-  const manualAgreementFlow = agreementSigningMethod(lead) === 'manual';
-  const rootIsTraLead = String(lead?.serviceType || lead?.preferredVisa || lead?.visaType || '').trim().toUpperCase() === 'TRA';
   const hasTraService = isTraLead(lead);
-  const showTraWorkspace = serviceView === 'TRA' || (!serviceView && rootIsTraLead);
+  const manualAgreementFlow = requiresManualAgreementSignatures(lead);
+  const showTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' && hasTraService;
+  const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
+  const relatedServiceOptions = getUniqueRelatedServiceOptions(getRelatedServiceOptions(relatedLeadRows));
+  const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
+  const selectedRelatedService = relatedServiceOptions.find(option => option.id === id && (
+    Number.isInteger(requestedServiceIndex)
+      ? option.serviceIndex === requestedServiceIndex
+      : option.serviceIndex === 0
+  )) || relatedServiceOptions.find(option => option.id === id);
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
   const [documents, setDocuments] = useState([]);
+  const downloadedSignedDocuments = useRef(new Set());
+  const signedPdfPreviewUrl = useRef('');
+  const signedPdfPreviewRequest = useRef(0);
+  const [signedPdfPreview, setSignedPdfPreview] = useState(null);
+  const digioSyncInFlight = useRef(new Set());
+  const [agreementSyncErrors, setAgreementSyncErrors] = useState({});
   const [signingKind, setSigningKind] = useState('');
   const [manualSigningKind, setManualSigningKind] = useState('');
   const [sendingAgreementKind, setSendingAgreementKind] = useState('');
+  const [agreementEmailFeedback, setAgreementEmailFeedback] = useState({});
+  const [syncingAgreementKind, setSyncingAgreementKind] = useState('');
   const [preparingAgreements, setPreparingAgreements] = useState(false);
   const [agreementPayment, setAgreementPayment] = useState({
     tokenAmount: '', tokenDueDate: '', visaGrantAmount: '', visaGrantDueDate: '',
@@ -113,6 +212,40 @@ export default function LeadDetail() {
   const [usersList, setUsersList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+
+  const closeSignedPdfPreview = () => {
+    signedPdfPreviewRequest.current += 1;
+    if (signedPdfPreviewUrl.current) URL.revokeObjectURL(signedPdfPreviewUrl.current);
+    signedPdfPreviewUrl.current = '';
+    setSignedPdfPreview(null);
+  };
+
+  const previewSignedDocument = async (documentId, documentName = 'signed-agreement.pdf') => {
+    if (!documentId) return;
+    const requestId = ++signedPdfPreviewRequest.current;
+    if (signedPdfPreviewUrl.current) URL.revokeObjectURL(signedPdfPreviewUrl.current);
+    signedPdfPreviewUrl.current = '';
+    setSignedPdfPreview({ name: documentName, url: '', loading: true, error: '' });
+    try {
+      const response = await axios.get(`/api/documents/download/${encodeURIComponent(documentId)}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      if (requestId !== signedPdfPreviewRequest.current) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      signedPdfPreviewUrl.current = url;
+      setSignedPdfPreview({ name: documentName, url, loading: false, error: '' });
+    } catch (error) {
+      if (requestId !== signedPdfPreviewRequest.current) return;
+      const detail = error.response?.data?.detail || error.message || 'Could not open the signed PDF.';
+      setSignedPdfPreview({ name: documentName, url: '', loading: false, error: typeof detail === 'string' ? detail : 'Could not open the signed PDF.' });
+    }
+  };
+
+  useEffect(() => () => {
+    signedPdfPreviewRequest.current += 1;
+    if (signedPdfPreviewUrl.current) URL.revokeObjectURL(signedPdfPreviewUrl.current);
+  }, []);
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
@@ -219,6 +352,7 @@ export default function LeadDetail() {
   const [selectedAdmissionCourse, setSelectedAdmissionCourse] = useState('');
   const [admissionCountry, setAdmissionCountry] = useState('');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
+  const [workPermitType, setWorkPermitType] = useState('');
   const [serviceTraId, setServiceTraId] = useState('');
   const [serviceTraPassword, setServiceTraPassword] = useState('');
   const [serviceTraSecurityQA, setServiceTraSecurityQA] = useState([{ question: '', answer: '', custom: false }]);
@@ -453,21 +587,25 @@ export default function LeadDetail() {
   const getServiceOptions = (search = serviceSearch) => {
     if (!serviceType) return [];
     if (serviceType === 'TRA') {
-      const option = { value: 'AUSTRALIA', label: 'Australia', code: 'AU' };
-      return `${option.label} ${option.value} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()) ? [option] : [];
+      if (!skillsAssessmentBody) return [];
+      if (isTraAssessmentBody(skillsAssessmentBody)) {
+        const option = { value: 'AUSTRALIA', label: 'Australia', code: 'AU' };
+        return `${option.label} ${option.value} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()) ? [option] : [];
+      }
     }
     if (serviceType === 'Other') return [];
     const countryMap = new Map(defaultCountries.map(country => [country.code, country]));
     countriesList.forEach(country => countryMap.set(country.code, country));
-    const legacyValues = { US: 'USA', GB: 'UK' };
+    const legacyValues = { US: 'USA', GB: 'UK', EU: 'EUROPE' };
+    const assessmentLabel = serviceType === 'TRA' ? (skillsAssessmentBody || 'Skills assessment') : serviceType;
     const options = [...countryMap.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(country => ({
         value: legacyValues[country.code] || country.name.toUpperCase(),
-        label: `${country.name} ${serviceType}`,
+        label: `${country.name} ${assessmentLabel}`,
         code: country.code,
       }));
-    options.push({ value: 'EUROPE', label: `Europe ${serviceType}`, code: 'EU' });
+    if (!countryMap.has('EU')) options.push({ value: 'EUROPE', label: `Europe ${assessmentLabel}`, code: 'EU' });
     if (serviceType === 'Other') options.push({ value: 'OTHER', label: 'Other Visa Service', code: '' });
     const query = search.trim().toLowerCase();
     return options.filter(option =>
@@ -485,6 +623,7 @@ export default function LeadDetail() {
 
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
+    const persistedServiceType = serviceType === 'TRA' ? getAssessmentServiceType(skillsAssessmentBody) : serviceType;
     const productLine = serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim();
     const missingServiceCountry = serviceType === 'English Exams' ? !englishExamCountry : serviceType === 'Admission' && !admissionCountry;
     if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || missingServiceCountry) {
@@ -494,7 +633,11 @@ export default function LeadDetail() {
 
     try {
       const checkRes = await axios.get(`/api/leads/${id}/duplicate-check`, {
-        params: { serviceType, productLine }
+        params: {
+          serviceType: persistedServiceType,
+          productLine,
+          skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : '',
+        }
       });
 
       if (checkRes.data?.serviceExists) {
@@ -515,14 +658,16 @@ export default function LeadDetail() {
 
   const executeDuplication = async () => {
     try {
+      const persistedServiceType = serviceType === 'TRA' ? getAssessmentServiceType(skillsAssessmentBody) : serviceType;
       const payload = {
         productLine: serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim(),
-        serviceType,
+        serviceType: persistedServiceType,
         englishExam: serviceType === 'English Exams' ? selectedEnglishExam : undefined,
         englishExamCountry: serviceType === 'English Exams' ? englishExamCountry : undefined,
         admissionCourse: serviceType === 'Admission' ? selectedAdmissionCourse : undefined,
         admissionCountry: serviceType === 'Admission' ? admissionCountry : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
+        workPermitType: serviceType === 'Work Permit' ? workPermitType.trim() : undefined,
         traId: serviceType === 'TRA' ? serviceTraId : undefined,
         traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
         traSecurityQA: serviceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
@@ -535,7 +680,7 @@ export default function LeadDetail() {
 
       await axios.post(`/api/leads/${id}/duplicate`, payload);
       await fetchData();
-      navigate(`/leads/${id}?serviceType=${serviceType?.toUpperCase() === 'TRA' ? 'TRA' : 'GENERAL'}`);
+      navigate(`/leads/${id}?serviceType=${persistedServiceType === 'TRA' ? 'TRA' : 'GENERAL'}`);
       alert('Service added to the existing lead successfully!');
 
       setShowAddServiceDrawer(false);
@@ -546,6 +691,7 @@ export default function LeadDetail() {
       setSelectedAdmissionCourse('');
       setAdmissionCountry('');
       setSkillsAssessmentBody('');
+      setWorkPermitType('');
       setServiceTraId('');
       setServiceTraPassword('');
       setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
@@ -590,12 +736,12 @@ export default function LeadDetail() {
     try {
       const [leadRes, casesRes, actRes, docsRes, notesRes, usersRes, invoicesRes, countriesRes] = await Promise.all([
         axios.get(`/api/leads/${id}`),
-        axios.get(`/api/cases/lead/${id}`),
+        axios.get(`/api/cases/lead/${id}`).catch(() => ({ data: [] })),
         axios.get(`/api/activities/lead/${id}`),
         axios.get(`/api/documents/lead/${id}`),
         axios.get(`/api/leads/${id}/notes`),
-        axios.get(`/api/users`),
-        axios.get(`/api/finance/invoices/lead/${id}`),
+        axios.get(`/api/users`).catch(() => ({ data: [] })),
+        axios.get(`/api/finance/invoices/lead/${id}`).catch(() => ({ data: [] })),
         axios.get('/api/meta/countries').catch(err => {
           console.error("Could not fetch countries", err);
           return { data: [] };
@@ -887,7 +1033,7 @@ export default function LeadDetail() {
       const response = await axios.post(`/api/digio/lead/${id}/prepare`, { ...agreementPayment, regenerate: true });
       await fetchData();
       if (response.data.preserved?.length) {
-        alert(`Already sent for signing; kept unchanged: ${response.data.preserved.join(', ')}`);
+        alert(`Already signed or sent for signing; kept unchanged: ${response.data.preserved.join(', ')}`);
       }
     } catch (error) {
       alert(error.response?.data?.detail || 'Could not generate agreements.');
@@ -896,11 +1042,130 @@ export default function LeadDetail() {
     }
   };
 
-  const syncDigioAgreement = async (kind) => {
-    const result = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
-    await fetchData();
-    return result.data.status;
+  const requestDigioSync = async kind => {
+    if (digioSyncInFlight.current.has(kind)) return null;
+    digioSyncInFlight.current.add(kind);
+    try {
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+      const syncError = data.syncError || data.pdfSyncError || '';
+      setAgreementSyncErrors(current => ({ ...current, [kind]: syncError }));
+      return data;
+    } catch (error) {
+      const detail = error.response?.data?.detail || error.message || 'Could not refresh signing status.';
+      setAgreementSyncErrors(current => ({ ...current, [kind]: detail }));
+      throw error;
+    } finally {
+      digioSyncInFlight.current.delete(kind);
+    }
   };
+
+  const syncDigioAgreement = async kind => {
+    const data = await requestDigioSync(kind);
+    if (!data) return null;
+    if (data.signedDocumentId) {
+      downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+      await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
+    }
+    await fetchData();
+    return data;
+  };
+
+  const sendSignedAgreementToClient = async kind => {
+    if (sendingAgreementKind) return;
+    setSendingAgreementKind(kind);
+    setAgreementEmailFeedback(current => ({ ...current, [kind]: null }));
+    try {
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/send-signed`);
+      setAgreementEmailFeedback(current => ({
+        ...current,
+        [kind]: { type: 'success', message: `Sent to ${data.recipientEmail}.` },
+      }));
+    } catch (error) {
+      setAgreementEmailFeedback(current => ({
+        ...current,
+        [kind]: { type: 'error', message: error.response?.data?.detail || error.message || 'Could not send the signed PDF.' },
+      }));
+    } finally {
+      setSendingAgreementKind('');
+    }
+  };
+
+  // Email eSign completes outside the CRM tab. Check pending agreements while
+  // this lead is open, then save and download the signed PDF as soon as Digio
+  // reports completion. Aadhaar eSign also downloads from its completion callback.
+  useEffect(() => {
+    if (manualAgreementFlow) return undefined;
+    const signedSourceIds = new Set(
+      documents.filter(doc => doc.sourceDigioId).map(doc => doc.sourceDigioId)
+    );
+    const pendingAgreements = documents.filter(doc => {
+      if (!['Client Agreement', 'Payment Agreement'].includes(doc.category)) return false;
+      const documentId = doc.digio?.documentId;
+      const status = String(doc.digio?.status || '').toLowerCase();
+      return !doc.sourceDigioId && documentId && !signedSourceIds.has(documentId)
+        && !['rejected', 'expired', 'cancelled', 'failed', 'not_found'].includes(status);
+    });
+    if (!pendingAgreements.length) return undefined;
+
+    let cancelled = false;
+    let timer;
+    const pollDigio = async () => {
+      for (const doc of pendingAgreements) {
+        if (cancelled) return;
+        const kind = doc.category === 'Client Agreement' ? 'client' : 'payment';
+        try {
+          const data = await requestDigioSync(kind);
+          if (!data) continue;
+          if (cancelled) return;
+          if (data.signedDocumentId) {
+            downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+            await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
+          }
+          setDocuments(current => {
+            let changed = false;
+            const next = current.map(item => {
+              if (item._id !== doc._id) return item;
+              const pdfSyncError = data.pdfSyncError || '';
+              const syncError = data.syncError || '';
+              if (item.digio?.status === data.status
+                && (item.digio?.pdfSyncError || '') === pdfSyncError
+                && (item.digio?.syncError || '') === syncError) return item;
+              changed = true;
+              return { ...item, digio: {
+                ...item.digio,
+                status: data.status,
+                pdfSyncError: pdfSyncError || undefined,
+                syncError: syncError || undefined,
+              } };
+            });
+            if (data.signedDocumentId && !next.some(item => item.sourceDigioId === data.documentId)) {
+              next.unshift({
+                _id: data.signedDocumentId,
+                name: `Signed ${doc.category}`,
+                category: doc.category,
+                originalFileName: data.signedDocumentName || `signed-${kind}-agreement.pdf`,
+                sourceDigioId: data.documentId,
+              });
+              changed = true;
+            }
+            return changed ? next : current;
+          });
+        } catch (error) {
+          // Keep trying in case the provider is temporarily unavailable.
+          if (!cancelled) console.warn('Could not check Digio signing status.', error);
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(pollDigio, 12000);
+    };
+
+    // Check immediately on page load so documents signed before this visit are
+    // added to the CRM list without waiting for the next polling interval.
+    pollDigio();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [documents, id, manualAgreementFlow]);
 
   const handleSignAgreement = async (kind) => {
     if (signingKind) return;
@@ -909,71 +1174,29 @@ export default function LeadDetail() {
       const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start`);
       if (data.manualRequired) {
         setSigningKind('');
-        await sendManualClientSigningLink(kind);
+        setManualSigningKind(kind);
         return;
       }
-      if (data.signType === 'electronic') {
-        await fetchData();
-        alert(data.reused
-          ? `Use the email eSign link already sent to ${data.identifier}.`
-          : `Email eSign link sent to ${data.identifier}. The client can sign from their email.`);
-        setSigningKind('');
-        return;
-      }
-      const Digio = await loadDigioSdk(data.environment);
-      const sdk = new Digio({
-        environment: data.environment,
-        callback: async () => {
-          try {
-            await syncDigioAgreement(kind);
-          } catch (error) {
-            console.error('Digio status check failed', error);
-          } finally {
-            setSigningKind('');
-          }
-        },
-      });
-      sdk.init();
-      sdk.submit(data.documentId, data.identifier, data.token || '');
+      await fetchData();
+      setSigningKind('');
+      const clientMethod = data.signType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
+      const ownerMethod = data.senderSignType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
+      const delivery = data.reused ? 'Existing signing links were already sent' : 'Signing links sent';
+      alert(`${delivery} to both signers:\nClient: ${data.clientEmail || data.identifier} (${clientMethod})\nCRM account: ${data.senderEmail || 'login email'} (${ownerMethod}).`);
     } catch (error) {
       setSigningKind('');
       alert(error.response?.data?.detail || error.message || 'Could not start eSign.');
     }
   };
 
-  const sendManualClientSigningLink = async kind => {
-    setSigningKind(kind);
-    try {
-      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-link`);
-      await fetchData();
-      alert(`A secure signing link was emailed to ${data.recipientEmail}. The client signs first; then “Sign as Pangaea” becomes available here.`);
-    } catch (error) {
-      alert(error.response?.data?.detail || error.message || 'Could not email the client signing link.');
-    } finally {
-      setSigningKind('');
-    }
-  };
-
   const completeManualAgreementSigning = async payload => {
     const kind = manualSigningKind;
     if (!kind) throw new Error('Choose an agreement to sign.');
-    await axios.post(`/api/digio/lead/${id}/${kind}/manual-sign`, payload);
+    const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-sign`, payload);
     setManualSigningKind('');
+    downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
+    await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
     await fetchData();
-  };
-
-  const sendSignedAgreementToClient = async kind => {
-    if (sendingAgreementKind) return;
-    setSendingAgreementKind(kind);
-    try {
-      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/send-signed`);
-      await fetchData();
-      alert(`Signed agreement sent to ${data.recipientEmail}.`);
-    } catch (error) {
-      alert(error.response?.data?.detail || error.message || 'Could not email the signed agreement.');
-    } finally {
-      setSendingAgreementKind('');
-    }
   };
 
   // Document management inside Document tab
@@ -1197,21 +1420,23 @@ export default function LeadDetail() {
       </div>
 
       {/* ─── Top CRM Information Header (Pic 2 style) ──────────────────────────────── */}
-      <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-start space-x-4">
-          <div className="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center border-2 border-indigo-200 text-indigo-700 font-bold text-xl uppercase shadow-inner">
+      <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-4 sm:p-6 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-5 xl:gap-6">
+        <div className="flex w-full min-w-0 items-start gap-3 sm:gap-4 xl:w-auto">
+          <div className="h-12 w-12 shrink-0 rounded-full bg-indigo-100 flex items-center justify-center border-2 border-indigo-200 text-indigo-700 font-bold text-lg sm:h-16 sm:w-16 sm:text-xl uppercase shadow-inner">
             {lead.firstName ? lead.firstName[0] : (lead.fullName ? lead.fullName[0] : 'L')}
           </div>
-          <div>
-            <div className="flex items-center space-x-3">
-              <h2 className="text-2xl font-black text-slate-800 uppercase tracking-tight">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+              <h2 className="min-w-0 max-w-full break-words text-xl sm:text-2xl font-black text-slate-800 uppercase tracking-tight">
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
               {lead.services?.length > 1 && hasTraService ? (
                 <select
                   aria-label="Lead service view"
                   value={showTraWorkspace ? 'TRA' : 'GENERAL'}
-                  onChange={event => navigate(`/leads/${id}?serviceType=${event.target.value}`)}
+                  onChange={event => navigate(event.target.value === 'TRA'
+                    ? `/leads/${id}?serviceType=TRA&workspace=TRA`
+                    : `/leads/${id}?serviceType=GENERAL`)}
                   className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold uppercase text-indigo-700"
                 >
                   <option value="GENERAL">Client / other services</option>
@@ -1228,35 +1453,40 @@ export default function LeadDetail() {
               LEAD ID: {lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1.5 mt-4 text-xs font-semibold text-slate-600">
-              <div className="flex items-center text-slate-700">
-                <Phone className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.phone || 'No phone'}
+            <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 sm:grid-cols-2 2xl:grid-cols-4">
+              <div className="flex min-w-0 items-start text-slate-700">
+                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{lead.phone || 'No phone'}</span>
               </div>
-              <div className="flex items-center text-slate-700">
-                <Mail className="w-3.5 h-3.5 mr-2 text-indigo-500" /> {lead.email || 'No email'}
+              <div className="flex min-w-0 items-start text-slate-700">
+                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{lead.email || 'No email'}</span>
               </div>
-              <div className="flex items-center text-slate-700">
-                <Calendar className="w-3.5 h-3.5 mr-2 text-indigo-500" /> DOB: {lead.dateOfBirth || 'N/A'}
+              <div className="flex min-w-0 items-start text-slate-700">
+                <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">DOB: {lead.dateOfBirth || 'N/A'}</span>
               </div>
-              <div className="flex items-center text-slate-700 font-bold">
-                <User className="w-3.5 h-3.5 mr-2 text-indigo-500" /> Gender: {lead.gender || 'N/A'}
+              <div className="flex min-w-0 items-start text-slate-700 font-bold">
+                <User className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">Gender: {lead.gender || 'N/A'}</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="max-w-full self-end md:self-center">
+        <div className="w-full min-w-0 xl:w-[360px] xl:max-w-[38%] xl:self-center">
           <select
-            value={id}
-            onChange={(e) => navigate(`/leads/${e.target.value}`)}
-            className="max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
+            aria-label="Select a client service"
+            value={selectedRelatedService?.optionKey || ''}
+            onChange={event => {
+              const option = relatedServiceOptions.find(item => item.optionKey === event.target.value);
+              if (!option) return;
+              const serviceType = String(option.serviceType || option.preferredVisa || '').toLowerCase();
+              const isTra = isTraAssessmentBody(option.skillsAssessmentBody) || serviceType === 'tra';
+              if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&serviceIndex=${option.serviceIndex}`);
+              else navigate(`/leads/${option.id}?serviceType=GENERAL&serviceIndex=${option.serviceIndex}`);
+            }}
+            className="w-full max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
-            {(lead.relatedLeads && lead.relatedLeads.length > 0
-              ? lead.relatedLeads
-              : [{ id, productLine: lead.productLine, fullName: lead.fullName }]
-            ).map((r) => (
-              <option key={r.id} value={r.id}>
-                {`${String(r.serviceType || '').toUpperCase() === 'TRA' ? 'TRA' : (r.serviceType || 'Service')} · ${String(r.serviceType || '').toUpperCase() === 'TRA' ? (r.assessmentBody || r.productLine || 'Skills Assessment') : (r.preferredVisa || r.visaType || serviceLabels[r.productLine] || r.productLine || 'Service')} · ${r.fullName}${r.leadCode ? ` · ${r.leadCode}` : ''}`}
+            {relatedServiceOptions.map(option => (
+              <option key={option.optionKey} value={option.optionKey}>
+                {formatRelatedLeadOption(option)}
               </option>
             ))}
           </select>
@@ -1265,7 +1495,7 @@ export default function LeadDetail() {
 
       {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {canEditLeads && <div className="mb-4 flex justify-end">
-          <button type="button" onClick={() => navigate(`/leads/${id}/edit`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
+          <button type="button" onClick={() => navigate(`/leads/${id}/edit${editModuleQuery}`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
             <Edit2 className="h-4 w-4" /> Edit Lead
           </button>
         </div>}
@@ -1549,7 +1779,7 @@ export default function LeadDetail() {
                 </div>
                 {canEditLeads && (
                   <button
-                    onClick={() => navigate(`/leads/${id}/edit`)}
+                    onClick={() => navigate(`/leads/${id}/edit${editModuleQuery}`)}
                     className="flex items-center text-xs font-bold text-[#6366F1] bg-indigo-50 hover:bg-indigo-100 py-1.5 px-3 rounded-lg border border-indigo-200 transition"
                   >
                     <Edit2 className="w-3.5 h-3.5 mr-1" /> Edit Info
@@ -2259,7 +2489,7 @@ export default function LeadDetail() {
 
               <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4">
                 <h4 className="text-sm font-bold text-sky-900">Generate latest client and payment agreements</h4>
-                <p className="mt-1 text-xs text-slate-600">Use the latest Global agreement PDFs with these payment details. Agreements already sent for signing are kept unchanged.</p>
+                <p className="mt-1 text-xs text-slate-600">Use the latest Global agreement PDFs with these payment details. Agreements already signed or sent for signing are kept unchanged.</p>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
                   {[
                     ['paymentCurrency', 'Agreed payment currency'],
@@ -2287,7 +2517,7 @@ export default function LeadDetail() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {documentCategories.map(cat => {
-                const catDocs = documents.filter(d => d.category === cat);
+                const catDocs = documents.filter(d => leadDocumentCategory(d.category) === cat);
                 return (
                   <div key={cat} className="border border-slate-200 rounded-xl p-4 bg-slate-50/30">
                     <div className="flex justify-between items-center border-b pb-2 mb-3">
@@ -2304,84 +2534,71 @@ export default function LeadDetail() {
                       <ul className="space-y-2">
                         {catDocs.map(doc => {
                           const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
-                          const agreementKind = cat === 'Client Agreement' ? 'client' : 'payment';
-                          const baseAgreementDoc = catDocs.find(item => !item.sourceDigioId && !item.sourceAgreementId && item.gridFsId);
-                          const isBaseAgreement = isAgreement && doc._id === baseAgreementDoc?._id;
-                          const manualState = doc.manualSigning?.status || '';
-                          const signedDoc = doc.manualSigning?.signedDocumentId
-                            ? catDocs.find(item => String(item._id) === String(doc.manualSigning.signedDocumentId))
-                            : doc.digio?.documentId
-                              ? catDocs.find(item => item.sourceDigioId === doc.digio.documentId)
-                              : null;
-                          const clientSignedDoc = doc.manualSigning?.clientSignedDocumentId
-                            ? catDocs.find(item => String(item._id) === String(doc.manualSigning.clientSignedDocumentId))
+                          const agreementKind = cat === 'Client Agreement' ? 'client' : cat === 'Payment Agreement' ? 'payment' : '';
+                          const manualAgreement = isAgreement && manualAgreementFlow;
+                          const syncError = !manualAgreement && (doc.digio?.syncError || doc.digio?.pdfSyncError || (agreementKind && agreementSyncErrors[agreementKind]));
+                          const signedDoc = isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId
+                            ? (doc.manualSigning?.signedDocumentId && catDocs.find(item => item._id === doc.manualSigning.signedDocumentId))
+                              || (doc.digio?.documentId && catDocs.find(item => item.sourceDigioId === doc.digio.documentId))
                             : null;
-                          const manualFlow = isAgreement && (manualAgreementFlow
-                            || ['pending_client', 'client_signing', 'pending_owner', 'owner_signing', 'completed'].includes(manualState));
+                          const baseAgreementDoc = catDocs.find(item => !item.sourceDigioId && !item.sourceAgreementId && item.gridFsId);
+                          const downloadDoc = signedDoc || doc;
                           return (
                             <li key={doc._id} className="flex flex-wrap items-center justify-between gap-2 group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
-                              <div className="flex min-w-0 items-center overflow-hidden mr-2">
+                              <div className="flex items-center overflow-hidden mr-2">
                                 <FileText className="w-3.5 h-3.5 text-indigo-500 mr-2 flex-shrink-0" />
                                 <a
-                                  href={`/api/documents/download/${doc._id}`}
+                                  href={`/api/documents/download/${downloadDoc._id}`}
                                   target="_blank"
                                   rel="noreferrer"
                                   className="text-xs font-semibold text-indigo-700 hover:underline truncate max-w-[200px]"
-                                  title={doc.originalFileName}
+                                  title={signedDoc?.originalFileName || doc.originalFileName}
                                 >
                                   {doc.name || doc.originalFileName}
                                 </a>
+                                {signedDoc && <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Signed PDF</span>}
+                                {!signedDoc && syncError && <span className="ml-2 shrink-0 text-[10px] font-semibold text-rose-700" title={syncError}>Sync issue · hover for details</span>}
+                                {!manualAgreement && !signedDoc && !syncError && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
                               </div>
-                              {isBaseAgreement && (
-                                <div className="flex max-w-full flex-wrap items-center gap-2">
+                              {isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId && !!doc.gridFsId && doc._id === baseAgreementDoc?._id && (
+                                <div className="flex max-w-full items-center gap-2">
                                   {signedDoc ? (
-                                    <>
-                                      <a href={`/api/documents/download/${signedDoc._id}`} target="_blank" rel="noreferrer"
-                                        className="text-xs font-semibold text-emerald-700 hover:underline">View signed PDF</a>
-                                      <button type="button" disabled={!!sendingAgreementKind}
-                                        onClick={() => sendSignedAgreementToClient(agreementKind)}
-                                        className="rounded border border-emerald-200 bg-white px-2 py-1 text-xs font-semibold text-emerald-700 disabled:opacity-50">
-                                        {sendingAgreementKind === agreementKind ? 'Sending…' : 'Send to client'}
-                                      </button>
-                                    </>
-                                  ) : manualFlow ? (
-                                    <>
-                                      {manualState === 'pending_client' && <span className="text-xs text-amber-700">Waiting for client signature</span>}
-                                      {manualState === 'client_signing' && <span className="text-xs text-sky-700">Saving client signature…</span>}
-                                      {manualState === 'owner_signing' && <span className="text-xs text-sky-700">Pangaea signature in progress…</span>}
-                                      {['pending_client', 'client_signing', 'owner_signing'].includes(manualState) && (
-                                        <button type="button" onClick={fetchData} className="text-xs font-semibold text-sky-700 hover:underline">Refresh status</button>
-                                      )}
-                                      {manualState === 'pending_owner' && (
-                                        <>
-                                          <span className="text-xs font-semibold text-emerald-700">Client signed · awaiting Pangaea</span>
-                                          {clientSignedDoc && <a href={`/api/documents/download/${clientSignedDoc._id}`} target="_blank" rel="noreferrer" className="text-xs font-semibold text-sky-700 hover:underline">View client-signed PDF</a>}
-                                          <button type="button" onClick={() => setManualSigningKind(agreementKind)}
-                                            className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-800">Sign as Pangaea</button>
-                                        </>
-                                      )}
-                                      {manualState !== 'pending_owner' && manualState !== 'owner_signing' && manualState !== 'client_signing' && (
-                                        <button type="button" disabled={!!signingKind}
-                                          onClick={() => sendManualClientSigningLink(agreementKind)}
-                                          className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                          {signingKind === agreementKind ? 'Sending link…' : manualState === 'pending_client' ? 'Resend client link' : 'Email client signing link'}
+                                    <div className="flex min-w-0 flex-col items-end gap-1">
+                                      <div className="flex flex-wrap items-center justify-end gap-2">
+                                        <span className="text-xs font-semibold text-emerald-700">Both signatures complete</span>
+                                        <button type="button" onClick={() => previewSignedDocument(signedDoc._id, signedDoc.originalFileName || `signed-${agreementKind}-agreement.pdf`)}
+                                          className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-2 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-50">
+                                          <Eye size={13} /> View signed PDF
                                         </button>
-                                      )}
-                                    </>
-                                  ) : agreementSigningMethod(lead) === 'country_required' ? (
-                                    <span className="text-xs font-medium text-amber-700">Add the client’s country in their address before starting e-sign.</span>
+                                        <button type="button" disabled={!!sendingAgreementKind} onClick={() => sendSignedAgreementToClient(agreementKind)}
+                                          className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-white px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-60">
+                                          <Mail size={13} /> {sendingAgreementKind === agreementKind ? 'Sending...' : 'Send to client'}
+                                        </button>
+                                      </div>
+                                      {agreementEmailFeedback[agreementKind] && <span role="status" className={`max-w-full text-right text-[11px] font-medium ${agreementEmailFeedback[agreementKind].type === 'success' ? 'text-emerald-700' : 'text-rose-700'}`}>{agreementEmailFeedback[agreementKind].message}</span>}
+                                    </div>
                                   ) : (
                                     <>
                                       <button type="button" disabled={!!signingKind}
-                                        onClick={() => handleSignAgreement(agreementKind)}
+                                        onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
                                         className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                        {signingKind === agreementKind ? 'Starting eSign…' : doc.digio?.documentId ? 'Continue Digio eSign' : 'Start Digio eSign'}
+                                        {signingKind === agreementKind ? (manualAgreement ? 'Preparing manual sign...' : 'Starting eSign...') : manualAgreement ? 'Sign manually' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
                                       </button>
-                                      {doc.digio?.documentId && <button type="button" onClick={async () => {
-                                        try { await syncDigioAgreement(agreementKind); }
-                                        catch (error) { alert(error.response?.data?.detail || 'Could not refresh signing status.'); }
-                                      }} className="text-xs font-semibold text-sky-700">Refresh status</button>}
-                                      {doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
+                                      {!manualAgreement && doc.digio?.documentId && (
+                                        <button type="button" disabled={!!syncingAgreementKind} onClick={async () => {
+                                          const kind = cat === 'Client Agreement' ? 'client' : 'payment';
+                                          setSyncingAgreementKind(kind);
+                                          try {
+                                            const result = await syncDigioAgreement(kind);
+                                            if (!result) setAgreementSyncErrors(current => ({ ...current, [kind]: 'A status check is already running. Try again in a moment.' }));
+                                          } catch {
+                                            // The inline status next to the agreement keeps provider details available without a popup.
+                                          } finally {
+                                            setSyncingAgreementKind('');
+                                          }
+                                        }} className="text-xs font-semibold text-sky-700 disabled:opacity-50">{syncingAgreementKind === (cat === 'Client Agreement' ? 'client' : 'payment') ? 'Checking...' : doc.digio?.status === 'not_found' ? 'Retry status' : 'Refresh status'}</button>
+                                      )}
+                                      {!manualAgreement && doc.digio?.status && <span className="text-xs text-slate-500">{doc.digio.status}</span>}
                                     </>
                                   )}
                                 </div>
@@ -3073,12 +3290,12 @@ export default function LeadDetail() {
                     {/* Text area */}
                     <textarea
                       id="note-textarea"
-                      rows={5}
+                      rows={6}
                       required
                       placeholder="Enter your notes details here..."
                       value={noteBody}
                       onChange={e => setNoteBody(e.target.value)}
-                      className="p-3 text-sm focus:outline-none w-full bg-white text-slate-800 resize-y min-h-[120px]"
+                      className="h-[66vh] min-h-[360px] max-h-[620px] p-3 text-sm focus:outline-none w-full bg-white text-slate-800 resize-y"
                     />
                   </div>
                 </div>
@@ -3525,6 +3742,7 @@ export default function LeadDetail() {
                       setSelectedAdmissionCourse('');
                       setAdmissionCountry('');
                       setSkillsAssessmentBody('');
+                      setWorkPermitType('');
                       if (nextServiceType !== 'TRA') {
                         setServiceTraId('');
                         setServiceTraPassword('');
@@ -3541,7 +3759,7 @@ export default function LeadDetail() {
                     <option value="Visitor Visa">Visitor Visa</option>
                     <option value="PR Visa">PR Visa</option>
                     <option value="Work Permit">Work Permit</option>
-                    <option value="TRA">Skill Assessment</option>
+                    <option value="TRA">Skills assessment</option>
                     <option value="English Exams">English Exams</option>
                     <option value="Admission">Admission</option>
                     <option value="Other">Other</option>
@@ -3550,23 +3768,30 @@ export default function LeadDetail() {
 
                 {serviceType === 'TRA' && <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-500">
-                    <span className="mr-0.5 text-red-500">*</span>Skills Assessment Body
+                    <span className="mr-0.5 text-red-500">*</span>Skills assessment body
                   </label>
                   <select
                     value={skillsAssessmentBody}
-                    onChange={event => setSkillsAssessmentBody(event.target.value)}
+                    onChange={event => {
+                      setSkillsAssessmentBody(event.target.value);
+                      setSelectedService('');
+                      setServiceSearch('');
+                      setServiceTraId('');
+                      setServiceTraPassword('');
+                      setServiceTraSecurityQA([{ question: '', answer: '', custom: false }]);
+                    }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
                     required
                   >
-                    <option value="">Select Skills Assessment Body</option>
+                    <option value="">Select skills assessment body</option>
                     {SKILLS_ASSESSMENT_BODIES.map(body => <option key={body} value={body}>{body}</option>)}
                   </select>
                 </div>}
 
-                {serviceType === 'TRA' && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
+                {serviceType === 'TRA' && skillsAssessmentBody && <div className="space-y-4 rounded-lg border border-indigo-100 bg-indigo-50/40 p-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label className="block text-xs font-semibold text-slate-600">Username / ID<input type="text" value={serviceTraId} onChange={event => setServiceTraId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="off" /></label>
-                    <label className="block text-xs font-semibold text-slate-600">Password<input type="password" value={serviceTraPassword} onChange={event => setServiceTraPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="new-password" /></label>
+                    <label className="block text-xs font-semibold text-slate-600">{isTraAssessmentBody(skillsAssessmentBody) ? 'Username / TRA ID' : 'Assessment ID'}<input type="text" value={serviceTraId} onChange={event => setServiceTraId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="off" /></label>
+                    <label className="block text-xs font-semibold text-slate-600">{isTraAssessmentBody(skillsAssessmentBody) ? 'TRA Password' : 'Assessment Password'}<input type="password" value={serviceTraPassword} onChange={event => setServiceTraPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal" autoComplete="new-password" /></label>
                   </div>
                   <div className="space-y-3">
                     <p className="text-xs font-semibold text-slate-600">Security Question &amp; Answer</p>
@@ -3640,13 +3865,23 @@ export default function LeadDetail() {
                         className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white disabled:bg-slate-50 disabled:text-slate-400"
                         required
                       >
-                        <option value="">{getServiceOptions().length ? 'Select Service' : 'No countries found'}</option>
+                        <option value="">{serviceType === 'TRA' && !skillsAssessmentBody ? 'Select an assessment body first' : getServiceOptions().length ? (serviceType === 'TRA' ? 'Select Country' : 'Select Service') : 'No countries found'}</option>
                         {getServiceOptions().map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}
                           </option>
                         ))}
                       </select>
+                      {serviceType === 'Work Permit' && selectedService && <label className="mt-3 block text-xs font-semibold text-slate-500">
+                        Work Permit Type
+                        <input
+                          type="text"
+                          value={workPermitType}
+                          onChange={event => setWorkPermitType(event.target.value)}
+                          placeholder="Enter work permit type"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </label>}
                     </>
                   )}
                 </div>
@@ -3832,10 +4067,33 @@ export default function LeadDetail() {
         open={!!manualSigningKind}
         kind={manualSigningKind}
         country={clientAddressCountry(lead)}
+        clientName={lead?.fullName || `${lead?.firstName || ''} ${lead?.lastName || ''}`.trim() || 'Client'}
         consultantName={user?.name || user?.email || 'Pangaea Pathways'}
         onClose={() => setManualSigningKind('')}
         onSubmit={completeManualAgreementSigning}
       />
+
+      {signedPdfPreview && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/70 p-3 sm:p-6" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) closeSignedPdfPreview(); }}>
+          <section className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Signed agreement PDF">
+            <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-bold text-slate-900">Signed agreement PDF</h2>
+                <p className="truncate text-xs text-slate-500">{signedPdfPreview.name}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {signedPdfPreview.url && <a href={signedPdfPreview.url} download={signedPdfPreview.name || 'signed-agreement.pdf'} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Download size={15} /> Download</a>}
+                <button type="button" onClick={closeSignedPdfPreview} aria-label="Close signed PDF preview" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={20} /></button>
+              </div>
+            </header>
+            <div className="min-h-0 flex-1 bg-slate-100">
+              {signedPdfPreview.loading && <div className="flex h-full items-center justify-center text-sm text-slate-600">Opening signed PDF...</div>}
+              {signedPdfPreview.error && <div className="m-5 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800" role="alert">{signedPdfPreview.error}</div>}
+              {signedPdfPreview.url && <iframe title="Signed agreement PDF preview" src={signedPdfPreview.url} className="h-full w-full border-0" />}
+            </div>
+          </section>
+        </div>
+      )}
 
     </div>
   );

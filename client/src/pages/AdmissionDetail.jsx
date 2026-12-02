@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { normalizedAdmissionCampus } from '../lib/collegeCampus';
+import { useAuth } from '../lib/AuthContext';
 
 const TABS = ['Timeline', 'Notes', 'Overview', 'Documents', 'Fees'];
 const PAYMENT_TYPES = ['COE Payment', ...Array.from({ length: 8 }, (_, index) => `${index + 1}${index === 0 ? 'st' : index === 1 ? 'nd' : index === 2 ? 'rd' : 'th'} Instalment`)];
@@ -79,6 +81,7 @@ function admissionInfo(lead, serviceIndex) {
     email: lead?.email || lead?.emailAddresses?.find(item => item.isPreferred)?.emailAddress || lead?.emailAddresses?.[0]?.emailAddress || '',
     college: firstValue(sources, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']),
     course: firstValue(sources, ['courseName', 'admissionCourse', 'course', 'courseTitle', 'programName', 'productLine']),
+    qualification: firstValue(sources, ['qualification', 'courseName', 'admissionCourse', 'productLine']),
     intakeDate,
     campus: firstValue(sources, ['campus', 'campusName', 'studyCampus', 'location']),
     durationMonths,
@@ -109,10 +112,12 @@ function SummaryCard({ label, value, tone = 'default', note = '' }) {
 
 export default function AdmissionDetail() {
   const { leadId } = useParams();
+  const { hasPermission } = useAuth();
   const [searchParams] = useSearchParams();
   const requestedIndex = Number.parseInt(searchParams.get('serviceIndex') ?? '-1', 10);
   const studentId = searchParams.get('studentId') || '—';
   const [lead, setLead] = useState(null);
+  const [collegeCatalog, setCollegeCatalog] = useState([]);
   const [serviceIndex, setServiceIndex] = useState(requestedIndex);
   const [activities, setActivities] = useState([]);
   const [notes, setNotes] = useState([]);
@@ -140,16 +145,18 @@ export default function AdmissionDetail() {
       if (index >= 0 && !services[index]) throw new Error('Admission record not found for this student.');
       setLead(currentLead);
       setServiceIndex(index);
-      const [activityResponse, noteResponse, documentResponse, paymentResponse] = await Promise.all([
+      const [activityResponse, noteResponse, documentResponse, paymentResponse, collegeResponse] = await Promise.all([
         axios.get(`/api/activities/lead/${leadId}`),
         axios.get(`/api/leads/${leadId}/notes`),
         axios.get(`/api/documents/lead/${leadId}`),
         index >= -1 ? axios.get(`/api/leads/${leadId}/admission-services/${index}/payments`) : Promise.resolve({ data: [] }),
+        axios.get('/api/colleges').catch(() => ({ data: [] })),
       ]);
       setActivities(activityResponse.data || []);
       setNotes(noteResponse.data || []);
       setDocuments(documentResponse.data || []);
       setPayments(paymentResponse.data || []);
+      setCollegeCatalog(Array.isArray(collegeResponse.data) ? collegeResponse.data : []);
     } catch (loadError) {
       setError(loadError.response?.data?.detail || loadError.message || 'Could not load admission profile.');
     } finally {
@@ -159,7 +166,16 @@ export default function AdmissionDetail() {
 
   useEffect(() => { loadProfile(); }, [loadProfile]);
 
-  const info = useMemo(() => admissionInfo(lead, serviceIndex), [lead, serviceIndex]);
+  const info = useMemo(() => {
+    const current = admissionInfo(lead, serviceIndex);
+    const campus = normalizedAdmissionCampus(collegeCatalog, current.college, current.course, current.campus);
+    const storedCampusParts = String(current.campus || '').split('\u00b7').map(value => value.trim()).filter(Boolean);
+    const storedCampus = storedCampusParts[storedCampusParts.length - 1] || '';
+    return {
+      ...current,
+      campus: campus || (storedCampus.toLocaleLowerCase() === String(current.college || '').toLocaleLowerCase() ? '' : storedCampus),
+    };
+  }, [lead, serviceIndex, collegeCatalog]);
   const statusLabel = useMemo(() => {
     const normalized = info.status.toLowerCase();
     if (info.endDate && info.endDate < new Date()) return 'Closed';
@@ -293,8 +309,8 @@ export default function AdmissionDetail() {
     const rows = payments.filter(item => item.feeGroup === feeGroup).slice().sort((a, b) => String(b.paymentDate || '').localeCompare(String(a.paymentDate || '')));
     const total = rows.reduce((sum, item) => sum + moneyNumber(item.amount), 0);
     return <section key={feeGroup} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"><div><h3 className="font-semibold text-slate-900">{feeGroup === 'College' ? info.college || 'College' : displayFeeGroup(feeGroup)} fee payments</h3><p className="text-xs text-slate-500">Total: {formatMoney(total, currency)}</p></div><button type="button" onClick={() => openPayment(feeGroup)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-900"><Plus size={14} />Add payment</button></header>
-      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Type</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Method</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">By</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(payment => <tr key={payment.id || payment._id}><td className="px-4 py-3"><span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-900">{payment.paymentType}</span></td><td className="px-4 py-3">{formatDate(payment.paymentDate)}</td><td className="px-4 py-3">{payment.method}</td><td className="px-4 py-3 font-semibold">{formatMoney(payment.amount, currency)}</td><td className="px-4 py-3 text-slate-600">{payment.paidBy || '—'}</td><td className="px-4 py-3"><div className="flex justify-end gap-3"><button type="button" onClick={() => openPayment(feeGroup, payment)} className="text-xs font-semibold text-sky-700 hover:underline">Edit</button><button type="button" aria-label="Delete payment" onClick={() => removePayment(payment)} className="text-red-600 hover:text-red-800"><Trash2 size={15} /></button></div></td></tr>) : <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">No payments recorded yet.</td></tr>}</tbody></table></div>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"><div><h3 className="font-semibold text-slate-900">{feeGroup === 'College' ? info.college || 'College' : displayFeeGroup(feeGroup)} fee payments</h3><p className="text-xs text-slate-500">Total: {formatMoney(total, currency)}</p></div>{hasPermission('admissions', 'payment') && <button type="button" onClick={() => openPayment(feeGroup)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-900"><Plus size={14} />Add payment</button>}</header>
+      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Type</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Method</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">By</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(payment => <tr key={payment.id || payment._id}><td className="px-4 py-3"><span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-900">{payment.paymentType}</span></td><td className="px-4 py-3">{formatDate(payment.paymentDate)}</td><td className="px-4 py-3">{payment.method}</td><td className="px-4 py-3 font-semibold">{formatMoney(payment.amount, currency)}</td><td className="px-4 py-3 text-slate-600">{payment.paidBy || '—'}</td><td className="px-4 py-3"><div className="flex justify-end gap-3">{hasPermission('admissions', 'payment') && <button type="button" onClick={() => openPayment(feeGroup, payment)} className="text-xs font-semibold text-sky-700 hover:underline">Edit</button>}{hasPermission('admissions', 'delete') && <button type="button" aria-label="Delete payment" onClick={() => removePayment(payment)} className="text-red-600 hover:text-red-800"><Trash2 size={15} /></button>}</div></td></tr>) : <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">No payments recorded yet.</td></tr>}</tbody></table></div>
     </section>;
   };
 
@@ -308,7 +324,7 @@ export default function AdmissionDetail() {
   return <div className="mx-auto max-w-7xl space-y-4 pb-10">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><Link to="/admissions" className="mb-2 inline-flex items-center gap-2 text-sm text-slate-600 hover:text-emerald-800"><ArrowLeft size={16} />Back to Admissions</Link><h1 className="text-2xl font-bold text-slate-900">{info.name}</h1><p className="mt-1 text-sm text-slate-600">{[info.college, info.course, info.intakeDate && `Intake ${formatDate(info.intakeDate)}`].filter(Boolean).join(' · ')}</p></div>
-      <Link to={`/leads/${leadId}/edit`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={15} />Edit Profile</Link>
+      {hasPermission('admissions', 'edit') && <Link to={`/leads/${leadId}/edit?module=admissions`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Pencil size={15} />Edit Profile</Link>}
     </header>
 
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
@@ -317,7 +333,7 @@ export default function AdmissionDetail() {
       <aside className="space-y-3">
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Status</h2><p className="mt-3 text-xs text-slate-500">Admission Status</p><div className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-900">{actualStatus}</div>{info.endDate && <p className="mt-3 text-sm text-emerald-800">● Course {actualStatus === 'Closed' ? 'ended' : 'ends'} {courseEndLabel}</p>}</section>
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Basic Info</h2><dl className="mt-3 space-y-3">{detailValue('Student ID', studentId)}{detailValue('Email', info.email)}{detailValue('Phone', info.phone)}</dl></section>
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Other Info</h2><dl className="mt-3 space-y-3">{detailValue('Service Type', info.serviceType)}{detailValue('Date of Birth', formatDate(info.dateOfBirth))}{detailValue('Nationality', info.nationality)}{detailValue('Current Visa', info.currentVisa)}{detailValue('Visa expiry date', formatDate(info.visaExpiryDate))}{detailValue('Campus', info.campus)}{detailValue('Duration', info.durationMonths ? `${info.durationMonths} months` : '')}{detailValue('Course end', courseEndLabel)}{detailValue('Scholarship', formatMoney(info.scholarship, currency))}{detailValue('Discount', formatMoney(info.discount, currency))}{detailValue('College', info.college)}{detailValue('Course', info.course)}</dl></section>
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Other Info</h2><dl className="mt-3 space-y-3">{detailValue('Service Type', info.serviceType)}{detailValue('Date of Birth', formatDate(info.dateOfBirth))}{detailValue('Nationality', info.nationality)}{detailValue('Current Visa', info.currentVisa)}{detailValue('Visa expiry date', formatDate(info.visaExpiryDate))}{detailValue('Qualification', info.qualification)}{detailValue('Campus', info.campus)}{detailValue('Duration', info.durationMonths ? `${info.durationMonths} months` : '')}{detailValue('Course end', courseEndLabel)}{detailValue('Scholarship', formatMoney(info.scholarship, currency))}{detailValue('Discount', formatMoney(info.discount, currency))}{detailValue('College', info.college)}{detailValue('Course', info.course)}</dl></section>
       </aside>
 
       <main className="min-w-0">

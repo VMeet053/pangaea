@@ -1,17 +1,15 @@
 import base64
-import hashlib
 from html import escape
 import io
 import os
 import re
-import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import requests
 import gridfs
 from bson import ObjectId
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.utils import ImageReader
@@ -24,12 +22,9 @@ from routes.documents import agreement_bytes
 from utils.agreements import generate_agreement, signature_coordinates
 from utils.email_utils import send_reminder_email
 from utils.lead_email import registered_email
-from utils.rate_limiter import limiter
 
 router = APIRouter(prefix="/api/digio", tags=["digio"])
 CATEGORIES = {"client": "Client Agreement", "payment": "Payment Agreement"}
-MANUAL_SIGN_LINK_DAYS = 7
-MANUAL_SIGN_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
 
 
 def _config():
@@ -69,11 +64,9 @@ def _document(lead, kind):
 
 def _client_address_country(lead):
     addresses = [address for address in (lead.get("addresses") or []) if isinstance(address, dict)]
-    has_country = lambda item: bool(str(item.get("country") or "").strip())
-    address = next((item for item in addresses if has_country(item) and str(item.get("addressType") or "").strip().casefold().startswith("current")), None)
-    address = address or next((item for item in addresses if item.get("isPreferred") and has_country(item)), None)
-    address = address or next((item for item in addresses if item.get("isDefault") and has_country(item)), None)
-    address = address or next((item for item in addresses if has_country(item)), {})
+    address = next((item for item in addresses if item.get("isDefault")), None)
+    address = address or next((item for item in addresses if item.get("isPreferred")), None)
+    address = address or (addresses[0] if addresses else {})
     return str(address.get("country") or lead.get("addressCountry") or lead.get("country") or "").strip()
 
 
@@ -121,7 +114,7 @@ def _clamp(value, minimum, maximum, default):
     return max(minimum, min(maximum, value))
 
 
-def _stamp_manual_signatures(kind, pdf_bytes, client_signature=None, consultant_signature=None, client_placement=None, consultant_placement=None):
+def _stamp_manual_signatures(kind, pdf_bytes, client_signature, consultant_signature, client_placement, consultant_placement):
     reader = PdfReader(io.BytesIO(pdf_bytes))
     if not reader.pages:
         raise HTTPException(status_code=400, detail="The agreement PDF has no pages.")
@@ -133,11 +126,9 @@ def _stamp_manual_signatures(kind, pdf_bytes, client_signature=None, consultant_
     writer = PdfWriter()
     writer.clone_document_from_reader(reader)
     for signer_key, signature_bytes, placement in (
-        ("manual-client", client_signature, client_placement or {}),
-        ("manual-consultant", consultant_signature, consultant_placement or {}),
+        ("manual-client", client_signature, client_placement),
+        ("manual-consultant", consultant_signature, consultant_placement),
     ):
-        if not signature_bytes:
-            continue
         page_number = int(next(iter(coordinates[signer_key])))
         rect = coordinates[signer_key][str(page_number)][0]
         page = writer.pages[page_number - 1]
@@ -201,21 +192,28 @@ def _signing_contact(lead):
     preferred_email = next((e for e in emails if e.get("isPreferred")), emails[0] if emails else {})
     email = (preferred_email.get("emailAddress") or lead.get("email") or "").strip()
     sign_type = "aadhaar" if indian else "electronic"
-    if not indian:
-        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
-            raise HTTPException(status_code=400, detail="Add a valid client email address for international email eSign.")
-        return sign_type, email
-    if email and "@" in email:
-        return sign_type, email
-    return sign_type, digits[-10:]
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=400, detail="Add a valid client email address so Digio can send the signing link.")
+    return sign_type, email
 
 
-def _digio_request(method, path, **kwargs):
+def _digio_request(method, path, *, operation="the request", **kwargs):
     base, auth, environment = _config()
-    try:
-        response = requests.request(method, base + path, auth=auth, timeout=25, **kwargs)
-    except requests.RequestException:
-        raise HTTPException(status_code=502, detail="Could not reach Digio.")
+    retryable_get = method.upper() == "GET"
+    retryable_statuses = {409, 425, 429, 500, 502, 503, 504}
+    response = None
+    for attempt in range(2 if retryable_get else 1):
+        try:
+            response = requests.request(method, base + path, auth=auth, timeout=25, **kwargs)
+        except requests.RequestException:
+            if retryable_get and attempt == 0:
+                time.sleep(0.4)
+                continue
+            raise HTTPException(status_code=502, detail=f"Could not reach Digio during {operation}.")
+        if retryable_get and attempt == 0 and response.status_code in retryable_statuses:
+            time.sleep(0.4)
+            continue
+        break
     if not response.ok:
         # Provider responses can contain account details. Do not relay them to the browser.
         # Expose only structured error codes and Digio exception references, never messages.
@@ -254,13 +252,13 @@ def _digio_request(method, path, **kwargs):
                 ))
         if response.status_code in (401, 403):
             detail = (
-                f"Digio {environment} denied API access (HTTP {response.status_code}). "
+                f"Digio {environment} denied API access during {operation} (HTTP {response.status_code}). "
                 "Check that deployed DIGIO_ENV, DIGIO_CLIENT_ID and DIGIO_CLIENT_SECRET "
                 "belong to the same Digio environment. If they match, ask Digio to verify "
                 "Aadhaar eSign API access and any IP restrictions for this account."
             )
             raise HTTPException(status_code=502, detail=detail + diagnostic)
-        raise HTTPException(status_code=502, detail=f"Digio rejected the request (HTTP {response.status_code})." + diagnostic)
+        raise HTTPException(status_code=502, detail=f"Digio rejected {operation} (HTTP {response.status_code})." + diagnostic)
     return response
 
 
@@ -276,46 +274,14 @@ class PrepareAgreementRequest(BaseModel):
 
 
 class ManualAgreementSignRequest(BaseModel):
-    consultantSignature: str = Field(max_length=3_000_000)
+    clientSignature: str
+    consultantSignature: str
+    clientName: str = ""
     consultantName: str = ""
-    consultantConfirmed: bool = False
-    consultantPlacement: dict = Field(default_factory=dict)
-
-
-class ManualClientSignRequest(BaseModel):
-    clientSignature: str = Field(max_length=3_000_000)
     clientConfirmed: bool = False
+    consultantConfirmed: bool = False
     clientPlacement: dict = Field(default_factory=dict)
-
-
-def _manual_public_context(authorization):
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
-    token = authorization[7:].strip()
-    if not MANUAL_SIGN_TOKEN_PATTERN.fullmatch(token):
-        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
-    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
-    document = db.documents.find_one({"manualSigning.tokenHash": token_hash})
-    signing = (document or {}).get("manualSigning") or {}
-    if not document or signing.get("status") not in {"pending_client", "pending_owner"}:
-        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
-    expires_at = signing.get("expiresAt")
-    if not isinstance(expires_at, datetime):
-        raise HTTPException(status_code=410, detail="This signing link has expired. Ask your representative for a new link.")
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    if expires_at <= datetime.now(timezone.utc):
-        raise HTTPException(status_code=410, detail="This signing link has expired. Ask your representative for a new link.")
-    kind = next((key for key, category in CATEGORIES.items() if document.get("category") == category), None)
-    if not kind or document.get("sourceDigioId") or document.get("sourceAgreementId"):
-        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
-    lead = db.leads.find_one({"_id": document.get("leadId"), "isDeleted": {"$ne": True}})
-    if not lead:
-        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
-    latest_document, _ = _document(lead, kind)
-    if latest_document["_id"] != document["_id"]:
-        raise HTTPException(status_code=410, detail="This agreement changed after the link was sent. Ask your representative for a new link.")
-    return token_hash, document, lead, kind, signing
+    consultantPlacement: dict = Field(default_factory=dict)
 
 
 @router.post("/lead/{lead_id}/prepare")
@@ -332,9 +298,8 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
              "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}},
             sort=[("uploadedAt", -1)],
         )
-        manual_state = (existing or {}).get("manualSigning", {}).get("status")
-        manual_signing_started = manual_state in {"pending_client", "client_signing", "pending_owner", "owner_signing", "completed"}
-        if existing and (not payment.regenerate or existing.get("digio") or manual_signing_started):
+        manually_signed = (existing or {}).get("manualSigning", {}).get("status") == "completed"
+        if existing and (not payment.regenerate or existing.get("digio") or manually_signed):
             preserved.append(category)
             continue
         filename = f"{kind}-agreement-{lead_id}.pdf"
@@ -358,12 +323,7 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
     lead = _lead(lead_id, current_user)
     doc, pdf_bytes = _document(lead, kind)
     client_country = _client_address_country(lead)
-    if not client_country:
-        raise HTTPException(
-            status_code=400,
-            detail="Add the client's country to the lead address before signing. India uses Digio; clients outside India use manual signing.",
-        )
-    if not _is_india_country(client_country):
+    if client_country and not _is_india_country(client_country):
         return {"method": "manual", "manualRequired": True, "clientCountry": client_country}
     existing = doc.get("digio") or {}
     if existing.get("documentId") and str(existing.get("status") or "").casefold() != "not_found":
@@ -447,272 +407,54 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
             "senderEmail": sender_identifier, "reused": False}
 
 
-@router.post("/lead/{lead_id}/{kind}/manual-link")
-def send_manual_client_sign_link(
-    lead_id: str,
-    kind: str,
-    current_user=Depends(get_current_user),
-    _rl=Depends(limiter.limit(30, 3600)),
-):
-    lead = _lead(lead_id, current_user)
-    country = _client_address_country(lead)
-    base_document, _ = _document(lead, kind)
-    current_signing = base_document.get("manualSigning") or {}
-    if current_signing.get("status") in {"pending_owner", "client_signing", "owner_signing", "completed"}:
-        raise HTTPException(status_code=409, detail="This agreement is already signed by the client or fully signed.")
-    if not country or _is_india_country(country):
-        raise HTTPException(status_code=400, detail="Manual agreement signing is available for clients outside India. Use Digio for clients in India.")
-
-    recipient = registered_email(lead)
-    public_app_url = os.environ.get("PUBLIC_APP_URL", "https://crm.pangaeapathways.com").strip().rstrip("/")
-    if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::\d{1,5})?", public_app_url):
-        raise HTTPException(status_code=503, detail="The public CRM link URL is not configured correctly.")
-
-    token = secrets.token_urlsafe(32)
-    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
-    expires_at = datetime.now(timezone.utc) + timedelta(days=MANUAL_SIGN_LINK_DAYS)
-    signing = {
-        "status": "pending_client", "tokenHash": token_hash,
-        "expiresAt": expires_at, "clientEmail": recipient,
-        "clientName": str(lead.get("fullName") or "Client")[:120],
-        "consultantName": str(current_user.get("name") or "Pangaea Pathways")[:120],
-        "clientCountry": country, "linkSentAt": datetime.now(timezone.utc),
-        "linkSentBy": ObjectId(str(current_user["_id"])),
-    }
-    db.documents.update_one({"_id": base_document["_id"]}, {"$set": {"manualSigning": signing}})
-
-    agreement_name = CATEGORIES[kind]
-    signing_url = f"{public_app_url}/shared/agreement#{token}"
-    client_name = escape(str(lead.get("fullName") or "Client"))
-    safe_agreement_name = escape(agreement_name)
-    safe_signing_url = escape(signing_url, quote=True)
-    html_content = (
-        f"<p>Dear {client_name},</p>"
-        f"<p>Please review and sign your <strong>{safe_agreement_name}</strong> using this secure link:</p>"
-        f'<p><a href="{safe_signing_url}">Review and sign the agreement</a></p>'
-        f"<p>This private link expires in {MANUAL_SIGN_LINK_DAYS} days. After you sign, Pangaea Pathways will countersign the agreement.</p>"
-        "<p>Regards,<br><strong>Pangaea Pathways</strong></p>"
-    )
-    text_content = (
-        f"Dear {lead.get('fullName') or 'Client'},\n\n"
-        f"Please review and sign your {agreement_name} using this secure link:\n{signing_url}\n\n"
-        f"This private link expires in {MANUAL_SIGN_LINK_DAYS} days. After you sign, Pangaea Pathways will countersign the agreement.\n\n"
-        "Regards,\nPangaea Pathways"
-    )
-    sent, message = send_reminder_email(
-        recipient, f"Please sign your {agreement_name} - Pangaea Pathways", html_content, text_content,
-    )
-    if not sent:
-        db.documents.update_one(
-            {"_id": base_document["_id"], "manualSigning.tokenHash": token_hash},
-            {"$set": {"manualSigning.status": "email_failed"}, "$unset": {"manualSigning.tokenHash": ""}},
-        )
-        raise HTTPException(status_code=502, detail=message)
-    return {"status": "pending_client", "recipientEmail": recipient, "expiresAt": expires_at.isoformat()}
-
-
-@router.get("/manual/public")
-def get_manual_signing_page(
-    response: Response,
-    authorization: str | None = Header(default=None),
-    _rl=Depends(limiter.limit(240, 60)),
-):
-    response.headers["Cache-Control"] = "no-store, private"
-    response.headers["Pragma"] = "no-cache"
-    _, document, lead, kind, signing = _manual_public_context(authorization)
-    return {
-        "status": signing["status"], "kind": kind, "agreementName": CATEGORIES[kind],
-        "clientName": str(lead.get("fullName") or "Client"),
-        "expiresAt": signing["expiresAt"].isoformat(),
-    }
-
-
-@router.get("/manual/public/pdf")
-def get_manual_signing_pdf(
-    authorization: str | None = Header(default=None),
-    _rl=Depends(limiter.limit(120, 60)),
-):
-    _, document, lead, _, signing = _manual_public_context(authorization)
-    if signing.get("status") == "pending_owner":
-        client_signed_id = signing.get("clientSignedDocumentId")
-        if not ObjectId.is_valid(str(client_signed_id or "")):
-            raise HTTPException(status_code=409, detail="The client-signed agreement is not available yet.")
-        pdf_document = db.documents.find_one({
-            "_id": ObjectId(str(client_signed_id)), "leadId": lead["_id"],
-            "sourceAgreementId": document["_id"], "gridFsId": {"$exists": True},
-        })
-        if not pdf_document:
-            raise HTTPException(status_code=409, detail="The client-signed agreement is not available yet.")
-    else:
-        pdf_document = document
-    return Response(
-        content=agreement_bytes(pdf_document), media_type="application/pdf",
-        headers={"Content-Disposition": 'inline; filename="agreement.pdf"', "Cache-Control": "no-store, private"},
-    )
-
-
-@router.post("/manual/public/sign")
-def submit_manual_client_signature(
-    payload: ManualClientSignRequest,
-    authorization: str | None = Header(default=None),
-    _rl=Depends(limiter.limit(12, 300)),
-):
-    token_hash, base_document, lead, kind, signing = _manual_public_context(authorization)
-    if signing.get("status") != "pending_client":
-        raise HTTPException(status_code=409, detail="This client signature has already been submitted.")
-    if not payload.clientConfirmed:
-        raise HTTPException(status_code=400, detail="Confirm that you are signing this agreement before submitting.")
-
-    claimed = db.documents.update_one(
-        {"_id": base_document["_id"], "manualSigning.tokenHash": token_hash,
-         "manualSigning.status": "pending_client", "manualSigning.expiresAt": {"$gt": datetime.now(timezone.utc)}},
-        {"$set": {"manualSigning.status": "client_signing"}},
-    )
-    if claimed.modified_count != 1:
-        raise HTTPException(status_code=409, detail="This signing link is no longer available. Refresh the page or ask your representative for a new link.")
-
-    inserted_document_id = None
-    grid_id = None
-    try:
-        client_signature = _decode_signature_image(payload.clientSignature, "Client signature")
-        _, original_pdf = _document(lead, kind)
-        signed_pdf = _stamp_manual_signatures(
-            kind, original_pdf, client_signature=client_signature,
-            client_placement=payload.clientPlacement,
-        )
-        signed_name = f"client-signed-{kind}-agreement-{lead['_id']}-{int(time.time())}.pdf"
-        grid = gridfs.GridFS(db)
-        grid_id = grid.put(signed_pdf, filename=signed_name, content_type="application/pdf")
-        inserted_document_id = db.documents.insert_one({
-            "leadId": lead["_id"], "name": f"Client-signed {CATEGORIES[kind]}",
-            "category": CATEGORIES[kind], "originalFileName": signed_name,
-            "gridFsId": grid_id, "sourceAgreementId": base_document["_id"],
-            "signatureMethod": "manual", "signatureStage": "client",
-            "signatureNames": {"client": str(lead.get("fullName") or "Client")[:120]},
-            "signedAt": datetime.now(timezone.utc), "uploadedAt": datetime.now(timezone.utc),
-            "uploadedBy": signing.get("linkSentBy"),
-        }).inserted_id
-        result = db.documents.update_one(
-            {"_id": base_document["_id"], "manualSigning.tokenHash": token_hash,
-             "manualSigning.status": "client_signing"},
-            {"$set": {
-                "manualSigning.status": "pending_owner",
-                "manualSigning.clientSignedDocumentId": inserted_document_id,
-                "manualSigning.clientSignedAt": datetime.now(timezone.utc),
-                "manualSigning.clientName": str(lead.get("fullName") or "Client")[:120],
-                "manualSigning.clientConfirmed": True,
-            }},
-        )
-        if result.modified_count != 1:
-            raise HTTPException(status_code=409, detail="The signing status changed before your signature could be saved.")
-    except Exception as error:
-        if inserted_document_id:
-            db.documents.delete_one({"_id": inserted_document_id})
-        if grid_id:
-            try:
-                gridfs.GridFS(db).delete(grid_id)
-            except Exception:
-                pass
-        db.documents.update_one(
-            {"_id": base_document["_id"], "manualSigning.tokenHash": token_hash,
-             "manualSigning.status": "client_signing"},
-            {"$set": {"manualSigning.status": "pending_client"}},
-        )
-        if isinstance(error, HTTPException):
-            raise
-        raise HTTPException(status_code=500, detail="Could not save your signature. Please try again.") from error
-    return {"status": "pending_owner", "message": "Your signature is saved. Pangaea Pathways will countersign next."}
-
-
 @router.post("/lead/{lead_id}/{kind}/manual-sign")
 def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSignRequest, current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
-    if not payload.consultantConfirmed:
-        raise HTTPException(status_code=400, detail="Confirm that the Pangaea consultant signature is authorised.")
+    client_country = _client_address_country(lead)
+    if not client_country or _is_india_country(client_country):
+        raise HTTPException(status_code=400, detail="Manual signatures are enabled for client addresses outside India.")
+    if not payload.clientConfirmed or not payload.consultantConfirmed:
+        raise HTTPException(status_code=400, detail="Confirm both authorised signatures before completing the agreement.")
 
-    base_document, _ = _document(lead, kind)
-    signing = base_document.get("manualSigning") or {}
-    if signing.get("status") == "completed" and signing.get("signedDocumentId"):
-        existing_signed = db.documents.find_one({"_id": signing["signedDocumentId"], "leadId": lead["_id"], "sourceAgreementId": base_document["_id"]})
-        if existing_signed and existing_signed.get("gridFsId"):
-            return {
-                "status": "completed", "signedDocumentId": str(existing_signed["_id"]),
-                "signedDocumentName": existing_signed.get("originalFileName"), "reused": True,
-            }
-    if signing.get("status") != "pending_owner":
-        raise HTTPException(status_code=409, detail="The client must sign this agreement from the emailed link before you can countersign it.")
-    client_signed_id = signing.get("clientSignedDocumentId")
-    if not ObjectId.is_valid(str(client_signed_id or "")):
-        raise HTTPException(status_code=409, detail="The client-signed PDF is not available yet.")
-    client_signed_document = db.documents.find_one({
-        "_id": ObjectId(str(client_signed_id)), "leadId": lead["_id"],
-        "sourceAgreementId": base_document["_id"], "signatureStage": "client",
-        "gridFsId": {"$exists": True},
-    })
-    if not client_signed_document:
-        raise HTTPException(status_code=409, detail="The client-signed PDF is not available yet.")
-
-    claimed = db.documents.update_one(
-        {"_id": base_document["_id"], "manualSigning.status": "pending_owner"},
-        {"$set": {"manualSigning.status": "owner_signing"}},
+    base_document, pdf_bytes = _document(lead, kind)
+    existing_signed = db.documents.find_one({"leadId": lead["_id"], "sourceAgreementId": base_document["_id"]})
+    if existing_signed and existing_signed.get("gridFsId"):
+        return {
+            "status": "completed", "signedDocumentId": str(existing_signed["_id"]),
+            "signedDocumentName": existing_signed.get("originalFileName"), "reused": True,
+        }
+    client_signature = _decode_signature_image(payload.clientSignature, "Client signature")
+    consultant_signature = _decode_signature_image(payload.consultantSignature, "Pangaea consultant signature")
+    signed_pdf = _stamp_manual_signatures(
+        kind, pdf_bytes, client_signature, consultant_signature,
+        payload.clientPlacement, payload.consultantPlacement,
     )
-    if claimed.modified_count != 1:
-        raise HTTPException(status_code=409, detail="The agreement is already being countersigned. Refresh its status and try again.")
 
-    inserted_document_id = None
-    grid_id = None
-    try:
-        consultant_signature = _decode_signature_image(payload.consultantSignature, "Pangaea consultant signature")
-        client_signed_pdf = agreement_bytes(client_signed_document)
-        signed_pdf = _stamp_manual_signatures(
-            kind, client_signed_pdf, consultant_signature=consultant_signature,
-            consultant_placement=payload.consultantPlacement,
-        )
-        signed_name = f"signed-{kind}-agreement-{lead['_id']}-{int(time.time())}.pdf"
-        grid = gridfs.GridFS(db)
-        grid_id = grid.put(signed_pdf, filename=signed_name, content_type="application/pdf")
-        consultant_name = str(payload.consultantName or current_user.get("name") or "Pangaea Pathways").strip()[:120]
-        inserted_document_id = db.documents.insert_one({
-            "leadId": lead["_id"], "name": f"Signed {CATEGORIES[kind]}",
-            "category": CATEGORIES[kind], "originalFileName": signed_name,
-            "gridFsId": grid_id, "sourceAgreementId": base_document["_id"],
-            "signatureMethod": "manual", "signatureNames": {
-                "client": str(signing.get("clientName") or lead.get("fullName") or "Client")[:120],
-                "consultant": consultant_name,
-            },
-            "signedAt": datetime.now(timezone.utc), "uploadedAt": datetime.now(timezone.utc),
-            "uploadedBy": ObjectId(str(current_user["_id"])),
-        }).inserted_id
+    signed_name = f"signed-{kind}-agreement-{lead['_id']}-{int(time.time())}.pdf"
+    grid_id = gridfs.GridFS(db).put(signed_pdf, filename=signed_name, content_type="application/pdf")
+    signed_record = {
+        "leadId": lead["_id"], "name": f"Signed {CATEGORIES[kind]}",
+        "category": CATEGORIES[kind], "originalFileName": signed_name,
+        "gridFsId": grid_id, "sourceAgreementId": base_document["_id"],
+        "signatureMethod": "manual", "signatureNames": {
+            "client": str(payload.clientName or lead.get("fullName") or "Client").strip()[:120],
+            "consultant": str(payload.consultantName or current_user.get("name") or "Pangaea Pathways").strip()[:120],
+        },
+        "signedAt": datetime.now(timezone.utc),
+        "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
+    }
+    signed_document_id = db.documents.insert_one(signed_record).inserted_id
 
-        result = db.documents.update_one(
-            {"_id": base_document["_id"], "manualSigning.status": "owner_signing"},
-            {"$set": {
-                "manualSigning.status": "completed",
-                "manualSigning.signedDocumentId": inserted_document_id,
-                "manualSigning.signedAt": datetime.now(timezone.utc),
-                "manualSigning.signedBy": ObjectId(str(current_user["_id"])),
-                "manualSigning.consultantName": consultant_name,
-                "manualSigning.consultantConfirmed": True,
-            }, "$unset": {"manualSigning.tokenHash": ""}},
-        )
-        if result.modified_count != 1:
-            raise HTTPException(status_code=409, detail="The signing status changed before the PDF could be saved.")
-    except Exception as error:
-        if inserted_document_id:
-            db.documents.delete_one({"_id": inserted_document_id})
-        if grid_id:
-            try:
-                gridfs.GridFS(db).delete(grid_id)
-            except Exception:
-                pass
-        db.documents.update_one(
-            {"_id": base_document["_id"], "manualSigning.status": "owner_signing"},
-            {"$set": {"manualSigning.status": "pending_owner"}},
-        )
-        if isinstance(error, HTTPException):
-            raise
-        raise HTTPException(status_code=500, detail="Could not save the countersigned agreement. Please try again.") from error
-    return {"status": "completed", "signedDocumentId": str(inserted_document_id), "signedDocumentName": signed_name}
+    db.documents.update_one({"_id": base_document["_id"]}, {"$set": {
+        "manualSigning": {
+            "status": "completed", "signedDocumentId": signed_document_id,
+            "signedAt": datetime.now(timezone.utc), "signedBy": ObjectId(current_user["_id"]),
+            "clientName": signed_record["signatureNames"]["client"],
+            "consultantName": signed_record["signatureNames"]["consultant"],
+            "clientCountry": client_country,
+        }
+    }})
+    return {"status": "completed", "signedDocumentId": str(signed_document_id), "signedDocumentName": signed_name}
 
 
 @router.post("/lead/{lead_id}/{kind}/send-signed")

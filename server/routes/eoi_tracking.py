@@ -22,6 +22,7 @@ from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _eoi_number as _eoi_p
 from utils.db import db
 from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
 from utils.email_utils import send_reminder_email
+from utils.trash import archive_eoi_alert, archive_eoi_record
 
 
 router = APIRouter(prefix="/api/eoi/tracking", tags=["eoi-tracking"])
@@ -62,7 +63,7 @@ class TrackingPayload(dict):
 
 
 def _require_access(user):
-    if user.get("role") not in ALLOWED_ROLES:
+    if user.get("role") not in ALLOWED_ROLES and not user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="EOI tracking access required")
 
 
@@ -120,7 +121,7 @@ def _visible_leads(user):
 
 
 def _record_query(user):
-    if user.get("role") in {"CEO", "DIRECTOR"}:
+    if user.get("role") in {"CEO", "DIRECTOR"} and not user.get("activeBranchId"):
         return {}
 
     lead_ids = [lead["_id"] for lead in _visible_leads(user)]
@@ -1259,6 +1260,38 @@ def get_tracking_record(record_id: str, current_user=Depends(get_current_user)):
     return _serialize(record)
 
 
+@router.delete("/records/{record_id}")
+def delete_tracking_record(record_id: str, current_user=Depends(get_current_user)):
+    try:
+        record = _get_record(record_id, current_user)
+    except HTTPException as lookup_error:
+        if lookup_error.status_code != 404:
+            raise
+        try:
+            source_pdf_id = ObjectId(record_id)
+        except (InvalidId, TypeError, ValueError):
+            raise lookup_error
+        source_pdf = db.eoiRecords.find_one({"_id": source_pdf_id, **_pdf_scope(current_user)})
+        if not source_pdf:
+            raise lookup_error
+        trash_id = archive_eoi_record(source_pdf, "eoiRecords", current_user)
+        return {"message": "EOI record moved to Trash", "trashId": trash_id}
+
+    source_pdf_id = record.get("sourcePdfId")
+    if source_pdf_id:
+        try:
+            source_pdf_oid = ObjectId(str(source_pdf_id))
+        except (InvalidId, TypeError, ValueError):
+            source_pdf_oid = None
+        source_pdf = db.eoiRecords.find_one({"_id": source_pdf_oid, **_pdf_scope(current_user)}) if source_pdf_oid else None
+        if source_pdf:
+            trash_id = archive_eoi_record(source_pdf, "eoiRecords", current_user)
+            return {"message": "EOI record moved to Trash", "trashId": trash_id}
+        # Some imported rows have a stale sourcePdfId; keep the tracking record restorable anyway.
+    trash_id = archive_eoi_record(record, "eoiTracking", current_user)
+    return {"message": "EOI tracking record moved to Trash", "trashId": trash_id}
+
+
 @router.put("/records/{record_id}")
 def update_tracking_record(record_id: str, payload: dict = Body(...), current_user=Depends(get_current_user)):
     record = _get_record(record_id, current_user)
@@ -1397,7 +1430,9 @@ async def confirm_skillselect_update(record_id: str, file: UploadFile = File(...
 
 def _refresh_daily(user):
     today_key = _now().date().isoformat()
-    if user.get("role") == "CEO":
+    if user.get("activeBranchId"):
+        scope_key = f"branch:{user.get('activeBranchId')}"
+    elif user.get("role") == "CEO":
         scope_key = "ceo"
     elif user.get("branchId"):
         scope_key = f"branch:{user.get('branchId')}"
@@ -1444,6 +1479,13 @@ def _get_alert(alert_id, user):
     return alert
 
 
+@router.delete("/alerts/{alert_id}")
+def delete_tracking_alert(alert_id: str, current_user=Depends(get_current_user)):
+    alert = _get_alert(alert_id, current_user)
+    trash_id = archive_eoi_alert(alert, current_user)
+    return {"message": "EOI alert moved to Trash", "trashId": trash_id}
+
+
 def _validate_assignee(assignee_id, current_user):
     try:
         target_id = ObjectId(str(assignee_id))
@@ -1452,10 +1494,14 @@ def _validate_assignee(assignee_id, current_user):
     target = db.users.find_one({"_id": target_id, "isActive": {"$ne": False}})
     if not target:
         raise HTTPException(status_code=400, detail="The selected staff member is unavailable.")
-    if current_user.get("role") == "CEO":
+    if current_user.get("role") == "CEO" and not current_user.get("activeBranchId"):
         return target
     same_branch = current_user.get("branchId") and str(target.get("branchId")) == str(current_user.get("branchId"))
     same_country = current_user.get("country") and (target.get("country") or "").casefold() == (current_user.get("country") or "").casefold()
+    if current_user.get("activeBranchId"):
+        if not same_branch:
+            raise HTTPException(status_code=403, detail="You can only assign this EOI to staff in the active branch.")
+        return target
     if str(target["_id"]) != str(current_user["_id"]) and not same_branch and not same_country:
         raise HTTPException(status_code=403, detail="You can only assign this EOI to staff in your branch or country.")
     return target
@@ -1520,7 +1566,7 @@ def get_tracking_rules(current_user=Depends(get_current_user)):
 @router.post("/rules")
 def create_tracking_rules(payload: dict = Body(...), current_user=Depends(get_current_user)):
     _require_access(current_user)
-    if current_user.get("role") not in {"CEO", "DIRECTOR"}:
+    if current_user.get("role") not in {"CEO", "DIRECTOR"} and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Only CEO or Director can approve EOI rule versions.")
     version = str(payload.get("version") or "").strip()
     effective_from = _as_date(payload.get("effectiveFrom"))
@@ -1578,7 +1624,7 @@ def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=D
         summary["mismatched"] += int(mismatch)
         summary["needsReview"] += int(needs)
         source_pdf_id = record.get("sourcePdfId")
-        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]) if record.get("leadId") else "", "sourcePdfId": str(source_pdf_id) if source_pdf_id else "", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "pointsPdf": points_pdfs_by_id.get(str(source_pdf_id)) if source_pdf_id else None, "subclassUnspecified": bool(record.get("subclassUnspecified")), "pdfSnapshot": record.get("pdfSnapshot") or {}, "dateOfBirth": (record.get("clientSnapshot") or {}).get("dateOfBirth") or (record.get("pdfSnapshot") or {}).get("dateOfBirth") or "", "pdfImportWarnings": record.get("pdfImportWarnings") or [], "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "invitation": record.get("invitation") or {}, "invitationSnapshot": record.get("invitationSnapshot") or {}, "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "sourcePdfExtracted": bool(claim.get("sourcePdfExtracted")), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
+        summary["records"].append({"_id": str(record["_id"]), "leadId": str(record["leadId"]) if record.get("leadId") else "", "sourcePdfId": str(source_pdf_id) if source_pdf_id else "", "sourcePdfFileName": record.get("sourcePdfFileName", ""), "pointsPdf": points_pdfs_by_id.get(str(source_pdf_id)) if source_pdf_id else None, "subclassUnspecified": bool(record.get("subclassUnspecified")), "pdfSnapshot": record.get("pdfSnapshot") or {}, "dateOfBirth": (record.get("clientSnapshot") or {}).get("dateOfBirth") or (record.get("pdfSnapshot") or {}).get("dateOfBirth") or "", "pdfImportWarnings": record.get("pdfImportWarnings") or [], "clientName": record.get("clientName", "Unknown client"), "eoiNumber": record.get("eoiNumber", ""), "occupation": record.get("occupation", ""), "anzscoCode": record.get("anzscoCode", ""), "subclasses": record.get("subclasses", []), "pathways": record.get("pathways", {}), "status": record.get("status", "Draft"), "submissionDate": record.get("submissionDate", ""), "updatedAt": _iso(record.get("updatedAt") or record.get("createdAt")), "invitation": record.get("invitation") or {}, "invitationSnapshot": record.get("invitationSnapshot") or {}, "submittedPoints": record.get("submittedPoints", {}), "calculation": calc, "assignedTo": str(record["assignedTo"]) if record.get("assignedTo") else "", "claims": [{"category": claim.get("category"), "verificationStatus": claim.get("verificationStatus"), "validUntil": claim.get("validUntil"), "sourcePdfExtracted": bool(claim.get("sourcePdfExtracted")), "details": claim.get("details") or {}} for claim in record.get("claims", [])]})
     summary["horizonDays"] = horizon_days
     return summary
 
