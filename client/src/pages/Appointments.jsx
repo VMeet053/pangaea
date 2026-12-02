@@ -6,7 +6,16 @@ import {
   MapPin, Video, Phone, CheckCircle2, AlertTriangle, HelpCircle, 
   CalendarDays, List, ArrowLeft, ArrowRight, CalendarPlus, User, Link2, FileText, PlusCircle
 } from 'lucide-react';
-import { format, startOfWeek, addDays, isSameDay, parseISO, isToday } from 'date-fns';
+import { format, startOfWeek, addDays, differenceInCalendarDays, parseISO, isToday } from 'date-fns';
+
+const getRelativeDayLabel = date => {
+  const day = typeof date === 'string' ? parseISO(date) : date;
+  const difference = differenceInCalendarDays(day, new Date());
+  if (difference === -1) return 'Yesterday';
+  if (difference === 0) return 'Today';
+  if (difference === 1) return 'Tomorrow';
+  return '';
+};
 
 export default function Appointments() {
   const { user, isCEO } = useAuth();
@@ -436,7 +445,7 @@ export default function Appointments() {
                       <span className={`text-xs font-black uppercase tracking-wider ${
                         isDayToday ? 'text-sky-600' : 'text-slate-400'
                       }`}>
-                        {format(day, 'EEEE')}
+                        {getRelativeDayLabel(day) || format(day, 'EEEE')}
                       </span>
                       <span className={`text-2xl font-black rounded-full w-10 h-10 flex items-center justify-center transition-colors ${
                         isDayToday ? 'bg-sky-600 text-white' : 'text-slate-800'
@@ -628,8 +637,11 @@ export default function Appointments() {
                         
                         <td className="py-4 px-5">
                           <div className="flex flex-col">
-                            <span className="font-extrabold text-slate-800">{appt.appointmentDate}</span>
-                            <span className="text-xs text-slate-500 font-bold mt-0.5">{appt.appointmentTime} ({appt.durationMins}m)</span>
+                            <span className="font-extrabold text-slate-800">{format(parseISO(appt.appointmentDate), 'EEE, MMM d, yyyy')}</span>
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-bold text-slate-500">
+                              {getRelativeDayLabel(appt.appointmentDate) && <span className="text-sky-700">{getRelativeDayLabel(appt.appointmentDate)}</span>}
+                              <span>{appt.appointmentTime} ({appt.durationMins}m)</span>
+                            </span>
                           </div>
                         </td>
                         
