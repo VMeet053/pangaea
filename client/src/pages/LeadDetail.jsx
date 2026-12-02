@@ -1167,25 +1167,45 @@ export default function LeadDetail() {
     };
   }, [documents, id, manualAgreementFlow]);
 
-  const handleSignAgreement = async (kind) => {
+  const handleSignAgreement = async (kind, agreementDoc) => {
     if (signingKind) return;
     setSigningKind(kind);
     try {
+      let latestAgreementDoc = agreementDoc;
+      if (manualAgreementFlow && agreementDoc?._id) {
+        const latestDocuments = await axios.get(`/api/documents/lead/${id}`);
+        latestAgreementDoc = latestDocuments.data.find(item => item._id === agreementDoc._id) || agreementDoc;
+        if (latestAgreementDoc.manualSigning?.status === 'completed') {
+          await fetchData();
+          alert('This agreement is already fully signed. Open the signed PDF from the document list.');
+          return;
+        }
+        if (latestAgreementDoc.manualSigning?.status === 'pending_owner') {
+          await fetchData();
+          setManualSigningKind(kind);
+          return;
+        }
+      }
       const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start`);
       if (data.manualRequired) {
-        setSigningKind('');
-        setManualSigningKind(kind);
+        const invite = await axios.post(`/api/digio/lead/${id}/${kind}/manual/send-link`);
+        await fetchData();
+        if (invite.data.emailSent) {
+          alert(`Secure signing link sent to ${invite.data.recipientEmail}. The client must sign first. After that, countersign here in the CRM.`);
+        } else {
+          alert(`Could not email the secure signing link to ${invite.data.recipientEmail}. ${invite.data.emailMessage || 'Please check the email service and try again.'}`);
+        }
         return;
       }
       await fetchData();
-      setSigningKind('');
       const clientMethod = data.signType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
       const ownerMethod = data.senderSignType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
       const delivery = data.reused ? 'Existing signing links were already sent' : 'Signing links sent';
       alert(`${delivery} to both signers:\nClient: ${data.clientEmail || data.identifier} (${clientMethod})\nCRM account: ${data.senderEmail || 'login email'} (${ownerMethod}).`);
     } catch (error) {
-      setSigningKind('');
       alert(error.response?.data?.detail || error.message || 'Could not start eSign.');
+    } finally {
+      setSigningKind('');
     }
   };
 
@@ -2487,9 +2507,9 @@ export default function LeadDetail() {
               <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Documents Checklist</h3>
             </div>
 
-              <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4">
+              <div id="agreement-terms-editor" tabIndex={-1} className="scroll-mt-24 rounded-xl border border-sky-200 bg-sky-50/40 p-4 outline-none">
                 <h4 className="text-sm font-bold text-sky-900">Generate latest client and payment agreements</h4>
-                <p className="mt-1 text-xs text-slate-600">Use the latest Global agreement PDFs with these payment details. Agreements already signed or sent for signing are kept unchanged.</p>
+                <p className="mt-1 text-xs text-slate-600">Update these agreement terms and regenerate the PDFs. Regenerating before the client signs replaces any open signing link; signed agreements stay unchanged.</p>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
                   {[
                     ['paymentCurrency', 'Agreed payment currency'],
@@ -2536,6 +2556,12 @@ export default function LeadDetail() {
                           const isAgreement = cat === 'Client Agreement' || cat === 'Payment Agreement';
                           const agreementKind = cat === 'Client Agreement' ? 'client' : cat === 'Payment Agreement' ? 'payment' : '';
                           const manualAgreement = isAgreement && manualAgreementFlow;
+                          const manualStatus = doc.manualSigning?.status || '';
+                          const clientHasSigned = manualStatus === 'pending_owner';
+                          const manualCompleted = manualStatus === 'completed';
+                          const manualEmailNotConfirmed = manualStatus === 'pending_client' && doc.manualSigning?.emailStatus === 'not_confirmed';
+                          const canEditManualAgreement = manualAgreement && !clientHasSigned && !manualCompleted
+                            && (agreementKind === 'payment' || canEditLeads);
                           const syncError = !manualAgreement && (doc.digio?.syncError || doc.digio?.pdfSyncError || (agreementKind && agreementSyncErrors[agreementKind]));
                           const signedDoc = isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId
                             ? (doc.manualSigning?.signedDocumentId && catDocs.find(item => item._id === doc.manualSigning.signedDocumentId))
@@ -2579,11 +2605,19 @@ export default function LeadDetail() {
                                     </div>
                                   ) : (
                                     <>
+                                      {manualAgreement && manualStatus && <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${clientHasSigned ? 'bg-amber-100 text-amber-800' : manualCompleted ? 'bg-emerald-100 text-emerald-800' : manualEmailNotConfirmed ? 'bg-rose-100 text-rose-800' : 'bg-sky-100 text-sky-800'}`}>
+                                        {clientHasSigned ? 'Client signed · countersign needed' : manualCompleted ? 'Completed' : manualEmailNotConfirmed ? 'Email delivery not confirmed' : 'Client link sent'}
+                                      </span>}
                                       <button type="button" disabled={!!signingKind}
-                                        onClick={() => handleSignAgreement(cat === 'Client Agreement' ? 'client' : 'payment')}
+                                        onClick={() => handleSignAgreement(agreementKind, doc)}
                                         className="rounded bg-sky-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-50">
-                                        {signingKind === agreementKind ? (manualAgreement ? 'Preparing manual sign...' : 'Starting eSign...') : manualAgreement ? 'Sign manually' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
+                                        {signingKind === agreementKind ? (manualAgreement ? 'Checking / sending link...' : 'Starting eSign...') : manualAgreement ? clientHasSigned ? 'Sign as Pangaea' : manualEmailNotConfirmed ? 'Retry secure link' : manualStatus === 'pending_client' ? 'Check / resend link' : 'Send secure link' : doc.digio?.status === 'not_found' ? 'Create new eSign request' : doc.digio?.documentId ? 'Signing links sent' : 'Start eSign'}
                                       </button>
+                                      {canEditManualAgreement && <button type="button"
+                                        onClick={() => agreementKind === 'client'
+                                          ? navigate(`/leads/${id}/edit${editModuleQuery}`)
+                                          : document.getElementById('agreement-terms-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">{agreementKind === 'client' ? 'Edit client details' : 'Edit payment terms'}</button>}
                                       {!manualAgreement && doc.digio?.documentId && (
                                         <button type="button" disabled={!!syncingAgreementKind} onClick={async () => {
                                           const kind = cat === 'Client Agreement' ? 'client' : 'payment';

@@ -152,10 +152,22 @@ async def upload_lead_document(
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 10 MB.")
     await file.seek(0)
 
+    if category in AGREEMENT_CATEGORIES and db.documents.find_one({
+        "leadId": ObjectId(lead_id), "category": category,
+        "manualSigning.status": "pending_owner",
+    }, {"_id": 1}):
+        raise HTTPException(status_code=409, detail="The client has signed this agreement. Countersign it or delete the agreement before uploading a replacement.")
+
     if category in AGREEMENT_CATEGORIES or os.environ.get("VERCEL"):
         # Serverless local uploads disappear between instances; keep client files durable.
         grid_id = gridfs.GridFS(db).put(contents, filename=file.filename,
                                       content_type=mimetypes.guess_type(file.filename)[0] or "application/octet-stream")
+        if category in AGREEMENT_CATEGORIES:
+            db.documents.update_many(
+                {"leadId": ObjectId(lead_id), "category": category, "manualSigning.status": "pending_client"},
+                {"$set": {"manualSigning.status": "revoked", "manualSigning.revokedAt": datetime.now(timezone.utc)},
+                 "$unset": {"manualSigning.tokenHash": ""}},
+            )
         doc = {
             "leadId": ObjectId(lead_id), "name": name, "category": category,
             "originalFileName": file.filename, "gridFsId": grid_id,
@@ -204,6 +216,14 @@ def get_lead_documents(lead_id: str, current_user = Depends(get_current_user)):
         d["uploadedBy"] = str(d["uploadedBy"])
         if d.get("gridFsId"):
             d["gridFsId"] = str(d["gridFsId"])
+        if d.get("manualSigning"):
+            # Keep client-visible signing status while never exposing access tokens or
+            # internal GridFS references through the authenticated documents API.
+            d["manualSigning"].pop("tokenHash", None)
+            d["manualSigning"].pop("clientSignedPdfGridFsId", None)
+            for key in ("signedDocumentId", "signedBy"):
+                if d["manualSigning"].get(key) is not None:
+                    d["manualSigning"][key] = str(d["manualSigning"][key])
     return json_safe(docs)
 
 @router.delete("/{doc_id}")

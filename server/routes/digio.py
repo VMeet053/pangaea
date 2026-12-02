@@ -1,15 +1,17 @@
 import base64
+import hashlib
 from html import escape
 import io
 import os
 import re
+import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 import gridfs
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.utils import ImageReader
@@ -22,6 +24,7 @@ from routes.documents import agreement_bytes
 from utils.agreements import generate_agreement, signature_coordinates
 from utils.email_utils import send_reminder_email
 from utils.lead_email import registered_email
+from utils.rate_limiter import limiter
 
 router = APIRouter(prefix="/api/digio", tags=["digio"])
 CATEGORIES = {"client": "Client Agreement", "payment": "Payment Agreement"}
@@ -129,6 +132,8 @@ def _stamp_manual_signatures(kind, pdf_bytes, client_signature, consultant_signa
         ("manual-client", client_signature, client_placement),
         ("manual-consultant", consultant_signature, consultant_placement),
     ):
+        if not signature_bytes:
+            continue
         page_number = int(next(iter(coordinates[signer_key])))
         rect = coordinates[signer_key][str(page_number)][0]
         page = writer.pages[page_number - 1]
@@ -274,14 +279,16 @@ class PrepareAgreementRequest(BaseModel):
 
 
 class ManualAgreementSignRequest(BaseModel):
-    clientSignature: str
     consultantSignature: str
-    clientName: str = ""
     consultantName: str = ""
-    clientConfirmed: bool = False
     consultantConfirmed: bool = False
-    clientPlacement: dict = Field(default_factory=dict)
     consultantPlacement: dict = Field(default_factory=dict)
+
+
+class PublicManualAgreementSignRequest(BaseModel):
+    clientSignature: str
+    clientConfirmed: bool = False
+    clientPlacement: dict = Field(default_factory=dict)
 
 
 @router.post("/lead/{lead_id}/prepare")
@@ -298,8 +305,9 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
              "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}},
             sort=[("uploadedAt", -1)],
         )
-        manually_signed = (existing or {}).get("manualSigning", {}).get("status") == "completed"
-        if existing and (not payment.regenerate or existing.get("digio") or manually_signed):
+        manual_status = (existing or {}).get("manualSigning", {}).get("status")
+        manual_locked = manual_status in {"pending_owner", "completed"}
+        if existing and (not payment.regenerate or existing.get("digio") or manual_locked):
             preserved.append(category)
             continue
         filename = f"{kind}-agreement-{lead_id}.pdf"
@@ -311,7 +319,10 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
             "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
         }
         if existing:
-            db.documents.update_one({"_id": existing["_id"]}, {"$set": document})
+            update = {"$set": document}
+            if manual_status == "pending_client":
+                update["$unset"] = {"manualSigning": ""}
+            db.documents.update_one({"_id": existing["_id"]}, update)
         else:
             db.documents.insert_one(document)
         created.append(category)
@@ -407,27 +418,222 @@ def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user
             "senderEmail": sender_identifier, "reused": False}
 
 
+def _manual_token_from_header(authorization):
+    match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{40,64})", str(authorization or "").strip())
+    if not match:
+        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
+    return match.group(1)
+
+
+def _manual_public_document(authorization):
+    token = _manual_token_from_header(authorization)
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    document = db.documents.find_one({
+        "manualSigning.tokenHash": token_hash,
+        "manualSigning.status": {"$in": ["pending_client", "pending_owner", "completed"]},
+    })
+    if not document or document.get("category") not in CATEGORIES.values():
+        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
+    manual = document.get("manualSigning") or {}
+    expires_at = manual.get("expiresAt")
+    if not expires_at:
+        raise HTTPException(status_code=410, detail="This signing link has expired or is unavailable.")
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) >= expires_at:
+        raise HTTPException(status_code=410, detail="This signing link has expired. Ask your representative to send a new one.")
+    lead = db.leads.find_one({"_id": document.get("leadId"), "isDeleted": {"$ne": True}}, {"_id": 1, "fullName": 1})
+    if not lead:
+        raise HTTPException(status_code=410, detail="This signing link is no longer available.")
+    kind = next((key for key, category in CATEGORIES.items() if category == document.get("category")), None)
+    if not kind:
+        raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
+    return document, lead, manual, kind
+
+
+def _disable_public_cache(response):
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+
+
+@router.post("/lead/{lead_id}/{kind}/manual/send-link")
+def send_manual_agreement_link(lead_id: str, kind: str, current_user=Depends(get_current_user), _rl=Depends(limiter.limit(20, 3600))):
+    lead = _lead(lead_id, current_user)
+    client_country = _client_address_country(lead)
+    if not client_country or _is_india_country(client_country):
+        raise HTTPException(status_code=400, detail="Client-first manual signing is enabled for addresses outside India.")
+    base_document, pdf_bytes = _document(lead, kind)
+    if not pdf_bytes.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"%PDF"):
+        raise HTTPException(status_code=409, detail="Generate a valid agreement PDF before sending a signing link.")
+    try:
+        signature_coordinates(kind, pdf_bytes, "manual-client", "manual-consultant")
+    except ValueError:
+        raise HTTPException(status_code=409, detail="Cannot place signatures in this PDF. Generate the latest agreement and try again.")
+    existing_manual = base_document.get("manualSigning") or {}
+    if existing_manual.get("status") in {"pending_owner", "completed"}:
+        raise HTTPException(status_code=409, detail="The client has already signed this agreement. Add the Pangaea countersignature next.")
+
+    recipient = registered_email(lead)
+    public_app_url = os.environ.get("PUBLIC_APP_URL", "https://crm.pangaeapathways.com").strip().rstrip("/")
+    if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::\d{1,5})?", public_app_url):
+        raise HTTPException(status_code=503, detail="The public CRM link URL is not configured correctly.")
+
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(days=7)
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    category = CATEGORIES[kind]
+
+    db.documents.update_many(
+        {"leadId": lead["_id"], "category": category, "_id": {"$ne": base_document["_id"]},
+         "manualSigning.status": {"$in": ["pending_client", "pending_owner"]}},
+        {"$set": {"manualSigning.status": "revoked", "manualSigning.revokedAt": now},
+         "$unset": {"manualSigning.tokenHash": ""}},
+    )
+
+    db.documents.update_one({"_id": base_document["_id"]}, {"$set": {"manualSigning": {
+        "status": "pending_client", "tokenHash": token_hash,
+        "recipientEmail": recipient, "clientName": str(lead.get("fullName") or "Client")[:120],
+        "clientCountry": client_country, "createdBy": ObjectId(str(current_user["_id"])),
+        "createdAt": now, "expiresAt": expires_at,
+    }}})
+
+    signing_url = f"{public_app_url}/shared/manual-agreement#{token}"
+    safe_url = escape(signing_url, quote=True)
+    safe_name = escape(str(lead.get("fullName") or "Client"))
+    safe_agreement = escape(category)
+    html_content = (
+        f"<p>Dear {safe_name},</p>"
+        f"<p>Pangaea Pathways has shared your <strong>{safe_agreement}</strong>. "
+        "Please review the agreement and add your signature using this private link:</p>"
+        f'<p><a href="{safe_url}">Review and sign securely</a></p>'
+        "<p>This link expires in 7 days. After your signature is submitted, Pangaea Pathways will countersign the agreement.</p>"
+        "<p>If you did not expect this agreement, contact your Pangaea Pathways representative.</p>"
+        "<p>Regards,<br><strong>Pangaea Pathways</strong></p>"
+    )
+    text_content = (
+        f"Dear {lead.get('fullName') or 'Client'},\n\n"
+        f"Pangaea Pathways has shared your {category}. Review and sign securely here:\n"
+        f"{signing_url}\n\nThis private link expires in 7 days. "
+        "After you sign, Pangaea Pathways will countersign the agreement.\n\n"
+        "Regards,\nPangaea Pathways"
+    )
+    sent, message = send_reminder_email(recipient, f"Please sign your {category} - Pangaea Pathways", html_content, text_content)
+    db.documents.update_one({"_id": base_document["_id"], "manualSigning.tokenHash": token_hash}, {"$set": {
+        "manualSigning.emailStatus": "sent" if sent else "not_confirmed",
+        "manualSigning.emailSentAt": datetime.now(timezone.utc) if sent else None,
+    }})
+    return {"emailSent": bool(sent), "recipientEmail": recipient,
+            "expiresAt": expires_at.isoformat(), "emailMessage": None if sent else message}
+
+
+@router.get("/manual/public")
+def get_public_manual_agreement(response: Response, authorization: str | None = Header(default=None), _rl=Depends(limiter.limit(120, 60))):
+    _disable_public_cache(response)
+    document, lead, manual, kind = _manual_public_document(authorization)
+    return {
+        "agreementName": CATEGORIES[kind],
+        "clientName": manual.get("clientName") or lead.get("fullName") or "Client",
+        "status": manual.get("status"),
+        "expiresAt": manual["expiresAt"].isoformat(),
+        "clientSignedAt": manual.get("clientSignedAt").isoformat() if manual.get("clientSignedAt") else None,
+    }
+
+
+@router.get("/manual/public/pdf")
+def get_public_manual_agreement_pdf(response: Response, authorization: str | None = Header(default=None), _rl=Depends(limiter.limit(120, 60))):
+    _disable_public_cache(response)
+    document, lead, manual, kind = _manual_public_document(authorization)
+    pdf_document = document
+    if manual.get("status") == "pending_owner":
+        partial_id = manual.get("clientSignedPdfGridFsId")
+        if not partial_id:
+            raise HTTPException(status_code=409, detail="The client signature is being saved. Refresh this page shortly.")
+        try:
+            pdf_bytes = gridfs.GridFS(db).get(partial_id).read()
+        except gridfs.errors.NoFile:
+            raise HTTPException(status_code=404, detail="The client-signed agreement PDF is unavailable.")
+    elif manual.get("status") == "completed":
+        signed_id = manual.get("signedDocumentId")
+        pdf_document = db.documents.find_one({
+            "_id": signed_id, "leadId": document["leadId"],
+            "category": CATEGORIES[kind], "sourceAgreementId": document["_id"],
+            "gridFsId": {"$exists": True},
+        }) if signed_id else None
+        if not pdf_document:
+            raise HTTPException(status_code=409, detail="The fully signed agreement PDF is not available yet.")
+        pdf_bytes = agreement_bytes(pdf_document)
+    else:
+        pdf_bytes = agreement_bytes(pdf_document)
+    if not pdf_bytes.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"%PDF"):
+        raise HTTPException(status_code=409, detail="The agreement file is not a valid PDF.")
+    filename = f"{kind}-agreement.pdf" if manual.get("status") != "completed" else f"signed-{kind}-agreement.pdf"
+    return Response(content=pdf_bytes, media_type="application/pdf", headers={
+        "Content-Disposition": f'inline; filename="{filename}"', "Cache-Control": "no-store, private",
+        "Pragma": "no-cache", "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.post("/manual/public/sign")
+def save_public_manual_agreement_signature(payload: PublicManualAgreementSignRequest, response: Response, authorization: str | None = Header(default=None), _rl=Depends(limiter.limit(20, 3600))):
+    _disable_public_cache(response)
+    document, lead, manual, kind = _manual_public_document(authorization)
+    if manual.get("status") == "pending_owner":
+        return {"status": "pending_owner", "clientSignedAt": manual.get("clientSignedAt").isoformat() if manual.get("clientSignedAt") else None}
+    if manual.get("status") == "completed":
+        return {"status": "completed", "clientSignedAt": manual.get("clientSignedAt").isoformat() if manual.get("clientSignedAt") else None}
+    if not payload.clientConfirmed:
+        raise HTTPException(status_code=400, detail="Confirm that you are signing this agreement yourself.")
+
+    client_signature = _decode_signature_image(payload.clientSignature, "Client signature")
+    kind_pdf = agreement_bytes(document)
+    client_signed_pdf = _stamp_manual_signatures(
+        kind, kind_pdf, client_signature, None, payload.clientPlacement, {},
+    )
+    now = datetime.now(timezone.utc)
+    filename = f"client-signed-{kind}-agreement-{document['_id']}.pdf"
+    partial_grid_id = gridfs.GridFS(db).put(client_signed_pdf, filename=filename, content_type="application/pdf")
+    result = db.documents.update_one({
+        "_id": document["_id"], "manualSigning.tokenHash": hashlib.sha256(_manual_token_from_header(authorization).encode("ascii")).hexdigest(),
+        "manualSigning.status": "pending_client",
+    }, {"$set": {
+        "manualSigning.status": "pending_owner", "manualSigning.clientSignedAt": now,
+        "manualSigning.clientSignedPdfGridFsId": partial_grid_id,
+    }})
+    if result.modified_count != 1:
+        gridfs.GridFS(db).delete(partial_grid_id)
+        raise HTTPException(status_code=409, detail="This agreement has already been signed or changed. Refresh the link to see its status.")
+    return {"status": "pending_owner", "clientSignedAt": now.isoformat()}
+
+
 @router.post("/lead/{lead_id}/{kind}/manual-sign")
 def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSignRequest, current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
     client_country = _client_address_country(lead)
     if not client_country or _is_india_country(client_country):
         raise HTTPException(status_code=400, detail="Manual signatures are enabled for client addresses outside India.")
-    if not payload.clientConfirmed or not payload.consultantConfirmed:
-        raise HTTPException(status_code=400, detail="Confirm both authorised signatures before completing the agreement.")
+    if not payload.consultantConfirmed:
+        raise HTTPException(status_code=400, detail="Confirm that you are authorised to countersign this agreement.")
 
-    base_document, pdf_bytes = _document(lead, kind)
+    base_document, _ = _document(lead, kind)
     existing_signed = db.documents.find_one({"leadId": lead["_id"], "sourceAgreementId": base_document["_id"]})
     if existing_signed and existing_signed.get("gridFsId"):
         return {
             "status": "completed", "signedDocumentId": str(existing_signed["_id"]),
             "signedDocumentName": existing_signed.get("originalFileName"), "reused": True,
         }
-    client_signature = _decode_signature_image(payload.clientSignature, "Client signature")
+    manual = base_document.get("manualSigning") or {}
+    if manual.get("status") != "pending_owner" or not manual.get("clientSignedPdfGridFsId"):
+        raise HTTPException(status_code=409, detail="The client must sign from the registered-email link before Pangaea can countersign.")
+    try:
+        client_signed_pdf = gridfs.GridFS(db).get(manual["clientSignedPdfGridFsId"]).read()
+    except gridfs.errors.NoFile:
+        raise HTTPException(status_code=404, detail="The client-signed agreement PDF is missing. Send a new signing link.")
     consultant_signature = _decode_signature_image(payload.consultantSignature, "Pangaea consultant signature")
     signed_pdf = _stamp_manual_signatures(
-        kind, pdf_bytes, client_signature, consultant_signature,
-        payload.clientPlacement, payload.consultantPlacement,
+        kind, client_signed_pdf, None, consultant_signature,
+        {}, payload.consultantPlacement,
     )
 
     signed_name = f"signed-{kind}-agreement-{lead['_id']}-{int(time.time())}.pdf"
@@ -437,7 +643,7 @@ def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSig
         "category": CATEGORIES[kind], "originalFileName": signed_name,
         "gridFsId": grid_id, "sourceAgreementId": base_document["_id"],
         "signatureMethod": "manual", "signatureNames": {
-            "client": str(payload.clientName or lead.get("fullName") or "Client").strip()[:120],
+            "client": str(manual.get("clientName") or lead.get("fullName") or "Client").strip()[:120],
             "consultant": str(payload.consultantName or current_user.get("name") or "Pangaea Pathways").strip()[:120],
         },
         "signedAt": datetime.now(timezone.utc),
@@ -445,15 +651,20 @@ def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSig
     }
     signed_document_id = db.documents.insert_one(signed_record).inserted_id
 
-    db.documents.update_one({"_id": base_document["_id"]}, {"$set": {
-        "manualSigning": {
-            "status": "completed", "signedDocumentId": signed_document_id,
-            "signedAt": datetime.now(timezone.utc), "signedBy": ObjectId(current_user["_id"]),
-            "clientName": signed_record["signatureNames"]["client"],
-            "consultantName": signed_record["signatureNames"]["consultant"],
-            "clientCountry": client_country,
-        }
+    completed_at = datetime.now(timezone.utc)
+    completion = db.documents.update_one({"_id": base_document["_id"], "manualSigning.status": "pending_owner"}, {"$set": {
+        "manualSigning.status": "completed",
+        "manualSigning.signedDocumentId": signed_document_id,
+        "manualSigning.signedAt": completed_at,
+        "manualSigning.signedBy": ObjectId(current_user["_id"]),
+        "manualSigning.clientName": signed_record["signatureNames"]["client"],
+        "manualSigning.consultantName": signed_record["signatureNames"]["consultant"],
+        "manualSigning.clientCountry": client_country,
     }})
+    if completion.modified_count != 1:
+        db.documents.delete_one({"_id": signed_document_id})
+        gridfs.GridFS(db).delete(grid_id)
+        raise HTTPException(status_code=409, detail="This agreement was already countersigned. Refresh the lead documents to open the completed PDF.")
     return {"status": "completed", "signedDocumentId": str(signed_document_id), "signedDocumentName": signed_name}
 
 

@@ -15,6 +15,7 @@ export default function SharedManualAgreement() {
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -83,7 +84,28 @@ export default function SharedManualAgreement() {
     }
   };
 
-  const clientSigned = agreement?.status === 'pending_owner';
+  const refreshSigningStatus = async () => {
+    if (!token || refreshing) return;
+    setRefreshing(true);
+    setError('');
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const { data } = await axios.get('/api/digio/manual/public', { headers });
+      setAgreement(data);
+      const pdf = await axios.get('/api/digio/manual/public/pdf', { headers, responseType: 'blob' });
+      const nextUrl = URL.createObjectURL(new Blob([pdf.data], { type: 'application/pdf' }));
+      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
+      pdfUrlRef.current = nextUrl;
+      setPdfUrl(nextUrl);
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Could not refresh signing status. Please try again.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const clientSigned = ['pending_owner', 'completed'].includes(agreement?.status);
+  const fullySigned = agreement?.status === 'completed';
 
   return (
     <main className="min-h-dvh bg-slate-50 px-4 py-7 sm:px-6 sm:py-10">
@@ -101,10 +123,12 @@ export default function SharedManualAgreement() {
           <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <p className="text-xs font-bold uppercase tracking-wide text-sky-800">{agreement.agreementName}</p>
             <h2 className="mt-1 text-xl font-bold text-slate-900">Hello {agreement.clientName}</h2>
-            {clientSigned ? <div className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" role="status"><CheckCircle2 size={20} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Your signature has been saved.</p><p className="mt-1">Pangaea Pathways will review and add its countersignature through the CRM portal.</p></div></div> : <><p className="mt-2 text-sm text-slate-600">Review the agreement below, add your signature, and submit it securely. Pangaea Pathways will countersign after you.</p><p className="mt-2 text-xs text-slate-500">This link expires {new Date(agreement.expiresAt).toLocaleString()}.</p></>}
+            {fullySigned ? <div className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" role="status"><CheckCircle2 size={20} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Both signatures are complete.</p><p className="mt-1">You can download the final signed agreement below.</p></div></div> : clientSigned ? <div className="mt-4 flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 sm:flex-row sm:items-center sm:justify-between" role="status"><div className="flex items-start gap-3"><CheckCircle2 size={20} className="mt-0.5 shrink-0" /><div><p className="font-semibold">Your signature has been saved.</p><p className="mt-1">Pangaea Pathways will add its countersignature. Refresh to check when the final agreement is ready.</p></div></div><button type="button" onClick={refreshSigningStatus} disabled={refreshing} className="shrink-0 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-50">{refreshing ? 'Checking...' : 'Refresh status'}</button></div> : <><p className="mt-2 text-sm text-slate-600">Review the agreement below, add your signature, and submit it securely. Pangaea Pathways will countersign after you.</p><p className="mt-2 text-xs text-slate-500">This link expires {new Date(agreement.expiresAt).toLocaleString()}.</p></>}
           </section>
 
           {pdfUrl && <section className="mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-200 px-4 py-3"><h3 className="text-sm font-semibold text-slate-800">Agreement PDF</h3></div><iframe title="Agreement PDF" src={`${pdfUrl}#toolbar=0`} className="h-[55vh] min-h-80 w-full border-0 sm:h-[68vh]" /></section>}
+
+          {fullySigned && pdfUrl && <div className="mb-4 flex justify-end"><a href={pdfUrl} download={`signed-${agreement.agreementName.toLowerCase().replaceAll(' ', '-')}.pdf`} className="rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800">Download signed agreement</a></div>}
 
           {!clientSigned && <form onSubmit={submit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <SignaturePad label={`Your signature - ${agreement.clientName}`} value={signature} onChange={setSignature} />
