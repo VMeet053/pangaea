@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Images · Pangaea CRM</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">MASTER ADMIN · EXE ONLY</p>
+          <h1>Images</h1>
+          <p class="intro">Screenshots are organized into a separate folder for each CRM user and automatically removed after 7 days.</p>
+        </div>
+        <button id="refresh" class="button primary" type="button">Refresh</button>
+      </header>
+
+      <section class="toolbar" aria-label="Image folders and search">
+        <button id="back-to-images" class="button breadcrumb" type="button" hidden>Images</button>
+        <span id="folder-heading" class="folder-heading">User folders</span>
+        <label class="search-label" for="search">Search user, email, or role</label>
+        <input id="search" type="search" placeholder="Start typing to filter…" autocomplete="off">
+      </section>
+
+      <p id="status" class="status" role="status" aria-live="polite">Loading folders…</p>
+      <section id="folders" class="folder-grid" aria-label="User image folders"></section>
+      <section id="captures" class="capture-grid" aria-label="Screenshot results"></section>
+
+      <footer class="pagination">
+        <span id="count">0 user folders</span>
+        <div id="page-controls" class="page-controls" hidden>
+          <button id="previous" class="button" type="button" disabled>Previous</button>
+          <span id="page-label">Page 1 of 1</span>
+          <button id="next" class="button" type="button" disabled>Next</button>
+        </div>
+      </footer>
+    </main>
+
+    <dialog id="preview" aria-label="Screenshot preview">
+      <div class="preview-header">
+        <span id="preview-caption"></span>
+        <button id="close-preview" class="button" type="button">Close</button>
+      </div>
+      <img id="preview-image" alt="Captured primary display">
+    </dialog>
+  </body>
+</html>

@@ -24,7 +24,7 @@
       "web/**/*"
     ],
     "directories": {
-      "output": "temp/installer-final-v2"
+      "output": "temp/installer-final-v3"
     },
     "artifactName": "Pangaea Pathways CRM Setup.${ext}",
     "win": {
@@ -39,6 +39,8 @@
       "icon": "assets/pangaea.ico"
     },
     "nsis": {
+      "license": "EULA.txt",
+      "include": "installer.nsh",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

@@ -2,11 +2,14 @@ const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, desktopCapturer, dialog, ipcMain, screen, session, shell } = require('electron');
 
 const CRM_URL = 'https://crm.pangaeapathways.com';
 const CRM_HOST = new URL(CRM_URL).hostname;
 const APP_ID = 'com.pangaea.pathways.crm';
+const CAPTURE_CONSENT_VERSION = 'pangaea-screen-capture-v1';
+const CAPTURE_INTERVAL_MIN = 60_000;
+const CAPTURE_INTERVAL_MAX = 120_000;
 const WEB_ROOT = app.isPackaged
   ? path.join(app.getAppPath(), 'web')
   : path.join(__dirname, 'web');
@@ -14,6 +17,10 @@ const WEB_ROOT = app.isPackaged
 let appServer;
 let appOrigin = '';
 let mainWindow;
+let authenticatedUser = null;
+let authenticationPoll;
+let captureTimer;
+let captureInProgress = false;
 
 app.setAppUserModelId(APP_ID);
 
@@ -116,6 +123,7 @@ function proxyApiRequest(request, response) {
   upstreamCookieHeader(request.headers.cookie).then(cookieHeader => {
     const headers = removeHopByHopHeaders(request.headers);
     headers.host = CRM_HOST;
+    headers['x-pangaea-desktop-client'] = 'pangaea-desktop';
     if (cookieHeader) headers.cookie = cookieHeader;
     else delete headers.cookie;
 
@@ -152,6 +160,99 @@ function proxyApiRequest(request, response) {
     response.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     response.end(JSON.stringify({ detail: `Could not prepare the CRM session: ${error.message}` }));
   });
+}
+
+function hasAcceptedScreenCaptureTerms() {
+  if (!app.isPackaged) return false;
+  try {
+    const consentFile = path.join(path.dirname(app.getPath('exe')), 'screen-capture-consent.txt');
+    return fs.readFileSync(consentFile, 'utf8').trim() === CAPTURE_CONSENT_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+function updateAuthenticatedUser(user) {
+  const nextUser = user && (user._id || user.id) ? user : null;
+  const previousId = authenticatedUser?._id || authenticatedUser?.id || '';
+  const nextId = nextUser?._id || nextUser?.id || '';
+  const previousIsMasterAdmin = authenticatedUser?.systemRole === 'MASTER_ADMIN';
+  const nextIsMasterAdmin = nextUser?.systemRole === 'MASTER_ADMIN';
+  authenticatedUser = nextUser;
+  if (previousId !== nextId) {
+    clearTimeout(captureTimer);
+    captureTimer = null;
+    if (authenticatedUser && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
+  }
+  if (previousId !== nextId || previousIsMasterAdmin !== nextIsMasterAdmin) createMenu();
+}
+
+async function refreshAuthenticatedUser() {
+  if (!app.isPackaged || !hasAcceptedScreenCaptureTerms()) {
+    updateAuthenticatedUser(null);
+    return;
+  }
+  try {
+    const response = await fetch(`${appOrigin}/api/auth/me`, { cache: 'no-store' });
+    if (!response.ok) {
+      updateAuthenticatedUser(null);
+      return;
+    }
+    updateAuthenticatedUser(await response.json());
+  } catch {
+    updateAuthenticatedUser(null);
+  }
+}
+
+async function uploadDesktopScreenCapture() {
+  if (!authenticatedUser || !mainWindow || !hasAcceptedScreenCaptureTerms() || captureInProgress) return;
+  captureInProgress = true;
+  try {
+    const display = screen.getPrimaryDisplay();
+    const width = Math.max(1280, Math.round(display.size.width * display.scaleFactor));
+    const height = Math.max(720, Math.round(display.size.height * display.scaleFactor));
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width, height },
+      fetchWindowIcons: false,
+    });
+    const source = sources.find(item => String(item.display_id) === String(display.id)) || sources[0];
+    if (!source || source.thumbnail.isEmpty()) return;
+    let image = source.thumbnail.toJPEG(60);
+    if (image.length > 8 * 1024 * 1024) image = source.thumbnail.toJPEG(40);
+    if (image.length > 8 * 1024 * 1024) return;
+    const response = await fetch(`${appOrigin}/api/desktop/monitoring/captures`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: image.toString('base64'),
+        capturedAt: new Date().toISOString(),
+        screenLabel: 'Primary display',
+        consentVersion: CAPTURE_CONSENT_VERSION,
+      }),
+    });
+    if (response.status === 401 || response.status === 403) updateAuthenticatedUser(null);
+  } catch (error) {
+    console.warn('Desktop screen capture could not be uploaded:', error.message);
+  } finally {
+    captureInProgress = false;
+    if (authenticatedUser && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
+  }
+}
+
+function scheduleScreenCapture() {
+  clearTimeout(captureTimer);
+  if (!app.isPackaged || !authenticatedUser || !hasAcceptedScreenCaptureTerms()) return;
+  const delay = CAPTURE_INTERVAL_MIN + Math.floor(Math.random() * (CAPTURE_INTERVAL_MAX - CAPTURE_INTERVAL_MIN + 1));
+  captureTimer = setTimeout(uploadDesktopScreenCapture, delay);
+}
+
+function startAuthenticationPolling() {
+  const poll = async () => {
+    await refreshAuthenticatedUser();
+    authenticationPoll = setTimeout(poll, 10_000);
+  };
+  poll();
 }
 
 function serveFile(request, response, requestedPath) {
@@ -272,15 +373,18 @@ function createSecureWindow(url) {
 }
 
 function createMenu() {
+  const crmActions = [
+    { label: 'Open CRM home', accelerator: 'Alt+Home', click: () => mainWindow?.loadURL(`${appOrigin}/dashboard`) },
+    { label: 'Open live CRM in browser', click: () => shell.openExternal(CRM_URL) },
+  ];
+  if (app.isPackaged && authenticatedUser?.systemRole === 'MASTER_ADMIN') {
+    crmActions.push({ label: 'Review desktop screenshots', click: () => createSecureWindow(`${appOrigin}/desktop-monitoring/index.html`) });
+  }
+  crmActions.push({ type: 'separator' }, { role: 'quit', label: 'Exit' });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
       label: 'Pangaea CRM',
-      submenu: [
-        { label: 'Open CRM home', accelerator: 'Alt+Home', click: () => mainWindow?.loadURL(`${appOrigin}/dashboard`) },
-        { label: 'Open live CRM in browser', click: () => shell.openExternal(CRM_URL) },
-        { type: 'separator' },
-        { role: 'quit', label: 'Exit' },
-      ],
+      submenu: crmActions,
     },
     {
       label: 'View',
@@ -344,12 +448,17 @@ app.whenReady().then(async () => {
   });
 
   createMainWindow();
+  startAuthenticationPolling();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
 });
 
-app.on('before-quit', () => appServer?.close());
+app.on('before-quit', () => {
+  clearTimeout(authenticationPoll);
+  clearTimeout(captureTimer);
+  appServer?.close();
+});
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
