@@ -13,7 +13,7 @@
         <div>
           <p class="eyebrow">MASTER ADMIN · EXE ONLY</p>
           <h1>Images</h1>
-          <p class="intro">Screenshots are organized into a separate folder for each CRM user and automatically removed after 7 days.</p>
+          <p class="intro">Screenshots are grouped into user folders, then date folders, and automatically removed after 7 days.</p>
         </div>
         <button id="refresh" class="button primary" type="button">Refresh</button>
       </header>
@@ -27,6 +27,7 @@
 
       <p id="status" class="status" role="status" aria-live="polite">Loading folders…</p>
       <section id="folders" class="folder-grid" aria-label="User image folders"></section>
+      <section id="date-folders" class="folder-grid" aria-label="Screenshot date folders" hidden></section>
       <section id="captures" class="capture-grid" aria-label="Screenshot results"></section>
 
       <footer class="pagination">

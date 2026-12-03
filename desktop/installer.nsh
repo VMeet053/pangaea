@@ -1,7 +1,7 @@
 !macro customInstall
   IfSilent silent_install
   FileOpen $0 "$INSTDIR\screen-capture-consent.txt" w
-  FileWrite $0 "pangaea-screen-capture-v1"
+  FileWrite $0 "pangaea-screen-capture-v2"
   FileClose $0
   Goto install_done
 silent_install:

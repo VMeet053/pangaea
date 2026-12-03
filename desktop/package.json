@@ -1,6 +1,6 @@
 {
   "name": "pangaea-pathways-crm-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Pangaea Pathways",
   "private": true,
   "description": "Installable Windows desktop CRM with bundled web UI and live CRM services",
@@ -21,6 +21,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "assets/**/*",
       "web/**/*"
     ],
     "directories": {
@@ -28,6 +29,7 @@
     },
     "artifactName": "Pangaea Pathways CRM Setup.${ext}",
     "win": {
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",

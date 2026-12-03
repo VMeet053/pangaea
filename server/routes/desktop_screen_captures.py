@@ -1,7 +1,8 @@
 import base64
 import binascii
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import gridfs
 from bson import ObjectId
@@ -15,8 +16,10 @@ from utils.db import db
 
 
 router = APIRouter(prefix="/api/desktop/monitoring", tags=["desktop-monitoring"])
-CONSENT_VERSION = "pangaea-screen-capture-v1"
+CONSENT_VERSION = "pangaea-screen-capture-v2"
+ACCEPTED_CONSENT_VERSIONS = {"pangaea-screen-capture-v1", CONSENT_VERSION}
 RETENTION_DAYS = 7
+CAPTURE_TIMEZONE = ZoneInfo("Asia/Kolkata")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 CAPTURE_FILES = "desktopScreenCaptureFiles"
 _INDEX_READY = False
@@ -71,13 +74,17 @@ def _purge_expired(now):
 
 
 def _serialize_capture(capture):
+    captured_at = capture["capturedAt"]
+    if captured_at.tzinfo is None:
+        captured_at = captured_at.replace(tzinfo=timezone.utc)
     return {
         "id": str(capture["_id"]),
         "userName": capture.get("userName") or "Unknown user",
         "email": capture.get("email") or "",
         "role": capture.get("role") or "",
         "screenLabel": capture.get("screenLabel") or "Display",
-        "capturedAt": _utc_iso(capture["capturedAt"]),
+        "capturedAt": _utc_iso(captured_at),
+        "dateFolder": capture.get("dateFolder") or captured_at.astimezone(CAPTURE_TIMEZONE).date().isoformat(),
         "imageUrl": f"/api/desktop/monitoring/captures/{capture['_id']}/image",
     }
 
@@ -85,7 +92,7 @@ def _serialize_capture(capture):
 @router.post("/captures")
 def upload_screen_capture(payload: ScreenCapturePayload, request: Request, current_user=Depends(get_current_user)):
     _require_desktop_client(request)
-    if payload.consentVersion != CONSENT_VERSION:
+    if payload.consentVersion not in ACCEPTED_CONSENT_VERSIONS:
         raise HTTPException(status_code=403, detail="The current screen-capture terms have not been accepted.")
     encoded = payload.imageBase64.split(",", 1)[-1].strip()
     if len(encoded) > ((MAX_IMAGE_BYTES + 2) // 3) * 4:
@@ -103,6 +110,7 @@ def upload_screen_capture(payload: ScreenCapturePayload, request: Request, curre
     if captured_at.tzinfo is None:
         captured_at = captured_at.replace(tzinfo=timezone.utc)
     captured_at = captured_at.astimezone(timezone.utc)
+    date_folder = captured_at.astimezone(CAPTURE_TIMEZONE).date().isoformat()
     now = datetime.now(timezone.utc)
     if captured_at > now + timedelta(minutes=5) or captured_at < now - timedelta(minutes=10):
         raise HTTPException(status_code=400, detail="Screenshot timestamp is outside the allowed window.")
@@ -114,12 +122,13 @@ def upload_screen_capture(payload: ScreenCapturePayload, request: Request, curre
         image,
         filename=filename,
         content_type="image/jpeg",
-        metadata={"userId": current_user["_id"], "userFolder": user_folder, "capturedAt": captured_at},
+        metadata={"userId": current_user["_id"], "userFolder": user_folder, "dateFolder": date_folder, "capturedAt": captured_at},
     )
     document = {
         "gridFsId": grid_file_id,
         "userId": current_user["_id"],
         "userFolder": user_folder,
+        "dateFolder": date_folder,
         "userName": current_user.get("name") or current_user.get("fullName") or current_user.get("email") or "Unknown user",
         "email": current_user.get("email") or "",
         "role": current_user.get("systemRole") or current_user.get("role") or "",
@@ -134,6 +143,46 @@ def upload_screen_capture(payload: ScreenCapturePayload, request: Request, curre
     return {"ok": True, "id": str(result.inserted_id)}
 
 
+@router.get("/captures/dates")
+def list_screen_capture_dates(
+    request: Request,
+    user_id: str = Query(..., min_length=1, max_length=40),
+    current_user=Depends(get_current_user),
+):
+    _require_desktop_client(request)
+    _require_master_admin(current_user)
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=400, detail="User folder is invalid.")
+
+    now = datetime.now(timezone.utc)
+    _purge_expired(now)
+    folders = list(db.desktopScreenCaptures.aggregate([
+        {"$match": {
+            "userId": ObjectId(user_id),
+            "capturedAt": {"$gte": now - timedelta(days=RETENTION_DAYS)},
+        }},
+        {"$group": {
+            "_id": {"$dateToString": {
+                "format": "%Y-%m-%d",
+                "date": "$capturedAt",
+                "timezone": "Asia/Kolkata",
+            }},
+            "captureCount": {"$sum": 1},
+            "lastCapture": {"$max": "$capturedAt"},
+        }},
+        {"$sort": {"_id": -1}},
+    ]))
+    return {
+        "dates": [{
+            "dateFolder": folder["_id"],
+            "captureCount": folder.get("captureCount", 0),
+            "lastCapture": _utc_iso(folder["lastCapture"]),
+        } for folder in folders],
+        "retentionDays": RETENTION_DAYS,
+        "timezone": "Asia/Kolkata",
+    }
+
+
 @router.get("/captures")
 def list_screen_captures(
     request: Request,
@@ -141,6 +190,7 @@ def list_screen_captures(
     page_size: int = Query(default=25, ge=1, le=100),
     search: str = Query(default="", max_length=120),
     user_id: str = Query(default="", max_length=40),
+    date_folder: str = Query(default="", max_length=10),
     current_user=Depends(get_current_user),
 ):
     _require_desktop_client(request)
@@ -152,6 +202,21 @@ def list_screen_captures(
         if not ObjectId.is_valid(user_id):
             raise HTTPException(status_code=400, detail="User folder is invalid.")
         query["userId"] = ObjectId(user_id)
+    if date_folder:
+        if not user_id:
+            raise HTTPException(status_code=400, detail="A user folder is required for a date folder.")
+        try:
+            selected_date = date.fromisoformat(date_folder)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Date folder is invalid.") from exc
+        if selected_date.isoformat() != date_folder:
+            raise HTTPException(status_code=400, detail="Date folder is invalid.")
+        local_start = datetime.combine(selected_date, time.min, tzinfo=CAPTURE_TIMEZONE)
+        local_end = local_start + timedelta(days=1)
+        query["capturedAt"] = {
+            "$gte": max(local_start.astimezone(timezone.utc), now - timedelta(days=RETENTION_DAYS)),
+            "$lt": local_end.astimezone(timezone.utc),
+        }
     term = search.strip()
     if term:
         safe_term = re.escape(term)

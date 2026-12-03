@@ -2,12 +2,12 @@ const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, desktopCapturer, dialog, ipcMain, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, desktopCapturer, dialog, ipcMain, screen, session, shell } = require('electron');
 
 const CRM_URL = 'https://crm.pangaeapathways.com';
 const CRM_HOST = new URL(CRM_URL).hostname;
 const APP_ID = 'com.pangaea.pathways.crm';
-const CAPTURE_CONSENT_VERSION = 'pangaea-screen-capture-v1';
+const CAPTURE_CONSENT_VERSION = 'pangaea-screen-capture-v2';
 const CAPTURE_INTERVAL_MIN = 60_000;
 const CAPTURE_INTERVAL_MAX = 120_000;
 const WEB_ROOT = app.isPackaged
@@ -17,12 +17,17 @@ const WEB_ROOT = app.isPackaged
 let appServer;
 let appOrigin = '';
 let mainWindow;
+let tray;
+let isQuitting = false;
 let authenticatedUser = null;
 let authenticationPoll;
 let captureTimer;
 let captureInProgress = false;
 
 app.setAppUserModelId(APP_ID);
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
+else app.on('second-instance', showMainWindow);
 
 function isWebAddress(value) {
   try {
@@ -184,7 +189,10 @@ function updateAuthenticatedUser(user) {
     captureTimer = null;
     if (authenticatedUser && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
   }
-  if (previousId !== nextId || previousIsMasterAdmin !== nextIsMasterAdmin) createMenu();
+  if (previousId !== nextId || previousIsMasterAdmin !== nextIsMasterAdmin) {
+    createMenu();
+    updateTrayMenu();
+  }
 }
 
 async function refreshAuthenticatedUser() {
@@ -374,13 +382,14 @@ function createSecureWindow(url) {
 
 function createMenu() {
   const crmActions = [
-    { label: 'Open CRM home', accelerator: 'Alt+Home', click: () => mainWindow?.loadURL(`${appOrigin}/dashboard`) },
+    { label: 'Show CRM window', accelerator: 'Alt+Home', click: showMainWindow },
     { label: 'Open live CRM in browser', click: () => shell.openExternal(CRM_URL) },
   ];
   if (app.isPackaged && authenticatedUser?.systemRole === 'MASTER_ADMIN') {
     crmActions.push({ label: 'Review desktop screenshots', click: () => createSecureWindow(`${appOrigin}/desktop-monitoring/index.html`) });
   }
-  crmActions.push({ type: 'separator' }, { role: 'quit', label: 'Exit' });
+  if (authenticatedUser) crmActions.push({ label: 'Sign out and stop screenshots', click: signOutAndStopCaptures });
+  crmActions.push({ type: 'separator' }, { label: 'Exit and stop screenshots', click: () => { isQuitting = true; app.quit(); } });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
       label: 'Pangaea CRM',
@@ -400,6 +409,64 @@ function createMenu() {
   ]));
 }
 
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) createMainWindow();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const captureActive = Boolean(authenticatedUser && hasAcceptedScreenCaptureTerms());
+  const userLabel = authenticatedUser?.name || authenticatedUser?.email || 'signed-in user';
+  tray.setToolTip(captureActive
+    ? `Pangaea CRM — ${userLabel}; screen capture active while signed in`
+    : 'Pangaea CRM — screen capture stopped; sign in to start');
+  const items = [
+    { label: captureActive ? `Screen capture active — ${userLabel}` : 'Screen capture stopped — sign in to start', enabled: false },
+    { type: 'separator' },
+    { label: 'Open CRM', click: showMainWindow },
+  ];
+  if (app.isPackaged && authenticatedUser?.systemRole === 'MASTER_ADMIN') {
+    items.push({ label: 'Review desktop screenshots', click: () => createSecureWindow(`${appOrigin}/desktop-monitoring/index.html`) });
+  }
+  if (authenticatedUser) items.push({ label: 'Sign out and stop screenshots', click: signOutAndStopCaptures });
+  items.push(
+    { type: 'separator' },
+    { label: 'Exit and stop screenshots', click: () => { isQuitting = true; app.quit(); } },
+  );
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+
+function createTray() {
+  const iconPath = path.join(__dirname, 'assets', 'pangaea.ico');
+  tray = new Tray(iconPath);
+  tray.setToolTip('Pangaea CRM — sign in to start');
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+  updateTrayMenu();
+}
+
+async function signOutAndStopCaptures() {
+  clearTimeout(captureTimer);
+  captureTimer = null;
+  try {
+    const cookieHeader = await upstreamCookieHeader('');
+    const response = await fetch(`${appOrigin}/api/auth/logout`, {
+      method: 'POST',
+      headers: cookieHeader ? { cookie: cookieHeader } : {},
+    });
+    if (!response.ok) throw new Error(`Sign out failed (HTTP ${response.status}).`);
+    updateAuthenticatedUser(null);
+    if (mainWindow && !mainWindow.isDestroyed()) await mainWindow.loadURL(`${appOrigin}/login`);
+    BrowserWindow.getAllWindows().filter(window => window !== mainWindow).forEach(window => window.close());
+  } catch (error) {
+    if (authenticatedUser) scheduleScreenCapture();
+    updateTrayMenu();
+    dialog.showErrorBox('Sign out failed', `${error.message}\nOpen the CRM window and try signing out again.`);
+  }
+}
+
 function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -417,6 +484,13 @@ function createMainWindow() {
   });
   protectWebContents(mainWindow.webContents, true);
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.on('close', event => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+      updateTrayMenu();
+    }
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.loadURL(`${appOrigin}/login`);
 }
@@ -431,8 +505,10 @@ async function openGoogleAccountCreation() {
 ipcMain.handle('desktop:google-account-creation', openGoogleAccountCreation);
 
 app.whenReady().then(async () => {
+  if (!hasSingleInstanceLock) return;
   await startAppServer();
   createMenu();
+  createTray();
 
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => {
     let origin = '';
@@ -450,15 +526,15 @@ app.whenReady().then(async () => {
   createMainWindow();
   startAuthenticationPolling();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    showMainWindow();
   });
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
   clearTimeout(authenticationPoll);
   clearTimeout(captureTimer);
   appServer?.close();
+  tray?.destroy();
 });
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+app.on('window-all-closed', () => {});

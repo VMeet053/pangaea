@@ -3,8 +3,10 @@ let page = 1;
 let totalPages = 1;
 let searchTimer;
 let selectedFolder = null;
+let selectedDate = null;
 
 const foldersElement = document.getElementById('folders');
+const dateFoldersElement = document.getElementById('date-folders');
 const capturesElement = document.getElementById('captures');
 const statusElement = document.getElementById('status');
 const countElement = document.getElementById('count');
@@ -34,23 +36,11 @@ function setBusy(isBusy, message) {
 
 function showError(error) {
   foldersElement.replaceChildren();
+  dateFoldersElement.replaceChildren();
   capturesElement.replaceChildren();
   countElement.textContent = '0 results';
   statusElement.className = 'status error';
   statusElement.textContent = error.message || 'Could not load images.';
-}
-
-function openFolder(folder) {
-  selectedFolder = folder;
-  page = 1;
-  foldersElement.hidden = true;
-  capturesElement.hidden = false;
-  pageControls.hidden = false;
-  backButton.hidden = false;
-  folderHeading.textContent = folder.userName;
-  document.querySelector('.search-label').textContent = 'Search screenshots';
-  searchInput.placeholder = 'Search in this user folder…';
-  loadCaptures();
 }
 
 function renderFolders(items) {
@@ -71,6 +61,26 @@ function renderFolders(items) {
       if (folder) openFolder(folder);
     });
   });
+}
+
+function renderDateFolders(items) {
+  const term = searchInput.value.trim().toLowerCase();
+  const filtered = items.filter(folder => !term || folder.dateFolder.includes(term));
+  dateFoldersElement.innerHTML = filtered.map(folder => `
+    <button class="folder-card date-folder-card" type="button" data-date-folder="${escapeHtml(folder.dateFolder)}">
+      <span class="folder-icon date-folder-icon" aria-hidden="true">📅</span>
+      <span class="folder-content">
+        <span class="folder-name">${escapeHtml(folder.dateFolder)}</span>
+        <span class="folder-detail">${folder.captureCount} screenshot${folder.captureCount === 1 ? '' : 's'}</span>
+        <span class="folder-detail">Latest: ${escapeHtml(formatDate(folder.lastCapture))}</span>
+      </span>
+      <span class="folder-arrow" aria-hidden="true">›</span>
+    </button>`).join('');
+  dateFoldersElement.querySelectorAll('.date-folder-card').forEach(button => {
+    button.addEventListener('click', () => openDate(button.dataset.dateFolder));
+  });
+  countElement.textContent = `${filtered.length} date folder${filtered.length === 1 ? '' : 's'} in ${selectedFolder.userName}`;
+  statusElement.textContent = filtered.length ? '' : 'No date folders with recent screenshots.';
 }
 
 function renderCaptures(items) {
@@ -97,16 +107,42 @@ function renderCaptures(items) {
   });
 }
 
+function openFolder(folder) {
+  selectedFolder = folder;
+  selectedDate = null;
+  page = 1;
+  searchInput.value = '';
+  folderHeading.textContent = folder.userName;
+  backButton.textContent = 'Images';
+  backButton.hidden = false;
+  document.querySelector('.search-label').textContent = 'Search dates';
+  searchInput.placeholder = 'Search dates (YYYY-MM-DD).';
+  loadDateFolders();
+}
+
+function openDate(dateFolder) {
+  selectedDate = dateFolder;
+  page = 1;
+  searchInput.value = '';
+  folderHeading.textContent = dateFolder;
+  backButton.textContent = selectedFolder.userName;
+  document.querySelector('.search-label').textContent = 'Search screenshots';
+  searchInput.placeholder = 'Search screenshots.';
+  loadCaptures();
+}
+
 async function loadFolders() {
   selectedFolder = null;
+  selectedDate = null;
   foldersElement.hidden = false;
+  dateFoldersElement.hidden = true;
   capturesElement.hidden = true;
   pageControls.hidden = true;
   backButton.hidden = true;
   folderHeading.textContent = 'User folders';
   document.querySelector('.search-label').textContent = 'Search users';
-  searchInput.placeholder = 'Search user, email, or role…';
-  setBusy(true, 'Loading user folders…');
+  searchInput.placeholder = 'Search user, email, or role.';
+  setBusy(true, 'Loading user folders.');
   try {
     const params = new URLSearchParams({ search: searchInput.value.trim() });
     const response = await fetch(`/api/desktop/monitoring/captures/folders?${params}`, { cache: 'no-store' });
@@ -124,15 +160,41 @@ async function loadFolders() {
   }
 }
 
-async function loadCaptures() {
+async function loadDateFolders() {
   if (!selectedFolder) return loadFolders();
-  setBusy(true, 'Loading screenshots…');
+  foldersElement.hidden = true;
+  dateFoldersElement.hidden = false;
+  capturesElement.hidden = true;
+  pageControls.hidden = true;
+  setBusy(true, 'Loading date folders.');
+  try {
+    const params = new URLSearchParams({ user_id: selectedFolder.id });
+    const response = await fetch(`/api/desktop/monitoring/captures/dates?${params}`, { cache: 'no-store' });
+    if (response.status === 403) throw new Error('Only a Master Admin account can view image folders in the EXE.');
+    if (!response.ok) throw new Error(`Could not load date folders (HTTP ${response.status}).`);
+    const result = await response.json();
+    renderDateFolders(result.dates || []);
+  } catch (error) {
+    showError(error);
+  } finally {
+    document.getElementById('refresh').disabled = false;
+  }
+}
+
+async function loadCaptures() {
+  if (!selectedFolder || !selectedDate) return loadDateFolders();
+  foldersElement.hidden = true;
+  dateFoldersElement.hidden = true;
+  capturesElement.hidden = false;
+  pageControls.hidden = false;
+  setBusy(true, 'Loading screenshots.');
   try {
     const params = new URLSearchParams({
       page: String(page),
       page_size: String(pageSize),
       search: searchInput.value.trim(),
       user_id: selectedFolder.id,
+      date_folder: selectedDate,
     });
     const response = await fetch(`/api/desktop/monitoring/captures?${params}`, { cache: 'no-store' });
     if (response.status === 403) throw new Error('Only a Master Admin account can view screenshots in the EXE.');
@@ -141,11 +203,11 @@ async function loadCaptures() {
     renderCaptures(result.items || []);
     totalPages = Math.max(1, Number(result.totalPages) || 1);
     page = Math.min(page, totalPages);
-    countElement.textContent = `${result.total || 0} image${result.total === 1 ? '' : 's'} in ${selectedFolder.userName}'s folder · kept for ${result.retentionDays || 7} days`;
+    countElement.textContent = `${result.total || 0} image${result.total === 1 ? '' : 's'} in ${selectedFolder.userName} · ${selectedDate}`;
     pageLabel.textContent = `Page ${page} of ${totalPages}`;
     document.getElementById('previous').disabled = page <= 1;
     document.getElementById('next').disabled = page >= totalPages;
-    statusElement.textContent = result.items?.length ? '' : 'No screenshots found in this user folder.';
+    statusElement.textContent = result.items?.length ? '' : 'No screenshots found in this date folder.';
   } catch (error) {
     showError(error);
   } finally {
@@ -153,16 +215,34 @@ async function loadCaptures() {
   }
 }
 
-document.getElementById('refresh').addEventListener('click', () => (selectedFolder ? loadCaptures() : loadFolders()));
+document.getElementById('refresh').addEventListener('click', () => {
+  if (selectedDate) loadCaptures();
+  else if (selectedFolder) loadDateFolders();
+  else loadFolders();
+});
 document.getElementById('previous').addEventListener('click', () => { page = Math.max(1, page - 1); loadCaptures(); });
 document.getElementById('next').addEventListener('click', () => { page = Math.min(totalPages, page + 1); loadCaptures(); });
 document.getElementById('close-preview').addEventListener('click', () => preview.close());
-backButton.addEventListener('click', () => loadFolders());
+backButton.addEventListener('click', () => {
+  if (selectedDate) {
+    selectedDate = null;
+    searchInput.value = '';
+    folderHeading.textContent = selectedFolder.userName;
+    backButton.textContent = 'Images';
+    document.querySelector('.search-label').textContent = 'Search dates';
+    searchInput.placeholder = 'Search dates (YYYY-MM-DD).';
+    loadDateFolders();
+  } else {
+    loadFolders();
+  }
+});
 searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     page = 1;
-    selectedFolder ? loadCaptures() : loadFolders();
+    if (selectedDate) loadCaptures();
+    else if (selectedFolder) loadDateFolders();
+    else loadFolders();
   }, 250);
 });
 

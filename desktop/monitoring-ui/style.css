@@ -23,6 +23,7 @@ input[type="search"]:focus { border-color: #1b8bc1; box-shadow: 0 0 0 3px #1b8bc
 .folder-card { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px; border: 1px solid #dce5ef; border-radius: 13px; color: inherit; background: white; text-align: left; box-shadow: 0 2px 5px #182a3b0a; cursor: pointer; }
 .folder-card:hover { border-color: #9fc8dd; background: #f8fcff; }
 .folder-icon { display: grid; flex: 0 0 48px; width: 48px; height: 48px; place-items: center; border-radius: 12px; background: #edf7fd; font-size: 24px; }
+.date-folder-icon { background: #eef8f2; }
 .folder-content { display: grid; min-width: 0; gap: 4px; }
 .folder-name { overflow: hidden; color: #172b45; font-size: 15px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .folder-email,.folder-detail { overflow: hidden; color: #71839a; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
