@@ -12,8 +12,18 @@ if str(SERVER_DIR) not in sys.path:
 
 try:
     from app import app as _application
-except Exception:
+except Exception as import_error:
     logging.exception("Vercel entry point could not import the FastAPI application")
+    if isinstance(import_error, ModuleNotFoundError):
+        safe_diagnostic = f"Missing Python module: {import_error.name or 'unknown'}"
+    elif isinstance(import_error, ImportError):
+        safe_diagnostic = f"Python import failed: {import_error.name or 'unknown module'}"
+    elif "DATABASE_URL" in str(import_error):
+        safe_diagnostic = "Database URL is not configured for this deployment."
+    elif type(import_error).__name__ == "ZoneInfoNotFoundError":
+        safe_diagnostic = "Timezone data is unavailable in this deployment."
+    else:
+        safe_diagnostic = f"Initialization error type: {type(import_error).__name__}"
 
     async def _application(scope, receive, send):
         """Return an honest failure without exposing internal errors publicly."""
@@ -29,6 +39,7 @@ except Exception:
             body = json.dumps({
                 "ok": False,
                 "error": "API initialization failed. Check the Vercel function logs.",
+                "diagnostic": safe_diagnostic,
             }).encode("utf-8")
             await send({
                 "type": "http.response.start",

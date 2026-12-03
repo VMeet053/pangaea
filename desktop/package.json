@@ -6,9 +6,9 @@
   "description": "Installable Windows desktop CRM with bundled web UI and live CRM services",
   "main": "main.cjs",
   "scripts": {
-    "build:web": "node scripts/build-web.cjs",
+    "build:web": "node init && node scripts/build-web.cjs",
     "prepare:web": "node scripts/prepare-web.cjs",
-    "build:win": "node scripts/build-web.cjs && node scripts/prepare-web.cjs && node scripts/build-installer.cjs"
+    "build:win": "node init && node scripts/build-web.cjs && node scripts/prepare-web.cjs && node scripts/build-installer.cjs"
   },
   "devDependencies": {
     "electron": "45.6.0",
