@@ -206,6 +206,14 @@ def required_permissions(request: Request):
     if path == "/api/meta/branches" or path.startswith("/api/meta/branches/"):
         return None if method == "GET" else [("branches", _method_action(method, path))]
 
+    if path.startswith("/api/users/assignable/lead/"):
+        module = request.query_params.get("module", "leads")
+        if module not in {"leads", "admissions", "skill_assessment", "tra"}:
+            raise HTTPException(status_code=400, detail="Invalid lead module.")
+        if module != "leads" and not _request_lead_matches_module(request, module):
+            raise HTTPException(status_code=404, detail="The lead is not part of this module.")
+        return [(module, "list")]
+
     if path.startswith("/api/access-control/"):
         return None
     if path.startswith("/api/agreements") or path.startswith("/api/digio"):

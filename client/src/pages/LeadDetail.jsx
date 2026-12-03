@@ -210,6 +210,8 @@ export default function LeadDetail() {
   });
   const [notes, setNotes] = useState([]);
   const [usersList, setUsersList] = useState([]);
+  const [usersLoadError, setUsersLoadError] = useState('');
+  const [loadingUsers, setLoadingUsers] = useState(true);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -708,9 +710,31 @@ export default function LeadDetail() {
     }
   };
 
+  const loadAssignableUsers = async () => {
+    setLoadingUsers(true);
+    setUsersLoadError('');
+    try {
+      const response = await axios.get(`/api/users/assignable/lead/${encodeURIComponent(id)}`, {
+        params: { module: editModule },
+      });
+      const activeUsers = Array.isArray(response.data)
+        ? response.data.filter(person => person && person.isActive !== false)
+        : [];
+      activeUsers.sort((a, b) => String(a.name || a.email || '').localeCompare(String(b.name || b.email || '')));
+      setUsersList(activeUsers);
+      if (!activeUsers.length) setUsersLoadError('No active users are available in your current branch access scope.');
+    } catch (error) {
+      setUsersList([]);
+      setUsersLoadError(error.response?.data?.detail || 'Could not load active users. Please refresh and try again.');
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
   useEffect(() => {
     fetchData();
-  }, [id]);
+    loadAssignableUsers();
+  }, [id, editModule]);
 
   useEffect(() => {
     calculateCRSPoints();
@@ -734,13 +758,12 @@ export default function LeadDetail() {
   const fetchData = async () => {
     setLoadError('');
     try {
-      const [leadRes, casesRes, actRes, docsRes, notesRes, usersRes, invoicesRes, countriesRes] = await Promise.all([
+      const [leadRes, casesRes, actRes, docsRes, notesRes, invoicesRes, countriesRes] = await Promise.all([
         axios.get(`/api/leads/${id}`),
         axios.get(`/api/cases/lead/${id}`).catch(() => ({ data: [] })),
         axios.get(`/api/activities/lead/${id}`),
         axios.get(`/api/documents/lead/${id}`),
         axios.get(`/api/leads/${id}/notes`),
-        axios.get(`/api/users`).catch(() => ({ data: [] })),
         axios.get(`/api/finance/invoices/lead/${id}`).catch(() => ({ data: [] })),
         axios.get('/api/meta/countries').catch(err => {
           console.error("Could not fetch countries", err);
@@ -775,13 +798,6 @@ export default function LeadDetail() {
       setActivities(actRes.data);
       setDocuments(docsRes.data);
       setNotes(notesRes.data);
-      // Include active users from every role returned by the access-scoped users API.
-      // Older and bootstrap accounts may not have a createdBy field.
-      const assignableUsers = Array.isArray(usersRes.data)
-        ? usersRes.data.filter(usr => usr && usr.isActive !== false)
-        : [];
-      assignableUsers.sort((a, b) => String(a.name || a.email || '').localeCompare(String(b.name || b.email || '')));
-      setUsersList(assignableUsers);
       setInvoices(invoicesRes.data);
       if (countriesRes && countriesRes.data && countriesRes.data.length > 0) {
         setCountriesList(countriesRes.data);
@@ -3943,17 +3959,19 @@ export default function LeadDetail() {
                     value={assigneeUser}
                     onChange={(e) => setAssigneeUser(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
-                    disabled={usersList.length === 0}
+                    disabled={loadingUsers || usersList.length === 0}
                     required
                   >
-                    <option value="">{usersList.length ? 'Select User' : 'No active users available'}</option>
+                    <option value="">{loadingUsers ? 'Loading users...' : usersList.length ? 'Select User' : 'No active users available'}</option>
                     {usersList.map((usr) => (
                       <option key={usr._id} value={usr._id}>
                         {usr.name || usr.email || 'User'} · {usr.role || usr.systemRole || 'User'}
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1.5 text-[11px] text-slate-400">Active users are listed across all roles available in your access scope.</p>
+                  {usersLoadError
+                    ? <p role="status" className="mt-1.5 text-[11px] text-amber-700">{usersLoadError}</p>
+                    : <p className="mt-1.5 text-[11px] text-slate-400">Active users are listed across all roles available in your access scope.</p>}
                 </div>
 
                 {/* Followup Type */}

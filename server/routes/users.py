@@ -14,6 +14,7 @@ from bson.errors import InvalidId
 from utils.db import db
 from middleware.auth import get_current_user
 from utils.trash import archive_record
+from utils.permissions import get_lead_scope_query
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -229,6 +230,32 @@ def list_users(current_user=Depends(get_current_user)):
 
     cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
     return [_serialize(user) for user in cursor]
+
+
+@router.get("/assignable/lead/{lead_id}")
+def list_assignable_users_for_lead(lead_id: str, current_user=Depends(get_current_user)):
+    """Return active, access-scoped users for assigning a lead service."""
+    if not ObjectId.is_valid(lead_id):
+        raise HTTPException(status_code=404, detail="Lead not found.")
+    lead_filter = {"_id": ObjectId(lead_id)}
+    lead_scope = get_lead_scope_query(current_user)
+    if lead_scope:
+        lead_filter = {"$and": [lead_filter, lead_scope]}
+    if not db.leads.find_one(lead_filter, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Lead not found.")
+
+    users = list_users(current_user)
+    return [
+        {
+            "_id": user["_id"],
+            "name": user.get("name") or "",
+            "email": user.get("email") or "",
+            "role": user.get("accessRoleName") or user.get("roleName") or user.get("role") or "User",
+            "isActive": user.get("isActive", True),
+        }
+        for user in users
+        if user.get("isActive", True) is not False
+    ]
 
 
 @router.get("/directors")
