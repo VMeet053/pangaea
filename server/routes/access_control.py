@@ -10,7 +10,7 @@ from middleware.auth import get_current_user
 from models.schemas import _validate_email
 from utils.auth_utils import hash_password
 from utils.db import db
-from utils.permissions import BASE_ROLES, is_separate_master_admin, normalize_permissions
+from utils.permissions import ACTION_KEYS, BASE_ROLES, MODULE_ACTIONS, is_separate_master_admin, normalize_permissions
 
 
 router = APIRouter(prefix="/api/access-control", tags=["access-control"])
@@ -36,6 +36,7 @@ class AccessUserCreate(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     roleId: str | None = None
     branchId: str | None = None
+    branchIds: list[str] = Field(default_factory=list)
     country: str | None = None
     masterAdmin: bool = False
 
@@ -57,6 +58,7 @@ class AccessUserCreate(BaseModel):
 class AccessUserUpdate(BaseModel):
     roleId: str | None = None
     branchId: str | None = None
+    branchIds: list[str] | None = None
     country: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     isActive: bool | None = None
@@ -107,6 +109,8 @@ def _serialize_role(role):
         "baseRole": role.get("baseRole", "BRANCH_ADMIN"),
         "permissions": role.get("permissions", {}),
         "assignedUsers": db.users.count_documents({"accessRoleId": role["_id"]}),
+        "ownerUserId": str(role["ownerUserId"]) if role.get("ownerUserId") else None,
+        "isBuiltin": bool(role.get("isBuiltin")),
         "updatedAt": role.get("updatedAt").isoformat() if role.get("updatedAt") else None,
     }
 
@@ -117,23 +121,79 @@ def _validate_role_payload(payload):
     return normalize_permissions(payload.permissions)
 
 
-def _resolve_scope(base_role, branch_id, country):
-    branch = None
-    if branch_id:
-        if not ObjectId.is_valid(branch_id):
-            raise HTTPException(status_code=400, detail="Choose a valid branch.")
-        branch = db.branches.find_one({"_id": ObjectId(branch_id)}, {"name": 1, "country": 1})
-        if not branch:
-            raise HTTPException(status_code=404, detail="Branch not found.")
+def _resolve_scope(base_role, branch_id, country, branch_ids=None):
+    requested_ids = list(branch_ids or [])
+    if not requested_ids and branch_id:
+        requested_ids = [str(branch_id)]
 
-    if base_role in {"DIRECTOR", "BRANCH_ADMIN", "ADMIN"} and not branch:
-        raise HTTPException(status_code=400, detail="A branch is required for this role.")
-    if branch:
-        branch_country = branch.get("country")
-        if country and branch_country and country != branch_country:
+    normalized_ids = []
+    branches = []
+    for value in requested_ids:
+        value = str(value or "").strip()
+        if not value or value in normalized_ids:
+            continue
+        if not ObjectId.is_valid(value):
+            raise HTTPException(status_code=400, detail="Choose valid branches.")
+        branch = db.branches.find_one({"_id": ObjectId(value), "isDeleted": {"$ne": True}}, {"name": 1, "country": 1})
+        if not branch:
+            raise HTTPException(status_code=404, detail="One of the selected branches was not found.")
+        normalized_ids.append(value)
+        branches.append(branch)
+
+    if base_role in BASE_ROLES and not normalized_ids:
+        raise HTTPException(status_code=400, detail="Choose at least one branch for this role.")
+
+    branch_countries = {str(branch.get("country") or "").strip() for branch in branches if branch.get("country")}
+    if len(branch_countries) == 1:
+        branch_country = next(iter(branch_countries))
+        if country and country != branch_country:
             raise HTTPException(status_code=400, detail="Branch country does not match the selected country.")
-        country = branch_country or country
-    return ObjectId(branch_id) if branch_id else None, country
+        country = branch_country
+    elif len(branch_countries) > 1:
+        country = None
+
+    object_ids = [ObjectId(value) for value in normalized_ids]
+    return (object_ids[0] if object_ids else None), country, object_ids
+
+
+def _default_role_permissions(base_role):
+    if base_role in {"DIRECTOR", "BRANCH_ADMIN", "ADMIN"}:
+        return normalize_permissions({
+            module: {action: action in actions for action in ACTION_KEYS}
+            for module, actions in MODULE_ACTIONS.items()
+        })
+
+    enabled = {
+        "hr": {"entry", "edit", "delete", "list"},
+        "attendance": {"entry", "edit", "list"},
+        "tasks": {"entry", "edit", "list"},
+        "announcements": {"list"},
+    }
+    return normalize_permissions({
+        module: {action: action in enabled.get(module, set()) for action in ACTION_KEYS}
+        for module in MODULE_ACTIONS
+    })
+
+
+def _ensure_default_role_templates(current_user):
+    defaults = (("HR", "HR"), ("Admin", "BRANCH_ADMIN"), ("Director", "DIRECTOR"))
+    now = datetime.now(timezone.utc)
+    for name, base_role in defaults:
+        existing = db.accessRoles.find_one({
+            "name": {"$regex": f"^{name}$", "$options": "i"},
+            "ownerUserId": None,
+        }, {"_id": 1})
+        if existing:
+            continue
+        db.accessRoles.insert_one({
+            "name": name,
+            "baseRole": base_role,
+            "permissions": _default_role_permissions(base_role),
+            "isBuiltin": True,
+            "createdBy": current_user["_id"],
+            "createdAt": now,
+            "updatedAt": now,
+        })
 
 
 @router.get("/bootstrap-status")
@@ -160,6 +220,7 @@ def bootstrap_master_admin(payload: AccessUserCreate, current_user=Depends(get_c
         "systemRole": "MASTER_ADMIN",
         "country": None,
         "branchId": None,
+        "branchIds": [],
         "createdBy": current_user["_id"],
         "emailVerifiedAt": now,
         "isActive": True,
@@ -176,6 +237,7 @@ def bootstrap_master_admin(payload: AccessUserCreate, current_user=Depends(get_c
 @router.get("/roles")
 def list_access_roles(current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
+    _ensure_default_role_templates(current_user)
     return [_serialize_role(role) for role in db.accessRoles.find({}).sort("name", 1)]
 
 
@@ -204,8 +266,10 @@ def create_access_role(payload: AccessRolePayload, current_user=Depends(get_curr
 def update_access_role(role_id: str, payload: AccessRolePayload, current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
     role = _role_document(role_id)
+    if role.get("isBuiltin") and (payload.name != role.get("name") or payload.baseRole != role.get("baseRole")):
+        raise HTTPException(status_code=400, detail="Built-in role names and role types cannot be changed.")
     permissions = _validate_role_payload(payload)
-    if payload.baseRole in {"DIRECTOR", "BRANCH_ADMIN", "ADMIN"}:
+    if payload.baseRole in BASE_ROLES:
         missing_branch = db.users.find_one({"accessRoleId": role["_id"], "$or": [
             {"branchId": {"$exists": False}}, {"branchId": None}, {"branchId": ""},
         ]}, {"_id": 1})
@@ -235,6 +299,8 @@ def update_access_role(role_id: str, payload: AccessRolePayload, current_user=De
 def delete_access_role(role_id: str, current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
     role = _role_document(role_id)
+    if role.get("isBuiltin"):
+        raise HTTPException(status_code=409, detail="Built-in role templates cannot be deleted.")
     if db.users.count_documents({"accessRoleId": role["_id"]}):
         raise HTTPException(status_code=409, detail="Move users to another role before deleting this role.")
     db.accessRoles.delete_one({"_id": role["_id"]})
@@ -246,7 +312,7 @@ def list_access_users(current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
     projection = {
         "name": 1, "email": 1, "role": 1, "systemRole": 1, "accessRoleId": 1,
-        "accessRoleName": 1, "permissions": 1, "isActive": 1, "branchId": 1, "country": 1, "createdAt": 1,
+        "accessRoleName": 1, "permissions": 1, "isActive": 1, "branchId": 1, "branchIds": 1, "country": 1, "createdAt": 1,
     }
     users = []
     for user in db.users.find({}, projection).sort("createdAt", -1):
@@ -260,6 +326,7 @@ def list_access_users(current_user=Depends(get_current_user)):
             "isActive": user.get("isActive", True),
             "country": user.get("country"),
             "branchId": str(user["branchId"]) if user.get("branchId") else "",
+            "branchIds": [str(value) for value in (user.get("branchIds") or ([user["branchId"]] if user.get("branchId") else []))],
             "permissions": user.get("permissions", {}),
         })
     return users
@@ -282,6 +349,7 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
             "systemRole": "MASTER_ADMIN",
             "country": None,
             "branchId": None,
+            "branchIds": [],
             "createdBy": current_user["_id"],
             "emailVerifiedAt": now,
             "isActive": True,
@@ -299,7 +367,7 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
     role = _role_document(payload.roleId)
     if role.get("baseRole") not in BASE_ROLES:
         raise HTTPException(status_code=400, detail="The selected access role is not valid.")
-    branch_id, country = _resolve_scope(role["baseRole"], payload.branchId, payload.country)
+    branch_id, country, branch_ids = _resolve_scope(role["baseRole"], payload.branchId, payload.country, payload.branchIds)
 
     new_user = {
         "email": payload.email,
@@ -312,6 +380,7 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
         "permissions": role.get("permissions", {}),
         "country": country,
         "branchId": branch_id,
+        "branchIds": branch_ids,
         "createdBy": current_user["_id"],
         "emailVerifiedAt": now,
         "isActive": True,
@@ -343,21 +412,28 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
     updates = {"updatedAt": datetime.now(timezone.utc)}
     unset = {}
     if payload.masterAdmin:
-        updates.update({"role": "MASTER_ADMIN", "systemRole": "MASTER_ADMIN", "branchId": None, "country": None})
+        updates.update({"role": "MASTER_ADMIN", "systemRole": "MASTER_ADMIN", "branchId": None, "branchIds": [], "country": None})
         for field in ("accessRoleId", "accessRoleName", "permissions"):
             unset[field] = ""
     elif payload.roleId:
         role = _role_document(payload.roleId)
         if role.get("baseRole") not in BASE_ROLES:
             raise HTTPException(status_code=400, detail="The selected access role is not valid.")
-        current_branch = payload.branchId or str(target.get("branchId") or "")
-        branch_id, country = _resolve_scope(role["baseRole"], current_branch, payload.country or target.get("country"))
+        if payload.branchIds is not None:
+            current_branches = payload.branchIds
+        elif payload.branchId is not None:
+            current_branches = [payload.branchId] if payload.branchId else []
+        else:
+            current_branches = target.get("branchIds") or ([str(target["branchId"])] if target.get("branchId") else [])
+        scope_country = payload.country if payload.country is not None else (target.get("country") if not current_branches else None)
+        branch_id, country, branch_ids = _resolve_scope(role["baseRole"], None, scope_country, current_branches)
         updates.update({
             "role": role["baseRole"],
             "accessRoleId": role["_id"],
             "accessRoleName": role["name"],
             "permissions": role.get("permissions", {}),
             "branchId": branch_id,
+            "branchIds": branch_ids,
             "country": country,
         })
         unset["systemRole"] = ""

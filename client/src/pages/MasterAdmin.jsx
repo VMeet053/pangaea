@@ -12,6 +12,28 @@ const emptyPermissions = () => Object.fromEntries(ACCESS_MODULES.map(module => [
 ]));
 
 const formatRole = value => ACCESS_BASE_ROLES.find(role => role.value === value)?.label || value || '—';
+const FULL_ACCESS_ROLE_ID = '__full_access_master_admin__';
+
+function BranchPicker({ branches, selectedIds = [], onChange, required = false, label = 'Branches', compact = false }) {
+  const selected = new Set((selectedIds || []).map(String));
+  const selectedNames = branches.filter(branch => selected.has(String(branch._id))).map(branch => branch.name);
+  return <fieldset className="min-w-0 space-y-2">
+    <legend className="text-sm font-medium text-slate-700">{label}{required && <span className="ml-1 text-red-600">*</span>}</legend>
+    <p className="text-xs text-slate-500">{selectedNames.length ? selectedNames.join(', ') : 'Select one or more branches'}</p>
+    <div className={`max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 ${compact ? 'min-w-52' : ''}`}>
+      {branches.length ? branches.map(branch => <label key={branch._id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+        <input type="checkbox" checked={selected.has(String(branch._id))} onChange={event => {
+          const next = new Set(selected);
+          if (event.target.checked) next.add(String(branch._id));
+          else next.delete(String(branch._id));
+          onChange([...next]);
+        }} className="h-4 w-4 rounded border-slate-300 accent-emerald-700" />
+        <span className="min-w-0"><span className="block truncate">{branch.name}</span>{branch.country && <span className="block text-xs text-slate-500">{branch.country}</span>}</span>
+      </label>) : <p className="px-2 py-2 text-sm text-slate-500">No branches available.</p>}
+    </div>
+    {required && !selected.size && <p className="text-xs text-amber-700">Choose at least one branch for this role.</p>}
+  </fieldset>;
+}
 
 export default function MasterAdmin() {
   const { user } = useAuth();
@@ -26,7 +48,7 @@ export default function MasterAdmin() {
   const [editorMode, setEditorMode] = useState('user');
   const [editingRoleId, setEditingRoleId] = useState('');
   const [roleForm, setRoleForm] = useState({ name: '', baseRole: 'BRANCH_ADMIN', permissions: emptyPermissions() });
-  const [accountForm, setAccountForm] = useState({ name: '', email: '', password: '', roleId: '', country: '', branchId: '', masterAdmin: false });
+  const [accountForm, setAccountForm] = useState({ name: '', email: '', password: '', roleId: '', country: '', branchId: '', branchIds: [], masterAdmin: false });
   const [userRoleDrafts, setUserRoleDrafts] = useState({});
   const [userBranchDrafts, setUserBranchDrafts] = useState({});
   const [selectedUser, setSelectedUser] = useState(null);
@@ -51,7 +73,7 @@ export default function MasterAdmin() {
       setUsers(nextUsers);
       setBranches(Array.isArray(branchesResponse.data) ? branchesResponse.data : []);
       setUserRoleDrafts(Object.fromEntries(nextUsers.map(person => [person._id, person.accessRoleId || ''])));
-      setUserBranchDrafts(Object.fromEntries(nextUsers.map(person => [person._id, person.branchId || ''])));
+      setUserBranchDrafts(Object.fromEntries(nextUsers.map(person => [person._id, (person.branchIds?.length ? person.branchIds : person.branchId ? [person.branchId] : []).map(String)])));
       setAccountForm(current => ({
         ...current,
         roleId: current.roleId || nextRoles[0]?._id || '',
@@ -68,13 +90,14 @@ export default function MasterAdmin() {
     setSelectedAccountId('');
   };
 
-  const availableRoles = useMemo(() => roles.filter(role => role.baseRole !== 'CEO' && role.baseRole !== 'MASTER_ADMIN'), [roles]);
+  const availableRoles = useMemo(() => roles.filter(role => !role.ownerUserId && !String(role.name || '').toLowerCase().includes('individual access') && role.baseRole !== 'CEO' && role.baseRole !== 'MASTER_ADMIN'), [roles]);
   const selectedRole = availableRoles.find(role => role._id === accountForm.roleId);
+  const editingBuiltinRole = roles.some(role => role._id === editingRoleId && role.isBuiltin);
   const selectedRoleUser = users.find(person => person._id === selectedRoleUserId);
-  const needsBranch = !accountForm.masterAdmin && ['DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'].includes(selectedRole?.baseRole);
+  const needsBranch = !accountForm.masterAdmin && accountForm.roleId !== FULL_ACCESS_ROLE_ID && Boolean(selectedRole);
   const canCreateMasterAdmin = user?.systemRole === 'MASTER_ADMIN';
   const canManageMasterAdmins = user?.systemRole === 'MASTER_ADMIN';
-  const rolePagination = useClientPagination(roles, 10);
+  const rolePagination = useClientPagination(availableRoles, 10);
   const userPagination = useClientPagination(users, 10);
 
   const resetRoleForm = () => {
@@ -201,6 +224,11 @@ export default function MasterAdmin() {
 
   const createAccount = async event => {
     event.preventDefault();
+    const creatingFullAccess = accountForm.masterAdmin || accountForm.roleId === FULL_ACCESS_ROLE_ID;
+    if (!creatingFullAccess && needsBranch && !accountForm.branchIds.length) {
+      setError('Choose at least one branch for this role.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
@@ -208,14 +236,14 @@ export default function MasterAdmin() {
       const credentials = { name: accountForm.name.trim(), email: accountForm.email.trim(), password: accountForm.password };
       const response = await axios.post('/api/access-control/users', {
         ...credentials,
-        roleId: accountForm.masterAdmin ? undefined : accountForm.roleId,
-        branchId: accountForm.masterAdmin ? undefined : accountForm.branchId || undefined,
-        country: accountForm.masterAdmin ? undefined : accountForm.country || undefined,
-        masterAdmin: accountForm.masterAdmin,
+        roleId: creatingFullAccess ? undefined : accountForm.roleId,
+        branchIds: creatingFullAccess ? [] : accountForm.branchIds,
+        country: creatingFullAccess ? undefined : accountForm.country || undefined,
+        masterAdmin: creatingFullAccess,
       });
-      setGeneratedCredentials({ ...credentials, userId: response.data?.userId || '', roleName: accountForm.masterAdmin ? 'Master Admin' : selectedRole?.name || 'Custom role' });
-      setNotice(accountForm.masterAdmin ? 'Separate Master Admin login created.' : 'Login created with the selected role permissions.');
-      setAccountForm({ name: '', email: '', password: '', roleId: availableRoles[0]?._id || '', country: '', branchId: '', masterAdmin: false });
+      setGeneratedCredentials({ ...credentials, userId: response.data?.userId || '', roleName: creatingFullAccess ? 'CEO · Full CRM access' : selectedRole?.name || 'Custom role' });
+      setNotice(creatingFullAccess ? 'Separate full-access login created. The existing CEO account is unchanged.' : 'Login created with the selected role and branch access.');
+      setAccountForm({ name: '', email: '', password: '', roleId: availableRoles[0]?._id || '', country: '', branchId: '', branchIds: [], masterAdmin: false });
       await loadData();
       setShowCreateForm(false);
     } catch (createError) {
@@ -227,13 +255,19 @@ export default function MasterAdmin() {
 
   const saveUserRole = async person => {
     const roleId = userRoleDrafts[person._id];
-    if (!roleId || roleId === person.accessRoleId) return;
+    const branchIds = userBranchDrafts[person._id] || [];
+    if (!roleId) return;
+    const currentBranchIds = (person.branchIds?.length ? person.branchIds : person.branchId ? [person.branchId] : []).map(String).sort();
+    const nextBranchIds = branchIds.map(String).sort();
+    const branchesUnchanged = currentBranchIds.length === nextBranchIds.length && currentBranchIds.every((value, index) => value === nextBranchIds[index]);
+    if (roleId === person.accessRoleId && branchesUnchanged) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await axios.patch(`/api/access-control/users/${person._id}`, { roleId, branchId: userBranchDrafts[person._id] || undefined });
-      setNotice(`${person.name || person.email} now uses ${roles.find(role => role._id === roleId)?.name || 'the selected role'}.`);
+      await axios.patch(`/api/access-control/users/${person._id}`, { roleId, branchIds });
+      const branchNames = branches.filter(branch => branchIds.includes(String(branch._id))).map(branch => branch.name);
+      setNotice(`${person.name || person.email} now uses ${roles.find(role => role._id === roleId)?.name || 'the selected role'}${branchNames.length ? ` for ${branchNames.join(', ')}` : ''}.`);
       await loadData();
     } catch (saveError) {
       setError(saveError.response?.data?.detail || 'Could not assign this role.');
@@ -313,8 +347,8 @@ export default function MasterAdmin() {
             <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Select user</span><select value={selectedRoleUserId} onChange={event => selectUserRole(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"><option value="">Choose a user</option>{users.filter(person => person.isActive !== false && person.role !== 'CEO' && person.role !== 'MASTER_ADMIN' && person.systemRole !== 'MASTER_ADMIN').map(person => <option key={person._id} value={person._id}>{person.name || 'Unnamed user'} · {person.email}</option>)}</select></label>
             <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Account role / data scope</span><input readOnly value={selectedRoleUser ? formatRole(selectedRoleUser.role) : 'Select a user first'} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-600 outline-none" /></label>
           </> : <>
-            <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Role name</span><input required minLength={2} maxLength={60} value={roleForm.name} onChange={event => setRoleForm(current => ({ ...current, name: event.target.value }))} placeholder="e.g. Admissions Officer" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100" /></label>
-            <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Data scope / base role</span><select value={roleForm.baseRole} onChange={event => setRoleForm(current => ({ ...current, baseRole: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-emerald-600">{ACCESS_BASE_ROLES.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
+            <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Role name</span><input required minLength={2} maxLength={60} readOnly={editingBuiltinRole} value={roleForm.name} onChange={event => setRoleForm(current => ({ ...current, name: event.target.value }))} placeholder="e.g. Admissions Officer" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 read-only:bg-slate-50" /></label>
+            <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Data scope / base role</span><select disabled={editingBuiltinRole} value={roleForm.baseRole} onChange={event => setRoleForm(current => ({ ...current, baseRole: event.target.value }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-emerald-600 disabled:bg-slate-50">{ACCESS_BASE_ROLES.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
           </>}
         </div>
 
@@ -340,7 +374,7 @@ export default function MasterAdmin() {
         <div className="space-y-2 border-b border-slate-100 pb-4"><h2 className="font-bold text-slate-900">Selected login</h2>{selectedRoleUser ? <><p className="text-sm font-semibold text-slate-800">{selectedRoleUser.name || 'Unnamed user'}</p><p className="text-xs text-slate-500">{selectedRoleUser.email} · {formatRole(selectedRoleUser.role)}</p><p className="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">Saving permissions updates this login only. Other users keep their current access.</p></> : <p className="text-sm text-slate-500">Choose a user from the dropdown to edit their access.</p>}</div>
         <div><h2 className="font-bold text-slate-900">Role templates</h2><p className="mt-1 text-xs text-slate-500">Templates are used when creating logins. Editing a template updates all users assigned to it.</p></div>
         {roles.length ? rolePagination.pageItems.map(role => <div key={role._id} className={`rounded-lg border p-3 ${editingRoleId === role._id ? 'border-emerald-400 bg-emerald-50/50' : 'border-slate-200'}`}>
-          <div className="flex items-start justify-between gap-2"><button type="button" onClick={() => editRole(role)} className="min-w-0 text-left"><span className="block truncate text-sm font-semibold text-slate-900">{role.name}</span><span className="mt-1 block text-xs text-slate-500">{formatRole(role.baseRole)} · {role.assignedUsers || 0} user(s)</span></button><button type="button" onClick={() => deleteRole(role)} disabled={busy || Boolean(role.assignedUsers)} title={role.assignedUsers ? 'Reassign users before deleting' : 'Delete role'} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 size={15} /></button></div>
+          <div className="flex items-start justify-between gap-2"><button type="button" onClick={() => editRole(role)} className="min-w-0 text-left"><span className="block truncate text-sm font-semibold text-slate-900">{role.name}{role.isBuiltin && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-500">Built-in</span>}</span><span className="mt-1 block text-xs text-slate-500">{formatRole(role.baseRole)} · {role.assignedUsers || 0} user(s)</span></button><button type="button" onClick={() => deleteRole(role)} disabled={busy || Boolean(role.assignedUsers) || role.isBuiltin} title={role.isBuiltin ? 'Built-in roles cannot be deleted' : role.assignedUsers ? 'Reassign users before deleting' : 'Delete role'} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 size={15} /></button></div>
         </div>) : <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No custom roles yet.</p>}
         {roles.length > 0 && <PaginationControls {...rolePagination} onPageChange={rolePagination.setPage} />}
       </aside>
@@ -348,17 +382,16 @@ export default function MasterAdmin() {
 
     {activeTab === 'users' && showCreateForm && <form onSubmit={createAccount} className="max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">Create login</h2><p className="mt-1 text-sm text-slate-500">Set the employee’s email and password, then assign a saved access role.</p></div><button type="button" onClick={() => setShowCreateForm(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button></div>
-      {canCreateMasterAdmin && <label className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><input type="checkbox" checked={accountForm.masterAdmin} onChange={event => setAccountForm(current => ({ ...current, masterAdmin: event.target.checked }))} className="mt-0.5 h-4 w-4 rounded border-amber-400 accent-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2" /><span><strong>Give this login full CRM access (Master Admin)</strong><span className="mt-1 block text-xs text-amber-800">Enable this to create the login without a custom role. The CEO account stays unchanged.</span></span></label>}
+      {canCreateMasterAdmin && accountForm.roleId === FULL_ACCESS_ROLE_ID && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">This creates a separate CEO-level full-access login. The existing CEO account stays unchanged.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Full name</span><input required value={accountForm.name} onChange={event => setAccountForm(current => ({ ...current, name: event.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
         <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Login email</span><input required type="email" value={accountForm.email} onChange={event => setAccountForm(current => ({ ...current, email: event.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
         <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Password</span><input required type="password" minLength={8} value={accountForm.password} onChange={event => setAccountForm(current => ({ ...current, password: event.target.value }))} autoComplete="new-password" className="w-full rounded-lg border border-slate-300 px-3 py-2.5" /><span className="block text-xs font-normal text-slate-500">At least 8 characters, with an uppercase letter and a number.</span></label>
-        <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Access role</span><select disabled={accountForm.masterAdmin} required={!accountForm.masterAdmin} value={accountForm.roleId} onChange={event => setAccountForm(current => ({ ...current, roleId: event.target.value, branchId: '', country: '' }))} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 disabled:bg-slate-100"><option value="">{availableRoles.length ? 'Choose a role' : 'No saved roles yet'}</option>{availableRoles.map(role => <option key={role._id} value={role._id}>{role.name} · {formatRole(role.baseRole)}</option>)}</select></label>
-        {needsBranch && <label className="space-y-1.5 text-sm font-medium text-slate-700 sm:col-span-2"><span>Branch</span><select required value={accountForm.branchId} onChange={event => { const branch = branches.find(item => item._id === event.target.value); setAccountForm(current => ({ ...current, branchId: event.target.value, country: branch?.country || current.country })); }} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">Choose a branch</option>{branches.map(branch => <option key={branch._id} value={branch._id}>{branch.name}{branch.country ? ` · ${branch.country}` : ''}</option>)}</select></label>}
-        {selectedRole?.baseRole === 'HR' && <label className="space-y-1.5 text-sm font-medium text-slate-700 sm:col-span-2"><span>Country (optional)</span><input value={accountForm.country} onChange={event => setAccountForm(current => ({ ...current, country: event.target.value }))} placeholder="Leave blank for global HR scope" className="w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>}
+        <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Access role</span><select required value={accountForm.roleId} onChange={event => { const roleId = event.target.value; setAccountForm(current => ({ ...current, roleId, masterAdmin: roleId === FULL_ACCESS_ROLE_ID, branchId: '', branchIds: [], country: '' })); }} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">{availableRoles.length ? 'Choose a role' : 'No saved roles yet'}</option>{availableRoles.map(role => <option key={role._id} value={role._id}>{role.name} · {formatRole(role.baseRole)}</option>)}{canCreateMasterAdmin && <option value={FULL_ACCESS_ROLE_ID}>CEO · Full CRM access</option>}</select></label>
+        {needsBranch && <div className="sm:col-span-2"><BranchPicker branches={branches} selectedIds={accountForm.branchIds} required label="Assign branches" onChange={branchIds => setAccountForm(current => ({ ...current, branchIds, branchId: branchIds[0] || '', country: '' }))} /></div>}
       </div>
-      {!accountForm.masterAdmin && !availableRoles.length && <p className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">No custom roles exist yet. Create a role in Roles & permissions, or select full CRM access above.</p>}
-      <div className="flex justify-end"><button type="submit" disabled={busy || (!accountForm.masterAdmin && !accountForm.roleId)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} />{busy ? 'Creating…' : 'Create login'}</button></div>
+      {!availableRoles.length && <p className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">No shared roles are available yet. Create one in Roles & permissions.</p>}
+      <div className="flex justify-end"><button type="submit" disabled={busy || (!accountForm.roleId && !accountForm.masterAdmin) || (needsBranch && !accountForm.branchIds.length)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} />{busy ? 'Creating…' : 'Create login'}</button></div>
     </form>}
 
     {activeTab === 'users' && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -367,15 +400,21 @@ export default function MasterAdmin() {
         const isSystemAdmin = ['CEO', 'MASTER_ADMIN'].includes(person.role);
         const canManageAccount = !isSystemAdmin || (canManageMasterAdmins && person.role === 'MASTER_ADMIN');
         const draftRole = userRoleDrafts[person._id] || '';
-        const draftRoleDetails = availableRoles.find(role => role._id === draftRole);
-        const needsBranchScope = ['DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'].includes(draftRoleDetails?.baseRole);
+        const draftRoleDetails = roles.find(role => role._id === draftRole);
+        const currentRole = roles.find(role => role._id === person.accessRoleId);
+        const personRoles = currentRole && !availableRoles.some(role => role._id === currentRole._id) ? [...availableRoles, currentRole] : availableRoles;
+        const needsBranchScope = Boolean(draftRoleDetails);
+        const draftBranches = userBranchDrafts[person._id] || [];
+        const currentBranchIds = (person.branchIds?.length ? person.branchIds : person.branchId ? [person.branchId] : []).map(String).sort();
+        const nextBranchIds = draftBranches.map(String).sort();
+        const branchesUnchanged = currentBranchIds.length === nextBranchIds.length && currentBranchIds.every((value, index) => value === nextBranchIds[index]);
         return <tr key={person._id} onClick={() => { setSelectedAccountId(person._id); setSelectedUser(person); }} className="cursor-pointer hover:bg-slate-50">
           <td className="px-5 py-3.5 font-semibold text-slate-900">{person.name || 'Unnamed user'}</td>
           <td className="px-5 py-3.5 text-slate-700">{person.email}</td>
           <td className="px-5 py-3.5 text-slate-600">{person.roleName || person.role}</td>
-          <td className="px-5 py-3.5">{isSystemAdmin ? <span className="text-sm text-slate-500">Full access</span> : <div className="flex min-w-48 flex-col gap-2"><select value={draftRole} onClick={event => event.stopPropagation()} onChange={event => setUserRoleDrafts(current => ({ ...current, [person._id]: event.target.value }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">Unassigned</option>{availableRoles.map(role => <option key={role._id} value={role._id}>{role.name}</option>)}</select>{needsBranchScope && <select value={userBranchDrafts[person._id] || ''} onClick={event => event.stopPropagation()} onChange={event => setUserBranchDrafts(current => ({ ...current, [person._id]: event.target.value }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" aria-label={`Branch for ${person.name || person.email}`}><option value="">Choose a branch</option>{branches.map(branch => <option key={branch._id} value={branch._id}>{branch.name}{branch.country ? ` · ${branch.country}` : ''}</option>)}</select>}</div>}</td>
+          <td className="px-5 py-3.5">{isSystemAdmin ? <span className="text-sm text-slate-500">Full access</span> : <div className="flex min-w-56 flex-col gap-2"><select value={draftRole} onClick={event => event.stopPropagation()} onChange={event => setUserRoleDrafts(current => ({ ...current, [person._id]: event.target.value }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">Unassigned</option>{personRoles.map(role => <option key={role._id} value={role._id}>{role.name}</option>)}</select>{needsBranchScope && <div onClick={event => event.stopPropagation()}><BranchPicker compact branches={branches} selectedIds={draftBranches} required label="Assigned branches" onChange={branchIds => setUserBranchDrafts(current => ({ ...current, [person._id]: branchIds }))} /></div>}</div>}</td>
           <td className="px-5 py-3.5"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${person.isActive === false ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{person.isActive === false ? 'Disabled' : 'Active'}</span></td>
-          <td className="px-5 py-3.5 text-right">{canManageAccount && <div className="inline-flex gap-2" onClick={event => event.stopPropagation()}>{!isSystemAdmin && <button type="button" onClick={() => saveUserRole(person)} disabled={busy || !draftRole || (needsBranchScope && !userBranchDrafts[person._id]) || (draftRole === person.accessRoleId && (userBranchDrafts[person._id] || '') === (person.branchId || ''))} className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-40">Save role</button>}<button type="button" onClick={() => { setPasswordUser(person); setNewPassword(''); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Reset password</button><button type="button" onClick={() => toggleUserActive(person)} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40">{person.isActive === false ? 'Activate' : 'Disable'}</button></div>}</td>
+          <td className="px-5 py-3.5 text-right">{canManageAccount && <div className="inline-flex gap-2" onClick={event => event.stopPropagation()}>{!isSystemAdmin && <button type="button" onClick={() => saveUserRole(person)} disabled={busy || !draftRole || (needsBranchScope && !draftBranches.length) || (draftRole === person.accessRoleId && branchesUnchanged)} className="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-40">Save role</button>}<button type="button" onClick={() => { setPasswordUser(person); setNewPassword(''); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Reset password</button><button type="button" onClick={() => toggleUserActive(person)} disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40">{person.isActive === false ? 'Activate' : 'Disable'}</button></div>}</td>
         </tr>;
       })}{!users.length && <tr><td colSpan="6" className="px-5 py-10 text-center text-slate-500">No user accounts found.</td></tr>}</tbody></table></div>
       <PaginationControls {...userPagination} onPageChange={userPagination.setPage} />

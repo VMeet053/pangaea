@@ -31,6 +31,13 @@ def get_branches(current_user=Depends(get_current_user)):
 
     if role == "CEO":
         cursor = db.branches.find().sort("country", 1)
+    elif current_user.get("assignedBranchIds"):
+        assigned_ids = []
+        for value in current_user["assignedBranchIds"]:
+            assigned_ids.append(value)
+            if ObjectId.is_valid(value):
+                assigned_ids.append(ObjectId(value))
+        cursor = db.branches.find({"_id": {"$in": assigned_ids}, "isDeleted": {"$ne": True}}).sort("name", 1)
     elif role == "DIRECTOR":
         branch_id = current_user.get("assignedBranchId", current_user.get("branchId"))
         if branch_id:
@@ -136,7 +143,10 @@ def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Branch not found")
 
     # Safety check: do not delete if users are assigned to this branch
-    assigned_users = db.users.count_documents({"branchId": {"$in": [oid, str(oid)]}})
+    assigned_users = db.users.count_documents({"$or": [
+        {"branchId": {"$in": [oid, str(oid)]}},
+        {"branchIds": {"$in": [oid, str(oid)]}},
+    ]})
     if assigned_users > 0:
         raise HTTPException(
             status_code=400,
@@ -172,7 +182,10 @@ def update_branch(branch_id: str, branch: BranchCreate, current_user=Depends(get
     })
     if duplicate:
         raise HTTPException(status_code=409, detail="A branch with this name already exists in this city")
-    if doc["country"] != existing.get("country") and db.users.count_documents({"branchId": {"$in": [oid, str(oid)]}}):
+    if doc["country"] != existing.get("country") and db.users.count_documents({"$or": [
+        {"branchId": {"$in": [oid, str(oid)]}},
+        {"branchIds": {"$in": [oid, str(oid)]}},
+    ]}):
         raise HTTPException(status_code=400, detail="Reassign this branch's users before changing its country")
     doc["updatedAt"] = datetime.now(timezone.utc)
     db.branches.update_one({"_id": oid}, {"$set": doc})

@@ -196,33 +196,38 @@ def list_users(current_user=Depends(get_current_user)):
     branch_id = current_user.get("branchId")
     user_id = current_user["_id"]
 
+    def branch_conditions(value):
+        values = [str(value)]
+        try:
+            values.append(ObjectId(str(value)))
+        except Exception:
+            pass
+        return [
+            {"branchId": {"$in": values}},
+            {"branchIds": {"$in": values}},
+        ]
+
     if role == "CEO":
         active_branch_id = current_user.get("activeBranchId")
-        query = {"branchId": {"$in": [ObjectId(str(active_branch_id)), str(active_branch_id)]}} if active_branch_id else {}
+        query = {"$or": branch_conditions(active_branch_id)} if active_branch_id else {}
     elif role == "DIRECTOR" and branch_id:
-        query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
     elif role == "DIRECTOR":
         # Preserve the legacy director fallback, including profiles without a
         # country value.
         query = {"$or": [{"country": current_user.get("country")}, {"_id": user_id}]}
     elif role == "HR" and branch_id:
-        query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
     elif role == "HR" and current_user.get("country"):
         query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     elif role == "HR":
         query = {}
     elif role in ("BRANCH_ADMIN", "ADMIN") and branch_id:
-        try:
-            query = {"$or": [{"branchId": ObjectId(branch_id)}, {"_id": user_id}]}
-        except Exception:
-            query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
     elif role in ("BRANCH_ADMIN", "ADMIN"):
         return [_serialize(current_user)]
     elif branch_id:
-        try:
-            query = {"$or": [{"branchId": ObjectId(branch_id)}, {"_id": user_id}]}
-        except Exception:
-            query = {"$or": [{"branchId": branch_id}, {"_id": user_id}]}
+        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
     elif current_user.get("country"):
         query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     else:

@@ -55,6 +55,16 @@ def get_current_user(request: Request):
         user["systemRole"] = "MASTER_ADMIN"
         user["role"] = "CEO"
 
+    stored_branch_ids = user.get("branchIds") or []
+    if not isinstance(stored_branch_ids, (list, tuple, set)):
+        stored_branch_ids = []
+    if not stored_branch_ids and user.get("branchId"):
+        stored_branch_ids = [user["branchId"]]
+    assigned_branch_ids = list(dict.fromkeys(str(value) for value in stored_branch_ids if value))
+    assigned_branch_id = user.get("branchId")
+    user["assignedBranchId"] = assigned_branch_id
+    user["assignedBranchIds"] = assigned_branch_ids
+
     requested_branch_id = str(request.headers.get("X-Active-Branch") or "").strip()
     if requested_branch_id:
         if not ObjectId.is_valid(requested_branch_id):
@@ -63,10 +73,9 @@ def get_current_user(request: Request):
         if not active_branch:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The selected branch is no longer available.")
 
-        assigned_branch_id = user.get("branchId")
         is_ceo = user.get("role") == "CEO"
-        if assigned_branch_id:
-            allowed_branch = str(assigned_branch_id) == requested_branch_id
+        if assigned_branch_ids:
+            allowed_branch = requested_branch_id in assigned_branch_ids
         elif is_ceo:
             allowed_branch = True
         else:
@@ -80,9 +89,9 @@ def get_current_user(request: Request):
 
         # Keep the stored assignment separate while allowing existing branch-aware
         # routes to read the effective branch for this request.
-        user["assignedBranchId"] = assigned_branch_id
         user["activeBranchId"] = active_branch["_id"]
         user["branchId"] = active_branch["_id"]
+        user["country"] = active_branch.get("country") or user.get("country")
 
     enforce_request_permission(request, user)
 
