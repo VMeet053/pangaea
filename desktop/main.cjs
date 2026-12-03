@@ -23,6 +23,7 @@ let authenticatedUser = null;
 let authenticationPoll;
 let captureTimer;
 let captureInProgress = false;
+let useRemoteUi = false;
 
 app.setAppUserModelId(APP_ID);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -263,7 +264,7 @@ function startAuthenticationPolling() {
   poll();
 }
 
-function serveFile(request, response, requestedPath) {
+function serveBundledFile(request, response, requestedPath) {
   let pathname;
   try {
     pathname = decodeURIComponent(new URL(requestedPath, 'http://127.0.0.1').pathname);
@@ -296,6 +297,172 @@ function serveFile(request, response, requestedPath) {
     'x-content-type-options': 'nosniff',
   });
   fs.createReadStream(selectedPath).pipe(response);
+}
+
+function remoteUiVersion() {
+  return new Promise(resolve => {
+    const request = https.get(`${CRM_URL}/desktop-version.json`, {
+      headers: { accept: 'application/json', 'cache-control': 'no-cache', 'accept-encoding': 'identity' },
+    }, response => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', chunk => {
+        body += chunk;
+        if (body.length > 4096) response.destroy(new Error('Desktop version manifest is too large.'));
+      });
+      response.on('end', () => {
+        if (response.statusCode !== 200) return resolve(null);
+        try {
+          const version = JSON.parse(body).version;
+          resolve(typeof version === 'string' && /^[a-f0-9]{20}$/i.test(version) ? version : null);
+        } catch {
+          resolve(null);
+        }
+      });
+      response.on('error', () => resolve(null));
+    });
+    request.setTimeout(8000, () => request.destroy(new Error('Desktop version check timed out.')));
+    request.on('error', () => resolve(null));
+  });
+}
+
+function bundledUiVersion() {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(WEB_ROOT, 'desktop-version.json'), 'utf8'));
+    return typeof manifest.version === 'string' ? manifest.version : null;
+  } catch {
+    return null;
+  }
+}
+
+function acceptedRemoteUiVersion() {
+  try {
+    const settingsPath = path.join(app.getPath('userData'), 'desktop-ui-update.json');
+    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    return typeof settings.acceptedVersion === 'string' ? settings.acceptedVersion : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveAcceptedRemoteUiVersion(version) {
+  const settingsPath = path.join(app.getPath('userData'), 'desktop-ui-update.json');
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify({ acceptedVersion: version }), 'utf8');
+}
+
+async function checkForDesktopUiUpdate() {
+  if (!app.isPackaged || !mainWindow) return;
+  const latestVersion = await remoteUiVersion();
+  if (!latestVersion) return;
+
+  const localVersion = bundledUiVersion();
+  const acceptedVersion = acceptedRemoteUiVersion();
+  if (latestVersion === acceptedVersion) {
+    useRemoteUi = true;
+    return;
+  }
+  if (latestVersion === localVersion) return;
+
+  useRemoteUi = false;
+  const choice = await dialog.showMessageBox(mainWindow, {
+    type: 'info',
+    title: 'CRM update available',
+    message: 'A new CRM version is available.',
+    detail: 'Update now to load the latest CRM from the server. You can choose Later and update the next time you open the app.',
+    buttons: ['Update now', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (choice.response !== 0) return;
+
+  try {
+    useRemoteUi = true;
+    await session.defaultSession.clearCache();
+    if (mainWindow && !mainWindow.isDestroyed()) await mainWindow.loadURL(`${appOrigin}/login`);
+    saveAcceptedRemoteUiVersion(latestVersion);
+  } catch (error) {
+    useRemoteUi = false;
+    console.warn('Could not activate the CRM server update:', error.message);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.loadURL(`${appOrigin}/login`).catch(() => {});
+      await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: 'Update could not be applied',
+        message: 'The latest CRM could not be loaded. The app will continue with its installed version.',
+        buttons: ['OK'],
+        noLink: true,
+      });
+    }
+  }
+}
+
+function serveRemoteUiFile(request, response, requestedPath, fallback) {
+  const upstreamPath = new URL(requestedPath, CRM_URL);
+  if (upstreamPath.origin !== CRM_URL || !['GET', 'HEAD'].includes(request.method)) {
+    fallback();
+    return;
+  }
+
+  const upstream = https.request({
+    hostname: CRM_HOST,
+    port: 443,
+    method: request.method,
+    path: `${upstreamPath.pathname}${upstreamPath.search}`,
+    headers: {
+      accept: request.headers.accept || '*/*',
+      'accept-encoding': 'identity',
+      'user-agent': request.headers['user-agent'] || 'Pangaea-Pathways-CRM-Desktop',
+    },
+  }, upstreamResponse => {
+    const headers = removeHopByHopHeaders(upstreamResponse.headers);
+    const location = headers.location;
+    if (typeof location === 'string') {
+      try {
+        const redirect = new URL(location, CRM_URL);
+        if (redirect.origin === CRM_URL) headers.location = `${appOrigin}${redirect.pathname}${redirect.search}${redirect.hash}`;
+      } catch {}
+    }
+    if (!headers['x-content-type-options']) headers['x-content-type-options'] = 'nosniff';
+    response.writeHead(upstreamResponse.statusCode || 502, headers);
+    if (request.method === 'HEAD') {
+      upstreamResponse.resume();
+      response.end();
+    } else {
+      upstreamResponse.pipe(response);
+    }
+  });
+
+  upstream.setTimeout(120000, () => upstream.destroy(new Error('CRM UI request timed out.')));
+  upstream.on('error', error => {
+    if (response.headersSent) {
+      response.destroy(error);
+      return;
+    }
+    console.warn('Could not load the CRM UI from the server:', error.message);
+    fallback();
+  });
+  response.on('close', () => {
+    if (!response.writableEnded) upstream.destroy();
+  });
+  upstream.end();
+}
+
+function serveFile(request, response, requestedPath) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(requestedPath, 'http://127.0.0.1').pathname);
+  } catch {
+    response.writeHead(400).end('Bad request');
+    return;
+  }
+
+  if (useRemoteUi && app.isPackaged && !pathname.startsWith('/desktop-monitoring/')) {
+    serveRemoteUiFile(request, response, requestedPath, () => serveBundledFile(request, response, requestedPath));
+    return;
+  }
+  serveBundledFile(request, response, requestedPath);
 }
 
 function startAppServer() {
@@ -525,6 +692,7 @@ app.whenReady().then(async () => {
 
   createMainWindow();
   startAuthenticationPolling();
+  checkForDesktopUiUpdate().catch(error => console.warn('CRM update check failed:', error.message));
   app.on('activate', () => {
     showMainWindow();
   });
