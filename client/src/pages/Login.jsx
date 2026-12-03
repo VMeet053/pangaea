@@ -66,7 +66,7 @@ export default function Login() {
             }
         } catch (err) {
             const status = err.response?.status;
-            const rawDetail = err.response?.data?.detail;
+            const rawDetail = err.response?.data?.detail || err.response?.data?.error;
             const detailText = parseErrorDetail(rawDetail);
             const network = err.message && !err.response ? ` (${err.message})` : '';
             const final = detailText

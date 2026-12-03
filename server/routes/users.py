@@ -12,9 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from bson import ObjectId
 from bson.errors import InvalidId
 from utils.db import db
-from middleware.auth import get_current_user
+from middleware.auth import get_current_user, get_lead_scope_query
 from utils.trash import archive_record
-from utils.permissions import get_lead_scope_query
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
