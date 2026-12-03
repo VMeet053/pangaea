@@ -380,7 +380,7 @@ export default function MasterAdmin() {
       </aside>
     </div>}
 
-    {activeTab === 'users' && showCreateForm && <form onSubmit={createAccount} className="max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+    {activeTab === 'users' && showCreateForm && <form onSubmit={createAccount} className="mx-auto w-full max-w-4xl space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
       <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold text-slate-900">Create login</h2><p className="mt-1 text-sm text-slate-500">Set the employee’s email and password, then assign a saved access role.</p></div><button type="button" onClick={() => setShowCreateForm(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button></div>
       {canCreateMasterAdmin && accountForm.roleId === FULL_ACCESS_ROLE_ID && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">This creates a separate CEO-level full-access login. The existing CEO account stays unchanged.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
