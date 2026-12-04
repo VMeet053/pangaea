@@ -182,6 +182,16 @@ const formatRelatedLeadOption = relatedLead => {
   return [label, ...details, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
 };
 
+const isStudentVisaService = option => {
+  const serviceType = String(option?.serviceType || option?.preferredVisa || '').trim().toLowerCase();
+  const label = formatRelatedLeadOption(option).trim().toLowerCase();
+  return serviceType === 'student'
+    || serviceType.includes('student visa')
+    || serviceType.includes('study visa')
+    || label.startsWith('student visa')
+    || label.startsWith('study visa');
+};
+
 const formatCompactRelatedLeadOption = relatedLead => {
   const fullLabel = formatRelatedLeadOption(relatedLead);
   const leadCode = String(relatedLead.leadCode || '').trim();
@@ -226,6 +236,7 @@ export default function LeadDetail() {
     ? relatedServiceOptions.find(option => option.id === id && option.serviceIndex === requestedServiceIndex)
     : null)
     || (legacyTraWorkspace ? relatedServiceOptions.find(option => option.id === id && isRelatedServiceTra(option)) : null)
+    || relatedServiceOptions.find(option => option.id === id && isStudentVisaService(option))
     || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === -1)
     || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === 0)
     || relatedServiceOptions.find(option => option.id === id);
