@@ -26,7 +26,7 @@ export const ACCESS_MODULES = [
   { key: 'tasks', label: 'Tasks', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
   { key: 'announcements', label: 'Announcements', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'hr', label: 'HR Management', actions: ['entry', 'edit', 'delete', 'list'] },
-  { key: 'agreements', label: 'Agreements', actions: ['entry', 'edit', 'delete', 'list'] },
+  { key: 'agreements', label: 'Agreements', actions: ['entry', 'edit', 'delete', 'list', 'payment'] },
   { key: 'documents', label: 'Documents', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'branches', label: 'Branches', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'team', label: 'Users & Team', actions: ['entry', 'edit', 'delete', 'list'] },

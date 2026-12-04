@@ -27,7 +27,7 @@ MODULE_ACTIONS = {
     "tasks": ("entry", "edit", "delete", "list", "reminder"),
     "announcements": ("entry", "edit", "delete", "list"),
     "hr": ("entry", "edit", "delete", "list"),
-    "agreements": ("entry", "edit", "delete", "list"),
+    "agreements": ("entry", "edit", "delete", "list", "payment"),
     "documents": ("entry", "edit", "delete", "list"),
     "branches": ("entry", "edit", "delete", "list"),
     "team": ("entry", "edit", "delete", "list"),
