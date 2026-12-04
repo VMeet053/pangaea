@@ -283,6 +283,7 @@ export default function Layout() {
       name: 'Useful Links',
       path: '/useful-links',
       icon: Link2,
+      module: 'useful_links',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {

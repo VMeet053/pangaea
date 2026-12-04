@@ -13,6 +13,7 @@ export const ACCESS_MODULES = [
   { key: 'immigration', label: 'Immigration Pipeline', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'appointments', label: 'Appointments', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
   { key: 'client_portal', label: 'Client Portal', actions: ['entry', 'edit', 'list'] },
+  { key: 'useful_links', label: 'Useful Links', actions: ['list'] },
   { key: 'admissions', label: 'Admissions', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'passport_expiry', label: 'Passport Expiry', actions: ['list', 'reminder'] },
   { key: 'visa_expiry', label: 'Visa Expiry', actions: ['list', 'reminder'] },
@@ -79,6 +80,7 @@ export function pagePermission(pathname, search = '') {
   if (path === '/immigration') return { module: 'immigration', action: 'list' };
   if (path === '/appointments') return { module: 'appointments', action: 'list' };
   if (path === '/client-portal') return { module: 'client_portal', action: 'list' };
+  if (path === '/useful-links') return { module: 'useful_links', action: 'list' };
   if (path === '/passport-expiry') return { module: 'passport_expiry', action: 'list' };
   if (path === '/visa-expiry') return { module: 'visa_expiry', action: 'list' };
   if (path === '/skill-assessment' || path.startsWith('/skill-assessment/')) return { module: 'skill_assessment', action: 'list' };

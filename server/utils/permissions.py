@@ -14,6 +14,7 @@ MODULE_ACTIONS = {
     "immigration": ("entry", "edit", "delete", "list"),
     "appointments": ("entry", "edit", "delete", "list", "reminder"),
     "client_portal": ("entry", "edit", "list"),
+    "useful_links": ("list",),
     "admissions": ("entry", "edit", "delete", "list", "reminder", "payment"),
     "passport_expiry": ("list", "reminder"),
     "visa_expiry": ("list", "reminder"),
