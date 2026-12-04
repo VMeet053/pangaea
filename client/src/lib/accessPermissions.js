@@ -14,6 +14,7 @@ export const ACCESS_MODULES = [
   { key: 'appointments', label: 'Appointments', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
   { key: 'client_portal', label: 'Client Portal', actions: ['entry', 'edit', 'list'] },
   { key: 'useful_links', label: 'Useful Links', actions: ['list'] },
+  { key: 'imp_forms', label: 'IMP FORMS', actions: ['entry', 'edit', 'list'] },
   { key: 'admissions', label: 'Admissions', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'passport_expiry', label: 'Passport Expiry', actions: ['list', 'reminder'] },
   { key: 'visa_expiry', label: 'Visa Expiry', actions: ['list', 'reminder'] },
@@ -64,7 +65,8 @@ export function hasPermission(user, module, action = 'list') {
 export function pagePermission(pathname, search = '') {
   const path = String(pathname || '/').replace(/\/$/, '') || '/';
   const params = new URLSearchParams(search);
-  if (path === '/profile' || path === '/access-control' || path === '/create-account') return null;
+  if (path === '/profile' || path === '/access-control') return null;
+  if (path === '/create-account') return { module: 'team', action: 'entry' };
   if (path === '/' || path === '/dashboard') return { module: 'dashboard', action: 'list' };
   const leadModule = ['leads', 'admissions', 'skill_assessment', 'tra'].includes(params.get('module'))
     ? params.get('module')
@@ -81,6 +83,7 @@ export function pagePermission(pathname, search = '') {
   if (path === '/appointments') return { module: 'appointments', action: 'list' };
   if (path === '/client-portal') return { module: 'client_portal', action: 'list' };
   if (path === '/useful-links') return { module: 'useful_links', action: 'list' };
+  if (path === '/imp-forms' || path.startsWith('/imp-forms/')) return { module: 'imp_forms', action: 'list' };
   if (path === '/passport-expiry') return { module: 'passport_expiry', action: 'list' };
   if (path === '/visa-expiry') return { module: 'visa_expiry', action: 'list' };
   if (path === '/skill-assessment' || path.startsWith('/skill-assessment/')) return { module: 'skill_assessment', action: 'list' };

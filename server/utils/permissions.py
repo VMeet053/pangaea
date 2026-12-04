@@ -15,6 +15,7 @@ MODULE_ACTIONS = {
     "appointments": ("entry", "edit", "delete", "list", "reminder"),
     "client_portal": ("entry", "edit", "list"),
     "useful_links": ("list",),
+    "imp_forms": ("entry", "edit", "list"),
     "admissions": ("entry", "edit", "delete", "list", "reminder", "payment"),
     "passport_expiry": ("list", "reminder"),
     "visa_expiry": ("list", "reminder"),
@@ -221,6 +222,8 @@ def required_permissions(request: Request):
         return [("agreements", _method_action(method, path))]
     if path.startswith("/api/leads"):
         action = _method_action(method, path)
+        if path == "/api/leads" and request.query_params.get("view") == "email-lookup":
+            return [("imp_forms", "list")]
         if "/expiry-alerts/passport" in path:
             return [("passport_expiry", action)]
         if "/expiry-alerts/visa" in path:
@@ -240,7 +243,9 @@ def required_permissions(request: Request):
             return [("admissions", action)]
         return [("leads", action)]
 
-    if path.startswith("/api/lead-forms") or path.startswith("/api/client-leads"):
+    if path.startswith("/api/lead-forms"):
+        return [("imp_forms", _method_action(method, path))]
+    if path.startswith("/api/client-leads"):
         return [("leads", _method_action(method, path))]
 
     if path == "/api/immigration/search":

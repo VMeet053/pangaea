@@ -290,6 +290,7 @@ export default function Layout() {
       name: 'IMP FORMS',
       path: '/imp-forms',
       icon: FileText,
+      module: 'imp_forms',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
@@ -345,6 +346,8 @@ export default function Layout() {
       name: 'Create Account',
       path: '/create-account',
       icon: UserPlus,
+      module: 'team',
+      permissionAction: 'entry',
       roles: ['CEO', 'DIRECTOR'],
     },
     {
@@ -381,8 +384,9 @@ export default function Layout() {
     : allNavItems.filter(item => {
       if (item.masterAdminOnly) return false;
       const roleAllows = item.roles.includes(user?.role);
-      const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, 'list'));
-      return customRoleAllows || (roleAllows && (!item.module || hasPermission(item.module, 'list')));
+      const requiredAction = item.permissionAction || 'list';
+      const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, requiredAction));
+      return customRoleAllows || (roleAllows && (!item.module || hasPermission(item.module, requiredAction)));
     });
 
   return (
