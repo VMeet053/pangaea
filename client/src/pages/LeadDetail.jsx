@@ -101,14 +101,14 @@ const isTraLead = lead => isTraService(lead)
 
 const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLead => {
   const serviceRows = (relatedLead.services || []).filter(service => service && (typeof service === 'object' || typeof service === 'string'));
-  const rows = serviceRows.length ? serviceRows : [relatedLead];
-  return rows.map((service, serviceIndex) => {
+  const leadId = relatedLead.id || relatedLead._id;
+  const mapService = (service, serviceIndex) => {
     const serviceRow = typeof service === 'string' ? { serviceType: service } : service;
     const isPrimaryService = serviceIndex === 0;
-    const merged = {
+    return {
       ...relatedLead,
       ...serviceRow,
-      id: relatedLead.id || relatedLead._id,
+      id: leadId,
       serviceType: serviceRow.serviceType || serviceRow.preferredVisa || (isPrimaryService ? relatedLead.serviceType || relatedLead.preferredVisa : '') || '',
       preferredVisa: serviceRow.preferredVisa || (isPrimaryService ? relatedLead.preferredVisa : '') || '',
       productLine: serviceRow.productLine || (isPrimaryService ? relatedLead.productLine : '') || '',
@@ -120,10 +120,35 @@ const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLea
       admissionCountry: serviceRow.admissionCountry || (isPrimaryService ? relatedLead.admissionCountry : '') || '',
       workPermitType: serviceRow.workPermitType || (isPrimaryService ? relatedLead.workPermitType : '') || '',
       serviceIndex,
-      optionKey: `${relatedLead.id || relatedLead._id}:${serviceIndex}`,
+      optionKey: `${leadId}:${serviceIndex}`,
     };
-    return merged;
-  });
+  };
+
+  if (!serviceRows.length) return [mapService(relatedLead, 0)];
+
+  const serviceOptions = serviceRows.map(mapService);
+  const hasLeadService = [
+    relatedLead.serviceType,
+    relatedLead.preferredVisa,
+    relatedLead.skillsAssessmentBody,
+    relatedLead.assessmentBody,
+    relatedLead.mainAssessment,
+    relatedLead.admissionCourse,
+    relatedLead.courseName,
+    relatedLead.englishExam,
+    relatedLead.customServiceName,
+  ].some(value => String(value || '').trim());
+  if (!hasLeadService) return serviceOptions;
+
+  const primaryService = {
+    ...relatedLead,
+    id: leadId,
+    serviceIndex: -1,
+    optionKey: `${leadId}:primary`,
+  };
+  const primaryLabel = formatRelatedLeadOption(primaryService).trim().toLowerCase();
+  const primaryAlreadyListed = serviceOptions.some(option => formatRelatedLeadOption(option).trim().toLowerCase() === primaryLabel);
+  return primaryAlreadyListed ? serviceOptions : [primaryService, ...serviceOptions];
 });
 
 const formatRelatedLeadOption = relatedLead => {
@@ -152,15 +177,19 @@ const formatRelatedLeadOption = relatedLead => {
   return [label, ...details, relatedLead.fullName, relatedLead.leadCode].filter(Boolean).join(' · ');
 };
 
-const getUniqueRelatedServiceOptions = options => {
-  const seenLabels = new Set();
-  return options.filter(option => {
-    const label = formatRelatedLeadOption(option).trim().toLowerCase();
-    if (seenLabels.has(label)) return false;
-    seenLabels.add(label);
-    return true;
-  });
+const formatCompactRelatedLeadOption = relatedLead => {
+  const fullLabel = formatRelatedLeadOption(relatedLead);
+  const leadCode = String(relatedLead.leadCode || '').trim();
+  if (!leadCode) return fullLabel;
+  const segments = fullLabel.split(' · ');
+  const clientName = String(relatedLead.fullName || '').trim();
+  const withoutClientName = clientName ? segments.filter((segment, index) => !(index === segments.length - 2 && segment === clientName)) : segments;
+  return withoutClientName.join(' · ');
 };
+
+const isRelatedServiceTra = option => isTraAssessmentBody(
+  option?.skillsAssessmentBody || option?.assessmentBody || option?.mainAssessment
+) || String(option?.serviceType || option?.preferredVisa || '').trim().toUpperCase() === 'TRA';
 
 export default function LeadDetail() {
   const { id } = useParams();
@@ -179,15 +208,20 @@ export default function LeadDetail() {
   const [lead, setLead] = useState(null);
   const hasTraService = isTraLead(lead);
   const manualAgreementFlow = requiresManualAgreementSignatures(lead);
-  const showTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' && hasTraService;
   const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
-  const relatedServiceOptions = getUniqueRelatedServiceOptions(getRelatedServiceOptions(relatedLeadRows));
+  const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
-  const selectedRelatedService = relatedServiceOptions.find(option => option.id === id && (
-    Number.isInteger(requestedServiceIndex)
-      ? option.serviceIndex === requestedServiceIndex
-      : option.serviceIndex === 0
-  )) || relatedServiceOptions.find(option => option.id === id);
+  const legacyTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' || serviceView === 'TRA';
+  const selectedRelatedService = (Number.isInteger(requestedServiceIndex)
+    ? relatedServiceOptions.find(option => option.id === id && option.serviceIndex === requestedServiceIndex)
+    : null)
+    || (legacyTraWorkspace ? relatedServiceOptions.find(option => option.id === id && isRelatedServiceTra(option)) : null)
+    || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === -1)
+    || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === 0)
+    || relatedServiceOptions.find(option => option.id === id);
+  const showTraWorkspace = selectedRelatedService
+    ? isRelatedServiceTra(selectedRelatedService)
+    : legacyTraWorkspace && hasTraService;
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -1471,23 +1505,9 @@ export default function LeadDetail() {
               <h2 className="min-w-0 max-w-full break-words text-xl sm:text-2xl font-black text-slate-800 uppercase tracking-tight">
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
-              {lead.services?.length > 1 && hasTraService ? (
-                <select
-                  aria-label="Lead service view"
-                  value={showTraWorkspace ? 'TRA' : 'GENERAL'}
-                  onChange={event => navigate(event.target.value === 'TRA'
-                    ? `/leads/${id}?serviceType=TRA&workspace=TRA`
-                    : `/leads/${id}?serviceType=GENERAL`)}
-                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold uppercase text-indigo-700"
-                >
-                  <option value="GENERAL">Client / other services</option>
-                  <option value="TRA">TRA workspace</option>
-                </select>
-              ) : (
-                <span className="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-700 py-0.5 px-2 rounded uppercase">
-                  {lead.services?.length > 1 ? `${lead.services.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
-                </span>
-              )}
+              <span className="rounded border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-xs font-bold uppercase text-indigo-700">
+                {relatedServiceOptions.length > 1 ? `${relatedServiceOptions.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
+              </span>
             </div>
 
             <div className="text-xs text-slate-500 font-bold mt-1 text-indigo-700/80">
@@ -1514,20 +1534,21 @@ export default function LeadDetail() {
         <div className="w-full min-w-0 xl:w-[360px] xl:max-w-[38%] xl:self-center">
           <select
             aria-label="Select a client service"
+            title={selectedRelatedService ? formatRelatedLeadOption(selectedRelatedService) : 'Select a client service'}
             value={selectedRelatedService?.optionKey || ''}
             onChange={event => {
               const option = relatedServiceOptions.find(item => item.optionKey === event.target.value);
               if (!option) return;
-              const serviceType = String(option.serviceType || option.preferredVisa || '').toLowerCase();
-              const isTra = isTraAssessmentBody(option.skillsAssessmentBody) || serviceType === 'tra';
-              if (isTra) navigate(`/leads/${option.id}?serviceType=TRA&serviceIndex=${option.serviceIndex}`);
-              else navigate(`/leads/${option.id}?serviceType=GENERAL&serviceIndex=${option.serviceIndex}`);
+              const isTra = isRelatedServiceTra(option);
+              const params = new URLSearchParams({ serviceType: isTra ? 'TRA' : 'GENERAL', serviceIndex: String(option.serviceIndex) });
+              if (isTra) params.set('workspace', 'TRA');
+              navigate(`/leads/${option.id}?${params.toString()}`);
             }}
-            className="w-full max-w-full min-w-0 text-xs font-bold py-2 px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
+            className="w-full max-w-full min-w-0 text-[11px] sm:text-xs font-bold py-2 px-2 sm:px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
             {relatedServiceOptions.map(option => (
-              <option key={option.optionKey} value={option.optionKey}>
-                {formatRelatedLeadOption(option)}
+              <option key={option.optionKey} value={option.optionKey} title={formatRelatedLeadOption(option)}>
+                {formatCompactRelatedLeadOption(option)}
               </option>
             ))}
           </select>
