@@ -394,6 +394,27 @@ def create_access_user(payload: AccessUserCreate, current_user=Depends(get_curre
     return {"message": "Account created with the selected access role.", "userId": str(result.inserted_id)}
 
 
+@router.delete("/users/{user_id}")
+def delete_access_user(user_id: str, current_user=Depends(get_current_user)):
+    _require_master_admin(current_user)
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    target_id = ObjectId(user_id)
+    target = db.users.find_one({"_id": target_id})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if target_id == current_user["_id"]:
+        raise HTTPException(status_code=400, detail="You cannot delete your own login.")
+    if target.get("role") in {"CEO", "MASTER_ADMIN"} or target.get("systemRole") == "MASTER_ADMIN":
+        raise HTTPException(status_code=403, detail="System administrator accounts cannot be deleted here.")
+
+    db.users.delete_one({"_id": target_id})
+    # Remove only a role template explicitly owned by this user; shared templates remain intact.
+    db.accessRoles.delete_many({"ownerUserId": target_id})
+    return {"message": "User login deleted. Related CRM records were retained."}
+
+
 @router.patch("/users/{user_id}")
 def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Depends(get_current_user)):
     _require_master_admin(current_user)
