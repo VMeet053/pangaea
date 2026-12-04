@@ -3,6 +3,7 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BellRing, CalendarClock, Check, X } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import { hasPermission } from '../lib/accessPermissions';
 
 const POLL_MS = 5 * 60 * 1000;
 const DISMISSED_KEY = 'pangaea-eoi-alerts-dismissed';
@@ -12,7 +13,9 @@ export default function EoiAlertReminder() {
   const navigate = useNavigate();
   const [alert, setAlert] = useState(null);
   const [busy, setBusy] = useState(false);
-  const canView = ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'].includes(user?.role);
+  const canView = user?.accessRoleId
+    ? hasPermission(user, 'eoi', 'list')
+    : ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'].includes(user?.role);
 
   const checkAlerts = useCallback(async () => {
     if (!canView) return;

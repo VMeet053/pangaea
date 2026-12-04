@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { BellRing, CalendarDays, Clock, Video, Phone, MapPin, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../lib/AuthContext';
+import { hasPermission } from '../lib/accessPermissions';
 
 const CHECK_INTERVAL_MS = 60 * 1000;
 const REMINDER_STORAGE_KEY = 'pangaea-appointment-reminders';
@@ -22,10 +24,13 @@ const channelIcon = (type) => {
 };
 
 export default function AppointmentReminder() {
+  const { user } = useAuth();
   const [reminders, setReminders] = useState([]);
   const navigate = useNavigate();
+  const canCheckAppointments = hasPermission(user, 'appointments', 'list') || hasPermission(user, 'appointments', 'reminder');
 
   useEffect(() => {
+    if (!user?._id || !canCheckAppointments) return undefined;
     let active = true;
     const checkAppointments = async () => {
       try {
@@ -57,7 +62,7 @@ export default function AppointmentReminder() {
     checkAppointments();
     const intervalId = window.setInterval(checkAppointments, CHECK_INTERVAL_MS);
     return () => { active = false; window.clearInterval(intervalId); };
-  }, []);
+  }, [canCheckAppointments, user?._id]);
 
   const appointment = reminders[0];
   if (!appointment) return null;

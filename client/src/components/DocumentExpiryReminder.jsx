@@ -3,6 +3,7 @@ import axios from 'axios';
 import { BellRing, CalendarDays, FileText, Plane, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
+import { hasPermission } from '../lib/accessPermissions';
 
 const dailyKey = userId => `pangaea-document-expiry-reminder:${userId}`;
 const localDayKey = () => {
@@ -19,7 +20,12 @@ export default function DocumentExpiryReminder() {
 
   useEffect(() => {
     const allowedRoles = ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'];
-    if (!user?._id || !allowedRoles.includes(user.role)) return undefined;
+    const canCheckExpiry = module => user?.accessRoleId
+      ? hasPermission(user, module, 'list') || hasPermission(user, module, 'reminder')
+      : allowedRoles.includes(user?.role);
+    const canCheckPassport = canCheckExpiry('passport_expiry');
+    const canCheckVisa = canCheckExpiry('visa_expiry');
+    if (!user?._id || (!canCheckPassport && !canCheckVisa)) return undefined;
     let active = true;
     const key = dailyKey(user._id);
     const today = localDayKey();
@@ -31,8 +37,8 @@ export default function DocumentExpiryReminder() {
 
     const loadReminders = async () => {
       const responses = await Promise.allSettled([
-        axios.get('/api/leads/expiry-alerts/passport'),
-        axios.get('/api/leads/expiry-alerts/visa'),
+        canCheckPassport ? axios.get('/api/leads/expiry-alerts/passport') : Promise.resolve({ data: [] }),
+        canCheckVisa ? axios.get('/api/leads/expiry-alerts/visa') : Promise.resolve({ data: [] }),
       ]);
       if (!active) return;
       const passports = responses[0].status === 'fulfilled' ? responses[0].value.data || [] : [];
@@ -44,7 +50,7 @@ export default function DocumentExpiryReminder() {
 
     loadReminders().catch(() => {});
     return () => { active = false; };
-  }, [user?._id, user?.role]);
+  }, [user?._id, user?.role, user?.accessRoleId, user?.permissions]);
 
   if (!reminder) return null;
   const dismiss = () => setReminder(null);

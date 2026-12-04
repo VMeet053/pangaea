@@ -59,10 +59,11 @@ def _serialize(user: dict, include_profile_photo: bool = False) -> dict:
     if not include_profile_photo:
         user.pop("profilePhoto", None)
         user.pop("profilePhotoUpdatedAt", None)
-    if user.get("branchId"):
-        user["branchId"] = str(user["branchId"])
-    if user.get("createdBy"):
-        user["createdBy"] = str(user["createdBy"])
+    for field in ("branchId", "activeBranchId", "assignedBranchId", "accessRoleId", "createdBy"):
+        if user.get(field):
+            user[field] = str(user[field])
+    if user.get("assignedBranchIds"):
+        user["assignedBranchIds"] = [str(branch_id) for branch_id in user["assignedBranchIds"]]
     return user
 
 
@@ -115,9 +116,14 @@ def get_my_profile(current_user=Depends(get_current_user)):
     photo_fields = db.users.find_one({"_id": current_user["_id"]}, {"profilePhoto": 1}) or {}
     if photo_fields.get("profilePhoto"):
         user["profilePhoto"] = photo_fields["profilePhoto"]
+    branch_id = user.get("branchId")
     user = _serialize(user, include_profile_photo=True)
-    if user.get("branchId"):
-        branch = db.branches.find_one({"_id": ObjectId(user["branchId"])})
+    if branch_id:
+        try:
+            branch_object_id = branch_id if isinstance(branch_id, ObjectId) else ObjectId(str(branch_id))
+        except (InvalidId, TypeError, ValueError):
+            branch_object_id = None
+        branch = db.branches.find_one({"_id": branch_object_id}) if branch_object_id else None
         user["branchName"] = branch["name"] if branch else "Unknown"
     return user
 

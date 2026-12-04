@@ -220,14 +220,16 @@ def required_permissions(request: Request):
         return None
     if path.startswith("/api/agreements") or path.startswith("/api/digio"):
         return [("agreements", _method_action(method, path))]
+    if path == "/api/appointments/me":
+        return [("appointments", "list"), ("appointments", "reminder")]
     if path.startswith("/api/leads"):
         action = _method_action(method, path)
         if path == "/api/leads" and request.query_params.get("view") == "email-lookup":
             return [("imp_forms", "list")]
         if "/expiry-alerts/passport" in path:
-            return [("passport_expiry", action)]
+            return [("passport_expiry", "list"), ("passport_expiry", "reminder")]
         if "/expiry-alerts/visa" in path:
-            return [("visa_expiry", action)]
+            return [("visa_expiry", "list"), ("visa_expiry", "reminder")]
         if "/admission-services/" in path:
             return [("admissions", action)]
         if "/services/tra" in path:
