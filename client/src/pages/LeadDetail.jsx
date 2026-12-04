@@ -96,6 +96,10 @@ const emptyTraProgress = () => ({
 const isTraService = service => isTraAssessmentBody(
   service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment
 );
+const isAssessmentServiceType = value => {
+  const normalized = String(value || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  return normalized.startsWith('tra') || normalized.includes('skillassessment');
+};
 const isTraLead = lead => isTraService(lead)
   || (lead?.services || []).some(service => typeof service === 'object' && isTraService(service));
 
@@ -105,15 +109,17 @@ const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLea
   const mapService = (service, serviceIndex) => {
     const serviceRow = typeof service === 'string' ? { serviceType: service } : service;
     const isPrimaryService = serviceIndex === 0;
+    const rowServiceType = serviceRow.serviceType || serviceRow.preferredVisa || '';
+    const mayInheritAssessmentBody = isPrimaryService && (!rowServiceType || isAssessmentServiceType(rowServiceType));
     return {
       ...relatedLead,
       ...serviceRow,
       id: leadId,
-      serviceType: serviceRow.serviceType || serviceRow.preferredVisa || (isPrimaryService ? relatedLead.serviceType || relatedLead.preferredVisa : '') || '',
+      serviceType: rowServiceType || (isPrimaryService ? relatedLead.serviceType || relatedLead.preferredVisa : '') || '',
       preferredVisa: serviceRow.preferredVisa || (isPrimaryService ? relatedLead.preferredVisa : '') || '',
       productLine: serviceRow.productLine || (isPrimaryService ? relatedLead.productLine : '') || '',
       skillsAssessmentBody: serviceRow.skillsAssessmentBody || serviceRow.assessmentBody || serviceRow.mainAssessment
-        || (isPrimaryService ? relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment : '') || '',
+        || (mayInheritAssessmentBody ? relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment : '') || '',
       admissionCourse: serviceRow.admissionCourse || serviceRow.courseName || (isPrimaryService ? relatedLead.admissionCourse || relatedLead.courseName : '') || '',
       englishExam: serviceRow.englishExam || (isPrimaryService ? relatedLead.englishExam : '') || '',
       englishExamCountry: serviceRow.englishExamCountry || (isPrimaryService ? relatedLead.englishExamCountry : '') || '',
@@ -154,8 +160,7 @@ const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLea
 const formatRelatedLeadOption = relatedLead => {
   const serviceType = String(relatedLead.serviceType || relatedLead.preferredVisa || '').trim();
   const normalizedServiceType = ({ STUDENT: 'Student Visa', VISITOR: 'Visitor Visa', PR: 'PR Visa' })[serviceType.toUpperCase()] || serviceType;
-  const body = relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment || '';
-  const traService = isTraAssessmentBody(body) || serviceType.toUpperCase() === 'TRA';
+  const traService = isRelatedServiceTra({ ...relatedLead, serviceType });
   const country = String(relatedLead.productLine || '').toUpperCase();
   const countryName = ({ CANADA: 'Canada', USA: 'USA', UK: 'UK', EUROPE: 'Europe', AUSTRALIA: 'Australia' })[country]
     || String(relatedLead.productLine || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
@@ -187,9 +192,14 @@ const formatCompactRelatedLeadOption = relatedLead => {
   return withoutClientName.join(' · ');
 };
 
-const isRelatedServiceTra = option => isTraAssessmentBody(
-  option?.skillsAssessmentBody || option?.assessmentBody || option?.mainAssessment
-) || String(option?.serviceType || option?.preferredVisa || '').trim().toUpperCase() === 'TRA';
+const isRelatedServiceTra = option => {
+  const serviceType = String(option?.serviceType || option?.preferredVisa || '').trim();
+  const body = option?.skillsAssessmentBody || option?.assessmentBody || option?.mainAssessment;
+  if (!serviceType) return isTraAssessmentBody(body);
+  const normalizedType = serviceType.toLowerCase().replace(/[^a-z]/g, '');
+  if (normalizedType.startsWith('tra')) return true;
+  return normalizedType.includes('skillassessment') && isTraAssessmentBody(body);
+};
 
 export default function LeadDetail() {
   const { id } = useParams();
