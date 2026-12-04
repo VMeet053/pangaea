@@ -78,9 +78,9 @@ def user_has_permission(user: dict, module: str, action: str) -> bool:
     if is_master_admin(user):
         return True
     permissions = user.get("permissions")
-    # Users created before access roles keep their existing role-based access.
+    # Legacy users without an assigned access role retain role-based access.
     if not isinstance(permissions, dict):
-        return True
+        return not user.get("accessRoleId")
     module_permissions = permissions.get(module, {})
     if isinstance(module_permissions, (list, tuple, set)):
         return action in module_permissions

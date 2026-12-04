@@ -55,8 +55,9 @@ export function hasPermission(user, module, action = 'list') {
   if (!user) return false;
   if (hasFullCrmAccess(user)) return true;
 
-  // Existing accounts keep current role-based access until assigned an access role.
-  if (!user.accessRoleId || !user.permissions || typeof user.permissions !== 'object') return true;
+  // Existing accounts keep role-based access until an access role is assigned.
+  if (!user.accessRoleId) return true;
+  if (!user.permissions || typeof user.permissions !== 'object') return false;
   const modulePermissions = user.permissions[module];
   if (Array.isArray(modulePermissions)) return modulePermissions.includes(action);
   return Boolean(modulePermissions && typeof modulePermissions === 'object' && modulePermissions[action]);
