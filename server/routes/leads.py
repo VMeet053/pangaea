@@ -1079,6 +1079,9 @@ def _serialize_lead(lead: dict, branch_cache: dict | None = None) -> dict:
     from utils.lead_time import branch_time_zone
     if isinstance(lead.get("traProgress"), dict):
         lead["traProgress"] = _normalize_tra_progress_schema(lead["traProgress"])
+    for service in lead.get("services") or []:
+        if isinstance(service, dict) and isinstance(service.get("traProgress"), dict):
+            service["traProgress"] = _normalize_tra_progress_schema(service["traProgress"])
     if not lead.get("createdTimeZone"):
         branch_id = lead.get("branchId")
         if branch_cache is not None:
@@ -2541,6 +2544,61 @@ def update_lead(
 
 
 # ─── Remove TRA service without deleting the client lead ──────────────────────
+
+@router.patch("/{lead_id}/services/{service_index}/tra-progress")
+def update_service_tra_progress(lead_id: str, service_index: int, payload: dict, current_user=Depends(get_current_user)):
+    if not ObjectId.is_valid(lead_id):
+        raise HTTPException(status_code=400, detail="Invalid lead ID")
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    if current_user["role"] == "DIRECTOR":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            if str(lead.get("branchId")) != str(branch_id):
+                raise HTTPException(status_code=403, detail="Cannot edit leads outside your branch")
+        else:
+            branch = db.branches.find_one({"_id": lead.get("branchId")})
+            if not branch or branch.get("country") != current_user.get("country"):
+                raise HTTPException(status_code=403, detail="Cannot edit leads outside your country")
+    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN") and str(lead.get("branchId")) != str(current_user.get("branchId")):
+        raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
+
+    services = list(lead.get("services") or [])
+    if service_index < 0 or service_index >= len(services) or not isinstance(services[service_index], dict):
+        raise HTTPException(status_code=404, detail="Service not found")
+    service = services[service_index]
+    if not is_tra_lead(service):
+        raise HTTPException(status_code=400, detail="This service is not a TRA assessment service")
+    if not isinstance(payload.get("traProgress"), dict):
+        raise HTTPException(status_code=400, detail="TRA progress is required")
+
+    previous_progress = _normalize_tra_progress_schema(
+        service.get("traProgress") or (lead.get("traProgress") if service_index == 0 else {}) or {}
+    )
+    requested_progress = _normalize_tra_progress_schema(payload["traProgress"])
+    previous_stage = _current_tra_stage(previous_progress)
+    stage_order = list(TRA_STAGE_FACTORS)
+    current_stage_index = stage_order.index(previous_stage) if previous_stage else len(stage_order)
+    previous_stages = previous_progress.get("stages") or {}
+    requested_stages = requested_progress.get("stages") or {}
+    for stage_index, stage_code in enumerate(stage_order):
+        old_stage = _normalized_tra_stage(previous_progress, stage_code)
+        new_stage = _normalized_tra_stage({"stages": requested_stages}, stage_code) if stage_code in requested_stages else old_stage
+        if stage_index > current_stage_index and new_stage != old_stage:
+            raise HTTPException(status_code=400, detail=f"Complete {previous_stage} before changing {stage_code}.")
+    merged_progress = {**previous_progress, **requested_progress, "stages": {**previous_stages, **requested_stages}}
+    requested_progress["currentStage"] = _current_tra_stage(merged_progress) or previous_stage or requested_progress.get("currentStage")
+
+    services[service_index] = {**service, "traProgress": requested_progress}
+    update_fields = {"services": services, "updatedAt": datetime.now(timezone.utc)}
+    if service_index == 0:
+        update_fields["traProgress"] = requested_progress
+    db.leads.update_one({"_id": lead["_id"]}, {"$set": update_fields})
+    log_tra_activity(lead_id, current_user["_id"], f"TRA progress updated for {lead.get('fullName') or 'client'}.", "TRA_CLIENT_UPDATE")
+    return {"message": "TRA service progress updated successfully", "traProgress": requested_progress}
+
 
 def _assessment_body_from_row(service):
     if isinstance(service, str):

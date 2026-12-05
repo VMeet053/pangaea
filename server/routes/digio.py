@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 import gridfs
 from bson import ObjectId
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, Query
 from pydantic import BaseModel, Field
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.utils import ImageReader
@@ -20,7 +20,7 @@ from PIL import Image
 
 from middleware.auth import get_current_user, get_lead_scope_query
 from utils.db import db
-from routes.documents import agreement_bytes
+from routes.documents import agreement_bytes, _legacy_primary_service_index
 from utils.agreements import generate_agreement, signature_coordinates
 from utils.email_utils import send_reminder_email
 from utils.lead_email import registered_email
@@ -52,12 +52,32 @@ def _lead(lead_id, user):
     return lead
 
 
-def _document(lead, kind):
+def _service_document_query(query, service_index=None):
+    if service_index is None:
+        return query
+    service_match = {"serviceIndex": service_index}
+    lead_id = query.get("leadId")
+    lead = db.leads.find_one({"_id": lead_id}, {"services": 1, "serviceType": 1, "preferredVisa": 1, "productLine": 1}) if lead_id else None
+    if service_index == _legacy_primary_service_index(lead):
+        service_match = {"$or": [service_match, {"serviceIndex": {"$exists": False}}]}
+    return {"$and": [query, service_match]}
+
+
+def _validate_service_index(lead, service_index):
+    if service_index is None:
+        return
+    services = lead.get("services") or []
+    if service_index < -1 or (services and service_index >= len(services)) or (not services and service_index not in (-1, 0)):
+        raise HTTPException(status_code=404, detail="Service not found")
+
+
+def _document(lead, kind, service_index=None):
     if kind not in CATEGORIES:
         raise HTTPException(status_code=404, detail="Unknown agreement.")
+    _validate_service_index(lead, service_index)
     doc = db.documents.find_one(
-        {"leadId": lead["_id"], "category": CATEGORIES[kind],
-         "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}},
+        _service_document_query({"leadId": lead["_id"], "category": CATEGORIES[kind],
+         "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}}, service_index),
         sort=[("uploadedAt", -1)],
     )
     if not doc:
@@ -292,17 +312,30 @@ class PublicManualAgreementSignRequest(BaseModel):
 
 
 @router.post("/lead/{lead_id}/prepare")
-def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_user=Depends(get_current_user)):
+def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, service_index: int = Query(0, alias="serviceIndex"), current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
+    _validate_service_index(lead, service_index)
     payment_data = payment.model_dump(exclude={"regenerate"})
-    db.leads.update_one({"_id": lead["_id"]}, {"$set": payment_data})
-    data = {**lead, **payment_data}
+    services = list(lead.get("services") or [])
+    service = services[service_index] if 0 <= service_index < len(services) and isinstance(services[service_index], dict) else None
+    if services and service_index >= len(services):
+        raise HTTPException(status_code=404, detail="Service not found")
+    if service is not None:
+        services[service_index] = {**service, **payment_data}
+        update_data = {"services": services}
+        if service_index == 0:
+            update_data.update(payment_data)
+        service = services[service_index]
+    else:
+        update_data = payment_data
+    db.leads.update_one({"_id": lead["_id"]}, {"$set": update_data})
+    data = {**lead, **(service or {}), **payment_data}
     created = []
     preserved = []
     for kind, category in CATEGORIES.items():
         existing = db.documents.find_one(
-            {"leadId": lead["_id"], "category": category, "gridFsId": {"$exists": True},
-             "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}},
+            _service_document_query({"leadId": lead["_id"], "category": category, "gridFsId": {"$exists": True},
+             "sourceDigioId": {"$exists": False}, "sourceAgreementId": {"$exists": False}}, service_index),
             sort=[("uploadedAt", -1)],
         )
         manual_status = (existing or {}).get("manualSigning", {}).get("status")
@@ -317,6 +350,7 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
             "leadId": lead["_id"], "name": category, "category": category,
             "originalFileName": filename, "gridFsId": grid_id,
             "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
+            "serviceIndex": service_index,
         }
         if existing:
             update = {"$set": document}
@@ -330,9 +364,9 @@ def prepare_agreements(lead_id: str, payment: PrepareAgreementRequest, current_u
 
 
 @router.post("/lead/{lead_id}/{kind}/start")
-def start_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)):
+def start_signing(lead_id: str, kind: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
-    doc, pdf_bytes = _document(lead, kind)
+    doc, pdf_bytes = _document(lead, kind, service_index)
     client_country = _client_address_country(lead)
     if client_country and not _is_india_country(client_country):
         return {"method": "manual", "manualRequired": True, "clientCountry": client_country}
@@ -458,12 +492,12 @@ def _disable_public_cache(response):
 
 
 @router.post("/lead/{lead_id}/{kind}/manual/send-link")
-def send_manual_agreement_link(lead_id: str, kind: str, current_user=Depends(get_current_user), _rl=Depends(limiter.limit(20, 3600))):
+def send_manual_agreement_link(lead_id: str, kind: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user=Depends(get_current_user), _rl=Depends(limiter.limit(20, 3600))):
     lead = _lead(lead_id, current_user)
     client_country = _client_address_country(lead)
     if not client_country or _is_india_country(client_country):
         raise HTTPException(status_code=400, detail="Client-first manual signing is enabled for addresses outside India.")
-    base_document, pdf_bytes = _document(lead, kind)
+    base_document, pdf_bytes = _document(lead, kind, service_index)
     if not pdf_bytes.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"%PDF"):
         raise HTTPException(status_code=409, detail="Generate a valid agreement PDF before sending a signing link.")
     try:
@@ -486,8 +520,9 @@ def send_manual_agreement_link(lead_id: str, kind: str, current_user=Depends(get
     category = CATEGORIES[kind]
 
     db.documents.update_many(
-        {"leadId": lead["_id"], "category": category, "_id": {"$ne": base_document["_id"]},
+        _service_document_query({"leadId": lead["_id"], "category": category, "_id": {"$ne": base_document["_id"]},
          "manualSigning.status": {"$in": ["pending_client", "pending_owner"]}},
+         service_index),
         {"$set": {"manualSigning.status": "revoked", "manualSigning.revokedAt": now},
          "$unset": {"manualSigning.tokenHash": ""}},
     )
@@ -608,7 +643,7 @@ def save_public_manual_agreement_signature(payload: PublicManualAgreementSignReq
 
 
 @router.post("/lead/{lead_id}/{kind}/manual-sign")
-def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSignRequest, current_user=Depends(get_current_user)):
+def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSignRequest, service_index: int | None = Query(None, alias="serviceIndex"), current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
     client_country = _client_address_country(lead)
     if not client_country or _is_india_country(client_country):
@@ -616,7 +651,7 @@ def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSig
     if not payload.consultantConfirmed:
         raise HTTPException(status_code=400, detail="Confirm that you are authorised to countersign this agreement.")
 
-    base_document, _ = _document(lead, kind)
+    base_document, _ = _document(lead, kind, service_index)
     existing_signed = db.documents.find_one({"leadId": lead["_id"], "sourceAgreementId": base_document["_id"]})
     if existing_signed and existing_signed.get("gridFsId"):
         return {
@@ -649,6 +684,8 @@ def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSig
         "signedAt": datetime.now(timezone.utc),
         "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
     }
+    if base_document.get("serviceIndex") is not None:
+        signed_record["serviceIndex"] = base_document["serviceIndex"]
     signed_document_id = db.documents.insert_one(signed_record).inserted_id
 
     completed_at = datetime.now(timezone.utc)
@@ -669,9 +706,9 @@ def manually_sign_agreement(lead_id: str, kind: str, payload: ManualAgreementSig
 
 
 @router.post("/lead/{lead_id}/{kind}/send-signed")
-def email_signed_agreement(lead_id: str, kind: str, current_user=Depends(get_current_user)):
+def email_signed_agreement(lead_id: str, kind: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
-    base_document, _ = _document(lead, kind)
+    base_document, _ = _document(lead, kind, service_index)
     signed_document = None
 
     manual_signed_id = (base_document.get("manualSigning") or {}).get("signedDocumentId")
@@ -723,9 +760,9 @@ def email_signed_agreement(lead_id: str, kind: str, current_user=Depends(get_cur
 
 
 @router.post("/lead/{lead_id}/{kind}/sync")
-def sync_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)):
+def sync_signing(lead_id: str, kind: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user=Depends(get_current_user)):
     lead = _lead(lead_id, current_user)
-    doc, _ = _document(lead, kind)
+    doc, _ = _document(lead, kind, service_index)
     client_country = _client_address_country(lead)
     if client_country and not _is_india_country(client_country):
         raise HTTPException(status_code=400, detail="This client address uses manual signatures, not Digio.")
@@ -797,6 +834,7 @@ def sync_signing(lead_id: str, kind: str, current_user=Depends(get_current_user)
                     "category": CATEGORIES[kind], "originalFileName": filename,
                     "gridFsId": grid_id, "sourceDigioId": document_id,
                     "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
+                    **({"serviceIndex": doc["serviceIndex"]} if doc.get("serviceIndex") is not None else {}),
                 }).inserted_id
                 signed_document = {"_id": signed_document_id, "originalFileName": filename}
 

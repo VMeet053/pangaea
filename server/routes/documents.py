@@ -3,7 +3,7 @@ import shutil
 import pathlib
 import gridfs
 import mimetypes
-from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from utils.agreements import generate_agreement
 from bson import ObjectId
@@ -25,6 +25,32 @@ def _check_lead_access(lead_id, current_user):
     query = {"_id": ObjectId(str(lead_id)), **get_lead_scope_query(current_user)}
     if not db.leads.find_one(query, {"_id": 1}):
         raise HTTPException(status_code=404, detail="Lead not found")
+
+
+def _legacy_primary_service_index(lead):
+    services = [service for service in (lead or {}).get("services", []) if isinstance(service, dict)]
+    if not services:
+        return 0
+    root_type = str((lead or {}).get("serviceType") or (lead or {}).get("preferredVisa") or "").strip().casefold()
+    root_product = str((lead or {}).get("productLine") or "").strip().casefold()
+    for index, service in enumerate(services):
+        service_type = str(service.get("serviceType") or service.get("preferredVisa") or "").strip().casefold()
+        product = str(service.get("productLine") or "").strip().casefold()
+        if (not root_type or not service_type or root_type == service_type) and (not root_product or not product or root_product == product):
+            return index
+    return -1
+
+
+def _lead_document_query(lead_id, service_index=None, lead=None):
+    query = {"leadId": ObjectId(str(lead_id))}
+    if service_index is None:
+        return query
+    scoped_documents = [{"serviceIndex": service_index}]
+    # Documents uploaded before services were separated belong to the first service.
+    if service_index == _legacy_primary_service_index(lead):
+        scoped_documents.append({"serviceIndex": {"$exists": False}})
+    query["$or"] = scoped_documents
+    return query
 
 
 def agreement_bytes(doc):
@@ -135,11 +161,21 @@ async def upload_lead_document(
     lead_id: str,
     name: str = Form(...),
     category: str = Form("Other"),
+    service_index: int | None = Form(None, alias="serviceIndex"),
     file: UploadFile = File(...),
     current_user = Depends(get_current_user)
 ):
     _check_lead_access(lead_id, current_user)
-    lead = db.leads.find_one({"_id": ObjectId(lead_id)}, {"_id": 1, "preferredVisa": 1, "serviceType": 1, "visaType": 1, "skillsAssessmentBody": 1, "assessmentBody": 1, "mainAssessment": 1, "services": 1})
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)}, {"_id": 1, "preferredVisa": 1, "serviceType": 1, "productLine": 1, "visaType": 1, "skillsAssessmentBody": 1, "assessmentBody": 1, "mainAssessment": 1, "services": 1})
+    if service_index is not None:
+        service_count = len(lead.get("services") or [])
+        service_not_found = service_index < -1
+        if service_count:
+            service_not_found = service_not_found or service_index >= service_count
+        else:
+            service_not_found = service_not_found or service_index not in (-1, 0)
+        if service_not_found:
+            raise HTTPException(status_code=404, detail="Service not found")
 
     # Validate file type
     ext = os.path.splitext(file.filename)[1].lower()
@@ -152,9 +188,8 @@ async def upload_lead_document(
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 10 MB.")
     await file.seek(0)
 
-    if category in AGREEMENT_CATEGORIES and db.documents.find_one({
-        "leadId": ObjectId(lead_id), "category": category,
-        "manualSigning.status": "pending_owner",
+    if category in AGREEMENT_CATEGORIES and db.documents.find_one(_lead_document_query(lead_id, service_index, lead) | {
+        "category": category, "manualSigning.status": "pending_owner",
     }, {"_id": 1}):
         raise HTTPException(status_code=409, detail="The client has signed this agreement. Countersign it or delete the agreement before uploading a replacement.")
 
@@ -164,7 +199,7 @@ async def upload_lead_document(
                                       content_type=mimetypes.guess_type(file.filename)[0] or "application/octet-stream")
         if category in AGREEMENT_CATEGORIES:
             db.documents.update_many(
-                {"leadId": ObjectId(lead_id), "category": category, "manualSigning.status": "pending_client"},
+                _lead_document_query(lead_id, service_index, lead) | {"category": category, "manualSigning.status": "pending_client"},
                 {"$set": {"manualSigning.status": "revoked", "manualSigning.revokedAt": datetime.now(timezone.utc)},
                  "$unset": {"manualSigning.tokenHash": ""}},
             )
@@ -173,6 +208,8 @@ async def upload_lead_document(
             "originalFileName": file.filename, "gridFsId": grid_id,
             "uploadedAt": datetime.now(timezone.utc), "uploadedBy": ObjectId(current_user["_id"]),
         }
+        if service_index is not None:
+            doc["serviceIndex"] = service_index
         db.documents.insert_one(doc)
         if category.casefold().startswith("skill assessment - "):
             db.activities.insert_one({"leadId": ObjectId(lead_id), "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document uploaded: {category} — {file.filename}", "createdAt": datetime.now(timezone.utc)})
@@ -197,6 +234,8 @@ async def upload_lead_document(
         "uploadedAt": datetime.now(timezone.utc),
         "uploadedBy": ObjectId(current_user["_id"])
     }
+    if service_index is not None:
+        doc["serviceIndex"] = service_index
     db.documents.insert_one(doc)
     if category.casefold().startswith("skill assessment - "):
         db.activities.insert_one({"leadId": ObjectId(lead_id), "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document uploaded: {category} — {file.filename}", "createdAt": datetime.now(timezone.utc)})
@@ -205,9 +244,19 @@ async def upload_lead_document(
     return {"message": "Document uploaded"}
 
 @router.get("/lead/{lead_id}")
-def get_lead_documents(lead_id: str, current_user = Depends(get_current_user)):
+def get_lead_documents(lead_id: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user = Depends(get_current_user)):
     _check_lead_access(lead_id, current_user)
-    docs = list(db.documents.find({"leadId": ObjectId(lead_id)}).sort("uploadedAt", -1))
+    lead = db.leads.find_one({"_id": ObjectId(lead_id)}, {"services": 1, "serviceType": 1, "preferredVisa": 1, "productLine": 1})
+    if service_index is not None:
+        service_count = len(lead.get("services") or [])
+        service_not_found = service_index < -1
+        if service_count:
+            service_not_found = service_not_found or service_index >= service_count
+        else:
+            service_not_found = service_not_found or service_index not in (-1, 0)
+        if service_not_found:
+            raise HTTPException(status_code=404, detail="Service not found")
+    docs = list(db.documents.find(_lead_document_query(lead_id, service_index, lead)).sort("uploadedAt", -1))
     for d in docs:
         d["_id"] = str(d["_id"])
         d["leadId"] = str(d["leadId"])

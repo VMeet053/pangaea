@@ -228,7 +228,11 @@ export default function LeadDetail() {
   const [lead, setLead] = useState(null);
   const hasTraService = isTraLead(lead);
   const manualAgreementFlow = requiresManualAgreementSignatures(lead);
-  const relatedLeadRows = lead?.relatedLeads?.length ? lead.relatedLeads : lead ? [{ ...lead, id: lead._id || id }] : [];
+  const relatedLeadRows = lead?.relatedLeads?.length
+    ? lead.relatedLeads.map(row => row.id === id
+      ? { ...row, ...lead, id: row.id, services: Array.isArray(lead.services) ? lead.services : row.services }
+      : row)
+    : lead ? [{ ...lead, id: lead._id || id }] : [];
   const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
   const legacyTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' || serviceView === 'TRA';
@@ -240,10 +244,16 @@ export default function LeadDetail() {
     || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === -1)
     || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === 0)
     || relatedServiceOptions.find(option => option.id === id);
+  const activeServiceIndex = selectedRelatedService?.serviceIndex ?? 0;
+  const activeServiceData = selectedRelatedService?.id === id
+    ? (activeServiceIndex >= 0 ? lead?.services?.[activeServiceIndex] || selectedRelatedService : lead || selectedRelatedService)
+    : selectedRelatedService || lead;
+  const activeServiceField = key => activeServiceData?.[key] ?? (activeServiceIndex <= 0 ? lead?.[key] : undefined);
   const showTraWorkspace = selectedRelatedService
     ? isRelatedServiceTra(selectedRelatedService)
     : legacyTraWorkspace && hasTraService;
   const [traSavedProgress, setTraSavedProgress] = useState(null);
+  const [traDraftProgressState, setTraDraftProgressState] = useState(emptyTraProgress);
   const [cases, setCases] = useState([]);
   const [activities, setActivities] = useState([]);
   const [documents, setDocuments] = useState([]);
@@ -786,10 +796,54 @@ export default function LeadDetail() {
     }
   };
 
+  const loadServiceDocuments = async (shouldSet = () => true) => {
+    const response = await axios.get(`/api/documents/lead/${id}`, { params: { serviceIndex: activeServiceIndex } });
+    const serviceDocuments = response.data || [];
+    if (shouldSet()) setDocuments(serviceDocuments);
+    return serviceDocuments;
+  };
+
   useEffect(() => {
     fetchData();
     loadAssignableUsers();
   }, [id, editModule]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDocuments([]);
+    setTraTab('Current Stage');
+    loadServiceDocuments(() => !cancelled)
+      .catch(error => {
+        if (!cancelled) {
+          console.error('Could not load selected service documents', error);
+          setDocuments([]);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [id, activeServiceIndex]);
+
+  useEffect(() => {
+    if (!lead?._id) return;
+    const savedProgress = activeServiceData?.traProgress
+      || (activeServiceIndex <= 0 ? lead.traProgress : null)
+      || emptyTraProgress();
+    const initialStage = TRA_STAGES.find(stage => !stage.factors.every((_, index) => ['Completed', 'Not Applicable'].includes(savedProgress.stages?.[stage.code]?.[String(index)]?.status)))
+      || TRA_STAGES[TRA_STAGES.length - 1];
+    const firstFactor = savedProgress.stages?.[initialStage.code]?.['0'] || {};
+    setTraSavedProgress(savedProgress);
+    setTraDraftProgressState(savedProgress);
+    setSelectedTraStageCode(initialStage.code);
+    setTraQuick({ stage: initialStage.code, factor: '0', status: firstFactor.status || 'Pending', date: firstFactor.date || '' });
+    setAgreementPayment({
+      tokenAmount: activeServiceField('tokenAmount') || '',
+      tokenDueDate: activeServiceField('tokenDueDate') || '',
+      visaGrantAmount: activeServiceField('visaGrantAmount') || '',
+      visaGrantDueDate: activeServiceField('visaGrantDueDate') || '',
+      paymentCurrency: activeServiceField('paymentCurrency') || '',
+      remainingAmount: activeServiceField('remainingAmount') || '',
+      remainingDueDate: activeServiceField('remainingDueDate') || '',
+    });
+  }, [id, activeServiceIndex, lead?._id]);
 
   useEffect(() => {
     calculateCRSPoints();
@@ -813,11 +867,10 @@ export default function LeadDetail() {
   const fetchData = async () => {
     setLoadError('');
     try {
-      const [leadRes, casesRes, actRes, docsRes, notesRes, invoicesRes, countriesRes] = await Promise.all([
+      const [leadRes, casesRes, actRes, notesRes, invoicesRes, countriesRes] = await Promise.all([
         axios.get(`/api/leads/${id}`),
         axios.get(`/api/cases/lead/${id}`).catch(() => ({ data: [] })),
         axios.get(`/api/activities/lead/${id}`),
-        axios.get(`/api/documents/lead/${id}`),
         axios.get(`/api/leads/${id}/notes`),
         axios.get(`/api/finance/invoices/lead/${id}`).catch(() => ({ data: [] })),
         axios.get('/api/meta/countries').catch(err => {
@@ -833,25 +886,21 @@ export default function LeadDetail() {
           fetchedLead.lastName = fetchedLead.lastName || nameParts.slice(1).join(' ') || '';
         }
       }
-      const fetchedTraProgress = fetchedLead?.traProgress || {};
-      const initialTraStage = TRA_STAGES.find(stage => !stage.factors.every((_, index) => ['Completed', 'Not Applicable'].includes(fetchedTraProgress.stages?.[stage.code]?.[String(index)]?.status))) || TRA_STAGES[TRA_STAGES.length - 1];
-      const firstTraFactor = fetchedTraProgress.stages?.[initialTraStage.code]?.['0'] || {};
-      setSelectedTraStageCode(initialTraStage.code);
-      setTraQuick({ stage: initialTraStage.code, factor: '0', status: firstTraFactor.status || 'Pending', date: firstTraFactor.date || '' });
-      setTraSavedProgress(fetchedTraProgress);
       setLead(fetchedLead);
+      const fetchedActiveService = activeServiceIndex >= 0
+        ? fetchedLead?.services?.[activeServiceIndex] || (activeServiceIndex === 0 ? fetchedLead : {})
+        : fetchedLead;
       setAgreementPayment({
-        tokenAmount: fetchedLead?.tokenAmount || '',
-        tokenDueDate: fetchedLead?.tokenDueDate || '',
-        visaGrantAmount: fetchedLead?.visaGrantAmount || '',
-        visaGrantDueDate: fetchedLead?.visaGrantDueDate || '',
-        paymentCurrency: fetchedLead?.paymentCurrency || '',
-        remainingAmount: fetchedLead?.remainingAmount || '',
-        remainingDueDate: fetchedLead?.remainingDueDate || '',
+        tokenAmount: fetchedActiveService?.tokenAmount || '',
+        tokenDueDate: fetchedActiveService?.tokenDueDate || '',
+        visaGrantAmount: fetchedActiveService?.visaGrantAmount || '',
+        visaGrantDueDate: fetchedActiveService?.visaGrantDueDate || '',
+        paymentCurrency: fetchedActiveService?.paymentCurrency || '',
+        remainingAmount: fetchedActiveService?.remainingAmount || '',
+        remainingDueDate: fetchedActiveService?.remainingDueDate || '',
       });
       setCases(casesRes.data);
       setActivities(actRes.data);
-      setDocuments(docsRes.data);
       setNotes(notesRes.data);
       setInvoices(invoicesRes.data);
       if (countriesRes && countriesRes.data && countriesRes.data.length > 0) {
@@ -897,7 +946,7 @@ export default function LeadDetail() {
   };
 
   const emptyProgress = emptyTraProgress();
-  const traDraftProgress = { ...emptyProgress, ...(lead?.traProgress || {}), stages: { ...emptyProgress.stages, ...(lead?.traProgress?.stages || {}) } };
+  const traDraftProgress = { ...emptyProgress, ...(traDraftProgressState || {}), stages: { ...emptyProgress.stages, ...(traDraftProgressState?.stages || {}) } };
   const traProgress = { ...emptyProgress, ...(traSavedProgress || {}), stages: { ...emptyProgress.stages, ...(traSavedProgress?.stages || {}) } };
   const stageIsComplete = (progress, stage) => stage.factors.every((_, index) => ['Completed', 'Not Applicable'].includes(progress.stages?.[stage.code]?.[String(index)]?.status));
   const activeTraStageIndex = TRA_STAGES.findIndex(stage => !stageIsComplete(traProgress, stage));
@@ -908,6 +957,19 @@ export default function LeadDetail() {
   const traStageIsUnlocked = stageIndex => TRA_STAGES.slice(0, stageIndex).every(stage => stageIsComplete(traProgress, stage));
   const selectedTraStageComplete = stageIsComplete(traProgress, selectedTraStage);
   const selectedTraItems = selectedTraStage.factors.map((_, index) => traDraftProgress.stages?.[selectedTraStage.code]?.[String(index)] || { status: 'Pending', date: '', notes: '' });
+  const updateTraDraftFactor = (stageCode, factorIndex, changes) => setTraDraftProgressState(current => ({
+    ...current,
+    stages: {
+      ...current.stages,
+      [stageCode]: {
+        ...current.stages?.[stageCode],
+        [String(factorIndex)]: {
+          ...(current.stages?.[stageCode]?.[String(factorIndex)] || { status: 'Pending', date: '', notes: '' }),
+          ...changes,
+        },
+      },
+    },
+  }));
   useEffect(() => {
     if (activeTraStageIndex >= 0 && selectedTraStageIndex > activeTraStageIndex) {
       setSelectedTraStageCode(activeTraStage.code);
@@ -919,7 +981,7 @@ export default function LeadDetail() {
     } else if (currentItem && (traQuick.status !== currentItem.status || traQuick.date !== currentItem.date)) {
       setTraQuick(current => ({ ...current, status: currentItem.status || 'Pending', date: currentItem.date || '' }));
     }
-  }, [activeTraStage.code, activeTraStageIndex, selectedTraStage.code, selectedTraStageIndex, lead?.traProgress]);
+  }, [activeTraStage.code, activeTraStageIndex, selectedTraStage.code, selectedTraStageIndex, traSavedProgress]);
   const saveTraProgress = async (stageCode, factorIndex, values) => {
     const targetStageIndex = TRA_STAGES.findIndex(stage => stage.code === stageCode);
     if (targetStageIndex < 0 || (activeTraStageIndex >= 0 && targetStageIndex > activeTraStageIndex)) {
@@ -937,8 +999,18 @@ export default function LeadDetail() {
     setTraSaving(`${stageCode}-${factorIndex}`);
     setTraNotice('');
     try {
-      await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
-      setLead(current => ({ ...current, traProgress: nextProgress }));
+      if (activeServiceIndex >= 0) {
+        await axios.patch(`/api/leads/${id}/services/${activeServiceIndex}/tra-progress`, { traProgress: nextProgress });
+        setLead(current => {
+          const services = [...(current.services || [])];
+          services[activeServiceIndex] = { ...(services[activeServiceIndex] || {}), traProgress: nextProgress };
+          return { ...current, services, ...(activeServiceIndex === 0 ? { traProgress: nextProgress } : {}) };
+        });
+      } else {
+        await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
+        setLead(current => ({ ...current, traProgress: nextProgress }));
+      }
+      setTraDraftProgressState(nextProgress);
       setTraSavedProgress(nextProgress);
       const stageCompleted = stageIsComplete(nextProgress, TRA_STAGES.find(stage => stage.code === stageCode));
       const shouldAdvance = stageCompleted && stageCode === selectedTraStage.code && Boolean(nextStage);
@@ -1105,8 +1177,9 @@ export default function LeadDetail() {
     }
     setPreparingAgreements(true);
     try {
-      const response = await axios.post(`/api/digio/lead/${id}/prepare`, { ...agreementPayment, regenerate: true });
+      const response = await axios.post(`/api/digio/lead/${id}/prepare?serviceIndex=${activeServiceIndex}`, { ...agreementPayment, regenerate: true });
       await fetchData();
+      await loadServiceDocuments();
       if (response.data.preserved?.length) {
         alert(`Already signed or sent for signing; kept unchanged: ${response.data.preserved.join(', ')}`);
       }
@@ -1118,10 +1191,11 @@ export default function LeadDetail() {
   };
 
   const requestDigioSync = async kind => {
-    if (digioSyncInFlight.current.has(kind)) return null;
-    digioSyncInFlight.current.add(kind);
+    const syncKey = `${activeServiceIndex}:${kind}`;
+    if (digioSyncInFlight.current.has(syncKey)) return null;
+    digioSyncInFlight.current.add(syncKey);
     try {
-      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync`);
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/sync?serviceIndex=${activeServiceIndex}`);
       const syncError = data.syncError || data.pdfSyncError || '';
       setAgreementSyncErrors(current => ({ ...current, [kind]: syncError }));
       return data;
@@ -1130,7 +1204,7 @@ export default function LeadDetail() {
       setAgreementSyncErrors(current => ({ ...current, [kind]: detail }));
       throw error;
     } finally {
-      digioSyncInFlight.current.delete(kind);
+      digioSyncInFlight.current.delete(syncKey);
     }
   };
 
@@ -1142,6 +1216,7 @@ export default function LeadDetail() {
       await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
     }
     await fetchData();
+    await loadServiceDocuments();
     return data;
   };
 
@@ -1150,7 +1225,7 @@ export default function LeadDetail() {
     setSendingAgreementKind(kind);
     setAgreementEmailFeedback(current => ({ ...current, [kind]: null }));
     try {
-      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/send-signed`);
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/send-signed?serviceIndex=${activeServiceIndex}`);
       setAgreementEmailFeedback(current => ({
         ...current,
         [kind]: { type: 'success', message: `Sent to ${data.recipientEmail}.` },
@@ -1248,7 +1323,7 @@ export default function LeadDetail() {
     try {
       let latestAgreementDoc = agreementDoc;
       if (manualAgreementFlow && agreementDoc?._id) {
-        const latestDocuments = await axios.get(`/api/documents/lead/${id}`);
+        const latestDocuments = await axios.get(`/api/documents/lead/${id}`, { params: { serviceIndex: activeServiceIndex } });
         latestAgreementDoc = latestDocuments.data.find(item => item._id === agreementDoc._id) || agreementDoc;
         if (latestAgreementDoc.manualSigning?.status === 'completed') {
           setDocuments(latestDocuments.data);
@@ -1261,10 +1336,10 @@ export default function LeadDetail() {
           return;
         }
       }
-      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start`);
+      const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/start?serviceIndex=${activeServiceIndex}`);
       if (data.manualRequired) {
-        const invite = await axios.post(`/api/digio/lead/${id}/${kind}/manual/send-link`);
-        const refreshedDocuments = await axios.get(`/api/documents/lead/${id}`);
+        const invite = await axios.post(`/api/digio/lead/${id}/${kind}/manual/send-link?serviceIndex=${activeServiceIndex}`);
+        const refreshedDocuments = await axios.get(`/api/documents/lead/${id}`, { params: { serviceIndex: activeServiceIndex } });
         setDocuments(refreshedDocuments.data);
         if (invite.data.emailSent) {
           alert(`Secure signing link sent to ${invite.data.recipientEmail}. The client must sign first. After that, countersign here in the CRM.`);
@@ -1274,6 +1349,7 @@ export default function LeadDetail() {
         return;
       }
       await fetchData();
+      await loadServiceDocuments();
       const clientMethod = data.signType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
       const ownerMethod = data.senderSignType === 'aadhaar' ? 'Aadhaar eSign' : 'email eSign';
       const delivery = data.reused ? 'Existing signing links were already sent' : 'Signing links sent';
@@ -1288,11 +1364,12 @@ export default function LeadDetail() {
   const completeManualAgreementSigning = async payload => {
     const kind = manualSigningKind;
     if (!kind) throw new Error('Choose an agreement to sign.');
-    const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-sign`, payload);
+    const { data } = await axios.post(`/api/digio/lead/${id}/${kind}/manual-sign?serviceIndex=${activeServiceIndex}`, payload);
     setManualSigningKind('');
     downloadSignedDocument(data.signedDocumentId, downloadedSignedDocuments);
     await previewSignedDocument(data.signedDocumentId, data.signedDocumentName || `signed-${kind}-agreement.pdf`);
     await fetchData();
+    await loadServiceDocuments();
   };
 
   // Document management inside Document tab
@@ -1303,10 +1380,11 @@ export default function LeadDetail() {
     fd.append('file', file);
     fd.append('name', file.name);
     fd.append('category', category);
+    fd.append('serviceIndex', String(activeServiceIndex));
 
     try {
       await axios.post(`/api/documents/lead/${id}`, fd);
-      fetchData();
+      await loadServiceDocuments();
     } catch (err) {
       console.error(err);
       alert('Upload failed');
@@ -1321,12 +1399,12 @@ export default function LeadDetail() {
     formData.append('file', file);
     formData.append('name', file.name);
     formData.append('category', category);
+    formData.append('serviceIndex', String(activeServiceIndex));
     setTraDocumentUploading(shortName);
     setTraNotice('');
     try {
       await axios.post(`/api/documents/lead/${id}`, formData);
-      const response = await axios.get(`/api/documents/lead/${id}`);
-      setDocuments(response.data || []);
+      await loadServiceDocuments();
       setTraNotice(`${shortName} document uploaded.`);
     } catch (error) {
       setTraNotice(error.response?.data?.detail || `Could not upload ${shortName} document.`);
@@ -1365,7 +1443,7 @@ export default function LeadDetail() {
     if (!window.confirm('Delete this document?')) return;
     try {
       await axios.delete(`/api/documents/${docId}`);
-      fetchData();
+      await loadServiceDocuments();
     } catch (err) {
       console.error(err);
       alert(err.response?.data?.detail || 'Delete failed');
@@ -1483,11 +1561,11 @@ export default function LeadDetail() {
     setCalculatedPoints(agePts + eduPts + langPts + expPts);
   };
 
-  const traCurrency = String(lead?.paymentCurrency || invoices.find(invoice => invoice.status !== 'VOID')?.currency || 'AUD').toUpperCase();
+  const traCurrency = String(activeServiceField('paymentCurrency') || invoices.find(invoice => invoice.status !== 'VOID')?.currency || 'AUD').toUpperCase();
   const traCurrencyInvoices = invoices.filter(invoice => invoice.status !== 'VOID' && String(invoice.currency || traCurrency).toUpperCase() === traCurrency);
   const invoiceFeeTotal = traCurrencyInvoices.reduce((total, invoice) => total + Number(invoice.totalAmount || 0), 0);
   const invoiceFeePaid = traCurrencyInvoices.reduce((total, invoice) => total + Number(invoice.paidAmount || 0), 0);
-  const leadFeeValue = lead?.serviceFee ?? lead?.serviceFees ?? lead?.totalServiceFee ?? lead?.totalServiceFees ?? lead?.feeAmount;
+  const leadFeeValue = activeServiceField('serviceFee') ?? activeServiceField('serviceFees') ?? activeServiceField('totalServiceFee') ?? activeServiceField('totalServiceFees') ?? activeServiceField('feeAmount');
   const leadFeeAmount = Number(String(typeof leadFeeValue === 'object' ? (leadFeeValue?.amount ?? leadFeeValue?.total ?? '') : (leadFeeValue ?? '')).replace(/[^\d.-]/g, '')) || 0;
   const traFeeTotal = invoiceFeeTotal || leadFeeAmount;
   const traFeeDue = invoiceFeeTotal ? Math.max(0, invoiceFeeTotal - invoiceFeePaid) : leadFeeAmount;
@@ -1500,6 +1578,15 @@ export default function LeadDetail() {
     n.body?.toLowerCase().includes(notesSearchQuery.toLowerCase()) ||
     n.creatorName?.toLowerCase().includes(notesSearchQuery.toLowerCase())
   );
+  const selectedServiceDetails = [
+    ['Service', activeServiceField('serviceType') || activeServiceField('preferredVisa')],
+    ['Country', activeServiceField('productLine')],
+    ['Visa / program', activeServiceField('visaType') || activeServiceField('currentVisaType')],
+    ['Assessment body', activeServiceField('skillsAssessmentBody') || activeServiceField('assessmentBody') || activeServiceField('mainAssessment')],
+    ['Course', activeServiceField('admissionCourse') || activeServiceField('courseName') || activeServiceField('courseTitle')],
+    ['English exam', [activeServiceField('englishExam'), activeServiceField('englishExamCountry')].filter(Boolean).join(' · ')],
+    ['Work permit', activeServiceField('workPermitType')],
+  ].filter(([, value]) => String(value || '').trim());
 
   return (
     <div className="space-y-6">
@@ -1576,6 +1663,19 @@ export default function LeadDetail() {
         </div>
       </div>
 
+      {!showTraWorkspace && selectedRelatedService && selectedServiceDetails.length > 0 && <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">Selected service details</h3>
+          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{formatCompactRelatedLeadOption(selectedRelatedService)}</span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {selectedServiceDetails.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+            <p className="mt-1 break-words text-sm font-medium text-slate-800">{value}</p>
+          </div>)}
+        </div>
+      </section>}
+
       {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {canEditLeads && <div className="mb-4 flex justify-end">
           <button type="button" onClick={() => navigate(`/leads/${id}/edit${editModuleQuery}`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
@@ -1587,9 +1687,9 @@ export default function LeadDetail() {
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.email || lead.emailAddresses?.find(item => item.isPreferred)?.emailAddress || '—'}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current Visa</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.currentVisaType || lead.visaSubclass || lead.visaSubClass || '—'}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Service Fees</p><p className="mt-1 text-sm font-medium text-slate-900">{traFeeTotal ? `${formatTraCurrency(traFeeTotal)} · ${traFeeDue > 0 ? 'Due' : 'Paid'}` : '—'}</p></div>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.traId || lead.username || '—'}</p></div>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Password</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.traPassword || lead.password || '—'}</p></div>
-          <div className="sm:col-span-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Security Q&amp;A</p>{lead.traSecurityQA?.some(item => item.question || item.answer) ? <div className="mt-1 space-y-1 text-sm font-medium text-slate-900">{lead.traSecurityQA.filter(item => item.question || item.answer).map((item, index) => <p key={index}>{item.question || '—'} · {item.answer || '—'}</p>)}</div> : <p className="mt-1 text-sm font-medium text-slate-900">{lead.traSecurityQuestion || lead.traSecurityAnswer || lead.securityQuestion || lead.securityAnswer ? `${lead.traSecurityQuestion || lead.securityQuestion || '—'} · ${lead.traSecurityAnswer || lead.securityAnswer || '—'}` : '—'}</p>}</div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeServiceField('traId') || activeServiceField('username') || '-'}</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Password</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeServiceField('traPassword') || activeServiceField('password') || '-'}</p></div>
+          <div className="sm:col-span-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Security Q&amp;A</p>{activeServiceField('traSecurityQA')?.some(item => item.question || item.answer) ? <div className="mt-1 space-y-1 text-sm font-medium text-slate-900">{activeServiceField('traSecurityQA').filter(item => item.question || item.answer).map((item, index) => <p key={index}>{item.question || '-'} · {item.answer || '-'}</p>)}</div> : <p className="mt-1 text-sm font-medium text-slate-900">{activeServiceField('traSecurityQuestion') || activeServiceField('traSecurityAnswer') || activeServiceField('securityQuestion') || activeServiceField('securityAnswer') ? `${activeServiceField('traSecurityQuestion') || activeServiceField('securityQuestion') || '-'} · ${activeServiceField('traSecurityAnswer') || activeServiceField('securityAnswer') || '-'}` : '-'}</p>}</div>
         </div>
       </section>}
 
@@ -1661,11 +1761,11 @@ export default function LeadDetail() {
                 return <article key={key} className={`rounded-lg border p-4 ${isQuickSelected ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200'}`}>
                   <div className="flex items-start justify-between gap-3"><button type="button" onClick={() => setTraQuick({ stage: selectedTraStage.code, factor: String(index), status: item.status || 'Pending', date: item.date || '' })} className="text-left"><h3 className="font-medium text-slate-900">{index + 1}. {factor}</h3><p className="text-xs text-slate-500">{isQuickSelected ? 'Selected in Quick update' : item.status === 'Pending' ? 'Click to select' : 'Updated'}</p></button><span className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm">{item.status}</span></div>
                   <div className="mt-3 grid grid-cols-1 items-end gap-3 lg:grid-cols-[minmax(150px,1fr)_minmax(180px,1fr)_auto]">
-                    <label className="text-sm text-slate-700">Date<input type="date" value={item.date || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traDraftProgress, stages: { ...traDraftProgress.stages, [selectedTraStage.code]: { ...traDraftProgress.stages[selectedTraStage.code], [String(index)]: { ...item, date: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
-                    <label className="text-sm text-slate-700">Status<select value={item.status || 'Pending'} onChange={event => setLead(current => ({ ...current, traProgress: { ...traDraftProgress, stages: { ...traDraftProgress.stages, [selectedTraStage.code]: { ...traDraftProgress.stages[selectedTraStage.code], [String(index)]: { ...item, status: event.target.value } } } } }))} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
-                    <button type="button" disabled={Boolean(traSaving)} onClick={() => saveTraProgress(selectedTraStage.code, index, lead.traProgress?.stages?.[selectedTraStage.code]?.[String(index)] || item)} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">{traSaving === key ? 'Saving…' : '▣ Update'}</button>
+                    <label className="text-sm text-slate-700">Date<input type="date" value={item.date || ''} onChange={event => updateTraDraftFactor(selectedTraStage.code, index, { date: event.target.value })} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label>
+                    <label className="text-sm text-slate-700">Status<select value={item.status || 'Pending'} onChange={event => updateTraDraftFactor(selectedTraStage.code, index, { status: event.target.value })} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">{TRA_STATUSES.map(status => <option key={status}>{status}</option>)}</select></label>
+                    <button type="button" disabled={Boolean(traSaving)} onClick={() => saveTraProgress(selectedTraStage.code, index, traDraftProgress.stages?.[selectedTraStage.code]?.[String(index)] || item)} className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">{traSaving === key ? 'Saving…' : '▣ Update'}</button>
                   </div>
-                  <label className="mt-3 block text-sm text-slate-700">Notes<textarea maxLength={500} value={item.notes || ''} onChange={event => setLead(current => ({ ...current, traProgress: { ...traDraftProgress, stages: { ...traDraftProgress.stages, [selectedTraStage.code]: { ...traDraftProgress.stages[selectedTraStage.code], [String(index)]: { ...item, notes: event.target.value } } } } }))} placeholder={`Add any notes related to ${factor}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 p-3" /></label>
+                  <label className="mt-3 block text-sm text-slate-700">Notes<textarea maxLength={500} value={item.notes || ''} onChange={event => updateTraDraftFactor(selectedTraStage.code, index, { notes: event.target.value })} placeholder={`Add any notes related to ${factor}...`} className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 p-3" /></label>
                   <p className="mt-1 text-right text-xs text-slate-500">{(item.notes || '').length}/500</p>
                 </article>;
               })}
