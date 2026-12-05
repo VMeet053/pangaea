@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user
+from utils.financial_year import apply_financial_year
 
 router = APIRouter(prefix="/api/agreements", tags=["agreements"])
 UPLOAD_DIR = "/tmp/uploads/agreements" if os.environ.get("VERCEL") else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "public", "uploads", "agreements")
@@ -56,6 +57,7 @@ def get_agreements(region: str = None, current_user = Depends(get_current_user))
     query = {}
     if region:
         query["region"] = region
+    query = apply_financial_year(query, current_user, "createdAt")
     cursor = db.agreementUploads.find(query).sort("createdAt", -1)
     agreements = []
     for a in cursor:

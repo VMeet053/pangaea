@@ -4,6 +4,7 @@ from bson import ObjectId
 from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
+from utils.financial_year import apply_financial_year
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/activities", tags=["activities"])
@@ -32,7 +33,7 @@ def get_activities(lead_id: str, current_user = Depends(get_current_user)):
     if not ObjectId.is_valid(lead_id) or not db.leads.find_one({"_id": ObjectId(lead_id), **get_lead_scope_query(current_user)}, {"_id": 1}):
         raise HTTPException(status_code=404, detail="Lead not found")
     cursor = db.activities.aggregate([
-        {"$match": {"leadId": ObjectId(lead_id)}},
+        {"$match": apply_financial_year({"leadId": ObjectId(lead_id)}, current_user, "createdAt")},
         {"$lookup": {
             "from": "users",
             "localField": "userId",

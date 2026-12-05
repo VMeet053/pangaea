@@ -991,6 +991,7 @@ from utils.tra_activity import get_assessment_service_type, is_tra_assessment_bo
 from utils.permissions import lead_matches_module
 from utils.trash import archive_record
 from utils.serialization import json_safe as _json_safe
+from utils.financial_year import apply_financial_year
 import io
 from fastapi.responses import StreamingResponse
 from reportlab.lib.pagesizes import A4
@@ -1503,6 +1504,8 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
     module_query = _module_candidate_query(module) if module in {"tra", "skill_assessment"} else None
     if module_query:
         query = {"$and": [query, module_query]} if query else module_query
+    if view not in {"lookup", "email-lookup"}:
+        query = apply_financial_year(query, current_user, "createdAt")
 
     # The list view does not need large profile fields such as document files,
     # notes, or payment history. Keep the default response complete for the

@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from middleware.auth import get_current_user, get_lead_scope_query
 from routes.eoi import CURRENT_POINTS_PDF_EXTRACT_VERSION, _eoi_number as _eoi_pdf_number, _points_pdf_details, _read_pdf as _read_eoi_pdf, _record_scope as _pdf_scope
 from utils.db import db
+from utils.financial_year import apply_financial_year
 from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
 from utils.email_utils import send_reminder_email
 from utils.trash import archive_eoi_alert, archive_eoi_record
@@ -1184,7 +1185,7 @@ def _find_duplicate_blank_eoi(lead_id, submission_date, subclasses, exclude_id=N
 @router.get("/records")
 def list_tracking_records(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=50), current_user=Depends(get_current_user)):
     _sync_pdf_records(current_user)
-    query = _record_query(current_user)
+    query = apply_financial_year(_record_query(current_user), current_user, "createdAt")
     total = db.eoiTracking.count_documents(query)
     total_pages = max(1, math.ceil(total / page_size))
     page = min(page, total_pages)
@@ -1465,7 +1466,8 @@ def list_tracking_alerts(status: str = "open", current_user=Depends(get_current_
     _require_access(current_user)
     _sync_pdf_records(current_user)
     _refresh_daily(current_user)
-    record_ids = [record["_id"] for record in db.eoiTracking.find(_record_query(current_user), {"_id": 1})]
+    record_query = apply_financial_year(_record_query(current_user), current_user, "createdAt")
+    record_ids = [record["_id"] for record in db.eoiTracking.find(record_query, {"_id": 1})]
     query = {"eoiId": {"$in": record_ids}}
     if status == "open":
         query["resolvedAt"] = {"$exists": False}
@@ -1601,7 +1603,7 @@ def tracking_summary(horizon_days: int = Query(90, ge=1, le=730), current_user=D
     _require_access(current_user)
     _sync_pdf_records(current_user)
     _refresh_daily(current_user)
-    records = list(db.eoiTracking.find(_record_query(current_user)))
+    records = list(db.eoiTracking.find(apply_financial_year(_record_query(current_user), current_user, "createdAt")))
     record_ids = [record["_id"] for record in records]
     source_pdf_ids = [record.get("sourcePdfId") for record in records if record.get("sourcePdfId")]
     points_pdfs_by_id = {}

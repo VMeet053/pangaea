@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from bson import ObjectId
 from datetime import datetime, timezone
 from utils.db import db
+from utils.financial_year import apply_financial_year
 from middleware.auth import get_current_user, get_lead_scope_query
 from models.schemas import TaskCreate
 
@@ -45,7 +46,7 @@ def get_my_tasks(current_user = Depends(get_current_user)):
     allowed_assignees = _active_branch_assignee_ids(current_user)
     if allowed_assignees is not None and ObjectId(current_user["_id"]) not in allowed_assignees:
         return []
-    cursor = db.tasks.find({"assigneeId": ObjectId(current_user["_id"])}).sort("createdAt", -1)
+    cursor = db.tasks.find(apply_financial_year({"assigneeId": ObjectId(current_user["_id"])}, current_user)).sort("createdAt", -1)
     tasks = []
     raw_tasks = list(cursor)
     
@@ -74,30 +75,30 @@ def list_all_tasks(current_user = Depends(get_current_user)):
         if active_branch_id:
             branch_ids = [ObjectId(str(active_branch_id)), str(active_branch_id)]
             users_in_branch = [user["_id"] for user in db.users.find({"branchId": {"$in": branch_ids}}, {"_id": 1})]
-            cursor = db.tasks.find({"assigneeId": {"$in": users_in_branch}}).sort("createdAt", -1)
+            cursor = db.tasks.find(apply_financial_year({"assigneeId": {"$in": users_in_branch}}, current_user)).sort("createdAt", -1)
         else:
-            cursor = db.tasks.find({}).sort("createdAt", -1)
+            cursor = db.tasks.find(apply_financial_year({}, current_user)).sort("createdAt", -1)
     elif role == "DIRECTOR":
         users_in_country = [u["_id"] for u in db.users.find({"country": current_user.get("country")})]
-        cursor = db.tasks.find({"assigneeId": {"$in": users_in_country}}).sort("createdAt", -1)
+        cursor = db.tasks.find(apply_financial_year({"assigneeId": {"$in": users_in_country}}, current_user)).sort("createdAt", -1)
     elif role == "HR":
         if current_user.get("branchId"):
             users_in_branch = [u["_id"] for u in db.users.find({"branchId": current_user["branchId"]})]
-            cursor = db.tasks.find({"assigneeId": {"$in": users_in_branch}}).sort("createdAt", -1)
+            cursor = db.tasks.find(apply_financial_year({"assigneeId": {"$in": users_in_branch}}, current_user)).sort("createdAt", -1)
         elif current_user.get("country"):
             users_in_country = [u["_id"] for u in db.users.find({"country": current_user["country"]})]
-            cursor = db.tasks.find({"assigneeId": {"$in": users_in_country}}).sort("createdAt", -1)
+            cursor = db.tasks.find(apply_financial_year({"assigneeId": {"$in": users_in_country}}, current_user)).sort("createdAt", -1)
         else:
-            cursor = db.tasks.find({}).sort("createdAt", -1)
+            cursor = db.tasks.find(apply_financial_year({}, current_user)).sort("createdAt", -1)
     elif role in ("BRANCH_ADMIN", "ADMIN"):
         branch_id = current_user.get("branchId")
         if branch_id:
             users_in_branch = [u["_id"] for u in db.users.find({"branchId": branch_id})]
-            cursor = db.tasks.find({"assigneeId": {"$in": users_in_branch}}).sort("createdAt", -1)
+            cursor = db.tasks.find(apply_financial_year({"assigneeId": {"$in": users_in_branch}}, current_user)).sort("createdAt", -1)
         else:
-            cursor = db.tasks.find({"assigneeId": ObjectId(current_user["_id"])}).sort("createdAt", -1)
+            cursor = db.tasks.find(apply_financial_year({"assigneeId": ObjectId(current_user["_id"])}, current_user)).sort("createdAt", -1)
     else:
-        cursor = db.tasks.find({"assigneeId": ObjectId(current_user["_id"])}).sort("createdAt", -1)
+        cursor = db.tasks.find(apply_financial_year({"assigneeId": ObjectId(current_user["_id"])}, current_user)).sort("createdAt", -1)
         
     tasks = []
     raw_tasks = list(cursor)

@@ -6,6 +6,7 @@ from fastapi import Request, HTTPException, status, Depends
 from utils.auth_utils import decode_access_token
 from utils.db import db
 from utils.permissions import enforce_request_permission
+from utils.financial_year import parse_financial_year
 from bson import ObjectId
 from bson.errors import InvalidId
 
@@ -48,6 +49,15 @@ def get_current_user(request: Request):
 
     if not user.get("isActive", True):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")
+
+    requested_financial_year = str(request.headers.get("X-Financial-Year") or "").strip()
+    if requested_financial_year:
+        if requested_financial_year.casefold() == "all":
+            user["financialYear"] = "all"
+        elif parse_financial_year(requested_financial_year):
+            user["financialYear"] = requested_financial_year
+        else:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The selected financial year is invalid.")
 
     # A separate Master Admin login retains the same platform-level powers as
     # the CEO without changing the existing CEO account or its credentials.

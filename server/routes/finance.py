@@ -7,6 +7,7 @@ from middleware.auth import get_current_user, get_lead_scope_query
 from models.schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
 from utils.pdf_gen import generate_invoice_pdf
 from utils.trash import archive_record
+from utils.financial_year import apply_financial_year
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -188,6 +189,7 @@ def get_all_invoices(current_user = Depends(get_current_user)):
         if not visible_lead_ids:
             return []
         invoice_query["leadId"] = {"$in": visible_lead_ids}
+    invoice_query = apply_financial_year(invoice_query, current_user, "createdAt")
     cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
     invs = []
     for inv in cursor:
@@ -207,7 +209,8 @@ def get_all_invoices(current_user = Depends(get_current_user)):
 @router.get("/invoices/lead/{lead_id}")
 def get_lead_invoices(lead_id: str, current_user = Depends(get_current_user)):
     _scoped_lead(lead_id, current_user)
-    cursor = db.invoices.find({"leadId": ObjectId(lead_id)}).sort("createdAt", -1)
+    invoice_query = apply_financial_year({"leadId": ObjectId(lead_id)}, current_user, "createdAt")
+    cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
     invs = []
     for inv in cursor:
         invs.append(_serialise_invoice(inv))

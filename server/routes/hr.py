@@ -5,6 +5,7 @@ from utils.db import db
 from middleware.auth import get_current_user
 from models.schemas import LeaveRequestCreate
 from utils.attendance_utils import BUSINESS_TIMEZONE, auto_clock_in_user, auto_clock_out_user, complete_expired_breaks
+from utils.financial_year import apply_financial_year
 
 router = APIRouter(prefix="/api/hr", tags=["hr"])
 
@@ -164,7 +165,7 @@ def list_attendance(current_user: dict = Depends(get_current_user)):
         else:
             query = {}
 
-    records = list(db.attendanceRecords.find(query).sort("workDate", -1))
+    records = list(db.attendanceRecords.find(apply_financial_year(query, current_user, "workDate", date_only=True)).sort("workDate", -1))
 
     # Resolve user details
     user_ids = list(set(r["userId"] for r in records))
@@ -225,7 +226,7 @@ def list_leaves(current_user: dict = Depends(get_current_user)):
         else:
             query = {}
 
-    leaves = list(db.leaveRequests.find(query).sort("createdAt", -1))
+    leaves = list(db.leaveRequests.find(apply_financial_year(query, current_user, "createdAt")).sort("createdAt", -1))
 
     # Resolve user details
     user_ids = list(set(l["userId"] for l in leaves))

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
-import { useAuth } from '../lib/AuthContext';
+import { getCurrentFinancialYear, useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
@@ -31,7 +31,7 @@ const SHORTCUTS = [
 ];
 
 export default function Layout() {
-  const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission, accessibleBranches, activeBranchId, switchActiveBranch } = useAuth();
+  const { user, logout, isCEO, isMasterAdmin, canEditLeads, hasPermission, accessibleBranches, activeBranchId, switchActiveBranch, financialYear, switchFinancialYear } = useAuth();
   const location = useLocation();
   const pageTitle = location.pathname === '/dashboard'
     ? 'Welcome back, Pangaea Pathways'
@@ -65,6 +65,11 @@ export default function Layout() {
       detail: [branch.city, branch.country].filter(Boolean).join(' · '),
     })),
   ];
+  const currentFinancialYearStart = Number(getCurrentFinancialYear().slice(0, 4));
+  const financialYearOptions = Array.from({ length: 9 }, (_, index) => {
+    const startYear = currentFinancialYearStart - index;
+    return `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+  });
 
   const handleBranchMenuKeyDown = event => {
     const options = Array.from(branchSwitcherMenuRef.current?.querySelectorAll('[role="menuitemradio"]') || []);
@@ -519,6 +524,24 @@ export default function Layout() {
             </h2>
           </div>
           <div className="layout-header-right">
+            <div className="layout-financial-year-switcher">
+              <span className="layout-financial-year-icon" aria-hidden="true"><Calendar size={16} /></span>
+              <label className="layout-financial-year-copy">
+                <span className="layout-financial-year-label">FINANCIAL YEAR</span>
+                <select
+                  aria-label="Select financial year"
+                  value={financialYear || 'all'}
+                  onChange={event => switchFinancialYear(event.target.value)}
+                >
+                  {financialYearOptions.map(year => {
+                    const startYear = Number(year.slice(0, 4));
+                    const endYear = (startYear + 1) % 100;
+                    return <option key={year} value={year}>FY {startYear}–{String(endYear).padStart(2, '0')}</option>;
+                  })}
+                  <option value="all">All years</option>
+                </select>
+              </label>
+            </div>
             <div className={`layout-branch-switcher${branchSwitcherOpen ? ' is-open' : ''}`} ref={branchSwitcherRef}>
               <span className="layout-branch-switcher-icon" aria-hidden="true">
                 {activeBranch ? <Building2 size={16} /> : <Globe size={16} />}

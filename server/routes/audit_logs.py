@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from middleware.auth import get_current_user, require_ceo
 from utils.db import db
+from utils.financial_year import apply_financial_year
 
 router = APIRouter(prefix="/api/audit-logs", tags=["audit-logs"])
 
@@ -121,6 +122,8 @@ def list_audit_logs(
         if not ObjectId.is_valid(user_id):
             return {"items": [], "total": 0, "page": page, "pageSize": page_size, "users": []}
         query["userId"] = ObjectId(user_id)
+
+    query = apply_financial_year(query, current_user, "createdAt")
 
     offset = (page - 1) * page_size
     items = list(db.audit_logs.find(query).sort("createdAt", -1).skip(offset).limit(page_size))

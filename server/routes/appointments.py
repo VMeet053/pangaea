@@ -13,6 +13,7 @@ from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
 from models.schemas import AppointmentCreate, AppointmentUpdate
 from utils.trash import archive_record
+from utils.financial_year import apply_financial_year
 
 router = APIRouter(prefix="/api/appointments", tags=["appointments"])
 
@@ -114,7 +115,7 @@ def get_my_appointments(current_user=Depends(get_current_user)):
     if scoped_ids is not None and current_user["_id"] not in scoped_ids:
         return []
     cursor = db.appointments.find(
-        {"assigneeId": current_user["_id"]}
+        apply_financial_year({"assigneeId": current_user["_id"]}, current_user, "appointmentDate", date_only=True)
     ).sort([("appointmentDate", 1), ("appointmentTime", 1)])
 
     appts = []
@@ -137,6 +138,8 @@ def list_appointments(current_user=Depends(get_current_user)):
         query = {}
     else:
         query = {"assigneeId": {"$in": scoped_ids}}
+
+    query = apply_financial_year(query, current_user, "appointmentDate", date_only=True)
 
     cursor = db.appointments.find(query).sort(
         [("appointmentDate", 1), ("appointmentTime", 1)]

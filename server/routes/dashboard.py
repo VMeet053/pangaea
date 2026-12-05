@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from bson import ObjectId
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
+from utils.financial_year import apply_financial_year
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -43,7 +44,7 @@ def _period_start(period, timezone_name="UTC"):
     return None
 
 
-def _payment_currency_summary(lead_match, period, timezone_name="UTC"):
+def _payment_currency_summary(lead_match, period, timezone_name="UTC", current_user=None):
     invoice_pipeline = []
     start = _period_start(period, timezone_name)
     if start:
@@ -51,6 +52,8 @@ def _payment_currency_summary(lead_match, period, timezone_name="UTC"):
     invoice_match = {"status": {"$ne": "VOID"}}
     if start:
         invoice_match["createdAt"] = {"$gte": start}
+    if current_user:
+        invoice_match = apply_financial_year(invoice_match, current_user, "createdAt")
     invoice_pipeline.append({"$match": invoice_match})
     if lead_match:
         invoice_pipeline.extend([
@@ -120,7 +123,7 @@ def _serialize_payment_currency_summary(rows):
 def get_recent_leads(current_user=Depends(get_current_user)):
     """Return leads created in the last seven days within the user's scope."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=7)
-    query = {**get_lead_scope_query(current_user), "createdAt": {"$gte": cutoff}}
+    query = apply_financial_year({**get_lead_scope_query(current_user), "createdAt": {"$gte": cutoff}}, current_user, "createdAt")
     leads = list(db.leads.find(query, {
         "_id": 1,
         "leadCode": 1,
@@ -148,7 +151,8 @@ def get_recent_leads(current_user=Depends(get_current_user)):
 
 @router.get("/metrics")
 def get_metrics(current_user=Depends(get_current_user)):
-    lead_match = get_lead_scope_query(current_user)
+    lead_scope = get_lead_scope_query(current_user)
+    lead_match = apply_financial_year(lead_scope, current_user, "createdAt")
     counts = next(db.leads.aggregate([
         {"$match": lead_match},
         {"$group": {
@@ -163,7 +167,7 @@ def get_metrics(current_user=Depends(get_current_user)):
         }},
     ]), {})
 
-    payment_currencies = _payment_currency_summary(lead_match, "all")
+    payment_currencies = _payment_currency_summary(lead_scope, "all", current_user=current_user)
 
     return {
         "newEnquiries": counts.get("newEnquiries", 0),
@@ -185,7 +189,8 @@ def get_chart_data(
     timezone_name: str = "UTC",
     current_user=Depends(get_current_user),
 ):
-    lead_match = get_lead_scope_query(current_user)
+    lead_scope = get_lead_scope_query(current_user)
+    lead_match = apply_financial_year(lead_scope, current_user, "createdAt")
     lead_start = _period_start(lead_period, timezone_name)
     if lead_start:
         lead_start = lead_start.astimezone(timezone.utc)
@@ -198,7 +203,7 @@ def get_chart_data(
         {"$group": {"_id": {"$ifNull": ["$leadStatus", "NEW"]}, "count": {"$sum": 1}}},
     ]))
     lead_counts = {row["_id"]: row["count"] for row in lead_rows}
-    payment_currencies = _payment_currency_summary(lead_match, payment_period, timezone_name)
+    payment_currencies = _payment_currency_summary(lead_scope, payment_period, timezone_name, current_user)
     return {
         "leadCounts": {
             "NEW": lead_counts.get("NEW", 0),

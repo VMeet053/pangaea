@@ -135,6 +135,69 @@
   white-space: nowrap;
 }
 
+.layout-financial-year-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 164px;
+  min-width: 145px;
+  min-height: 44px;
+  padding: 5px 9px 5px 6px;
+  border: 1px solid #d8e5f0;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ffffff 0%, #f7fbff 100%);
+  box-shadow: 0 2px 7px rgba(15, 60, 95, 0.07);
+}
+
+.layout-financial-year-switcher:focus-within {
+  border-color: #70b9e8;
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.13), 0 3px 9px rgba(15, 60, 95, 0.08);
+}
+
+.layout-financial-year-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border: 1px solid #d7ebf9;
+  border-radius: 10px;
+  background: #eaf6ff;
+  color: #0872ad;
+}
+
+.layout-financial-year-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.layout-financial-year-label {
+  color: #71859a;
+  font-size: 0.58rem;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  line-height: 1.1;
+}
+
+.layout-financial-year-copy select {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #123d5d;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
 .layout-branch-switcher {
   position: relative;
   z-index: 90;
@@ -782,6 +845,28 @@
     padding: 4px 6px;
   }
 
+  .layout-financial-year-switcher {
+    width: min(135px, 34vw);
+    min-width: 112px;
+    min-height: 40px;
+    gap: 0.35rem;
+    padding: 4px 5px;
+  }
+
+  .layout-financial-year-icon {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+  }
+
+  .layout-financial-year-label {
+    font-size: 0.47rem;
+  }
+
+  .layout-financial-year-copy select {
+    font-size: 0.62rem;
+  }
+
   .layout-branch-switcher-icon {
     width: 28px;
     height: 28px;
@@ -833,5 +918,23 @@
 
   .layout-header-title {
     max-width: calc(100vw - 130px);
+  }
+
+  .layout-header-right {
+    gap: 0.2rem;
+  }
+
+  .layout-financial-year-switcher {
+    width: 102px;
+    min-width: 102px;
+    padding-right: 4px;
+  }
+
+  .layout-financial-year-label {
+    display: none;
+  }
+
+  .layout-branch-switcher {
+    width: min(122px, 38vw);
   }
 }

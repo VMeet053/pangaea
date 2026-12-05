@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
+from utils.financial_year import apply_financial_year
 
 from middleware.auth import get_current_user
 from utils.db import db
@@ -322,7 +323,7 @@ async def extract_eoi_pdf(file: UploadFile = File(...), current_user=Depends(get
 
 @router.get("/records")
 def list_eoi_records(page: int = 1, page_size: int = 10, current_user=Depends(get_current_user)):
-    scope = _record_scope(current_user)
+    scope = apply_financial_year(_record_scope(current_user), current_user, "createdAt")
     page_size = min(50, max(1, page_size))
     total = db.eoiRecords.count_documents(scope)
     total_pages = max(1, (total + page_size - 1) // page_size)

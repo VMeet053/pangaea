@@ -4,19 +4,32 @@ import { hasPermission, isMasterAdminUser } from './accessPermissions';
 
 const AuthContext = createContext(null);
 const ACTIVE_BRANCH_HEADER = 'X-Active-Branch';
+const FINANCIAL_YEAR_HEADER = 'X-Financial-Year';
+
+export const getCurrentFinancialYear = (date = new Date()) => {
+  const startYear = date.getMonth() >= 6 ? date.getFullYear() : date.getFullYear() - 1;
+  return `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+};
 
 const setActiveBranchHeader = branchId => {
   if (branchId) axios.defaults.headers.common[ACTIVE_BRANCH_HEADER] = branchId;
   else delete axios.defaults.headers.common[ACTIVE_BRANCH_HEADER];
 };
 
+const setFinancialYearHeader = year => {
+  if (year && year !== 'all') axios.defaults.headers.common[FINANCIAL_YEAR_HEADER] = year;
+  else delete axios.defaults.headers.common[FINANCIAL_YEAR_HEADER];
+};
+
 const activeBranchStorageKey = userId => `pangaea_active_branch_${userId}`;
+const financialYearStorageKey = userId => `pangaea_financial_year_${userId}`;
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [accessibleBranches, setAccessibleBranches] = useState([]);
   const [activeBranchId, setActiveBranchId] = useState('');
+  const [financialYear, setFinancialYear] = useState(getCurrentFinancialYear());
   const resourceCache = useRef(new Map()).current;
   const sessionInvalidated = useRef(false);
 
@@ -25,8 +38,10 @@ export const AuthProvider = ({ children }) => {
     sessionInvalidated.current = true;
     resourceCache.clear();
     setActiveBranchHeader('');
+    setFinancialYearHeader('');
     setAccessibleBranches([]);
     setActiveBranchId('');
+    setFinancialYear(getCurrentFinancialYear());
     setUser(null);
     try {
       window.sessionStorage.setItem('pangaea_session_expired', '1');
@@ -57,8 +72,11 @@ export const AuthProvider = ({ children }) => {
         .filter(branch => branch?._id && !branch.isDeleted);
 
       const key = activeBranchStorageKey(authenticatedUser._id || authenticatedUser.id);
+      const yearKey = financialYearStorageKey(authenticatedUser._id || authenticatedUser.id);
       let savedChoice = null;
+      let savedYear = null;
       try { savedChoice = window.sessionStorage.getItem(key); } catch { /* Storage can be disabled. */ }
+      try { savedYear = window.sessionStorage.getItem(yearKey); } catch { /* Storage can be disabled. */ }
       const hasSavedChoice = savedChoice !== null;
       const isAvailable = branchId => branches.some(branch => String(branch._id) === String(branchId));
       let selectedBranchId = '';
@@ -69,11 +87,17 @@ export const AuthProvider = ({ children }) => {
       } else if (branches.length && authenticatedUser.role !== 'CEO') {
         selectedBranchId = String(branches[0]._id);
       }
+      const selectedFinancialYear = savedYear === 'all'
+        ? 'all'
+        : /^\d{4}-\d{2}$/.test(savedYear || '') ? savedYear : getCurrentFinancialYear();
 
       try { window.sessionStorage.setItem(key, selectedBranchId); } catch { /* Storage can be disabled. */ }
+      try { window.sessionStorage.setItem(yearKey, selectedFinancialYear); } catch { /* Storage can be disabled. */ }
       setActiveBranchHeader(selectedBranchId);
+      setFinancialYearHeader(selectedFinancialYear);
       setAccessibleBranches(branches);
       setActiveBranchId(selectedBranchId);
+      setFinancialYear(selectedFinancialYear);
       sessionInvalidated.current = false;
       setUser(authenticatedUser);
       return authenticatedUser;
@@ -178,8 +202,10 @@ export const AuthProvider = ({ children }) => {
       sessionInvalidated.current = true;
       resourceCache.clear();
       setActiveBranchHeader('');
+      setFinancialYearHeader('');
       setAccessibleBranches([]);
       setActiveBranchId('');
+      setFinancialYear(getCurrentFinancialYear());
       setUser(null);
     }
   };
@@ -192,6 +218,17 @@ export const AuthProvider = ({ children }) => {
     try { window.sessionStorage.setItem(activeBranchStorageKey(user?._id || user?.id), branchId); } catch { /* Storage can be disabled. */ }
     setActiveBranchId(branchId);
     setActiveBranchHeader(branchId);
+    window.location.reload();
+  };
+
+  const switchFinancialYear = nextYear => {
+    const year = nextYear === 'all' ? 'all' : String(nextYear || '');
+    if (year !== 'all' && !/^\d{4}-\d{2}$/.test(year)) return;
+    if (year === financialYear) return;
+    try { window.sessionStorage.setItem(financialYearStorageKey(user?._id || user?.id), year); } catch { /* Storage can be disabled. */ }
+    resourceCache.clear();
+    setFinancialYear(year);
+    setFinancialYearHeader(year);
     window.location.reload();
   };
 
@@ -212,6 +249,8 @@ export const AuthProvider = ({ children }) => {
         accessibleBranches,
         activeBranchId,
         switchActiveBranch,
+        financialYear,
+        switchFinancialYear,
         resourceCache,
         loading,
         login,

@@ -13,6 +13,7 @@ from urllib.parse import quote
 
 import gridfs
 from bson import ObjectId
+from utils.financial_year import apply_financial_year
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field, ValidationError, field_validator
@@ -223,7 +224,7 @@ def list_submissions(response: Response, current_user=Depends(get_current_user))
     branch_ids = _branch_ids_for_user(current_user)
     if not branch_ids:
         return []
-    cursor = db.clientLeadIntakes.find({"branchId": {"$in": branch_ids}}).sort("createdAt", -1).limit(250)
+    cursor = db.clientLeadIntakes.find(apply_financial_year({"branchId": {"$in": branch_ids}}, current_user, "createdAt")).sort("createdAt", -1).limit(250)
     return [_intake_summary(intake) for intake in cursor]
 
 
