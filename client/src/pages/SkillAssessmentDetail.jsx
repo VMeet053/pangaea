@@ -112,10 +112,10 @@ export default function SkillAssessmentDetail() {
     setNotice('');
     try {
       const [leadResponse, documentResponse, noteResponse, activityResponse] = await Promise.all([
-        axios.get(`/api/leads/${id}`),
-        axios.get(`/api/documents/lead/${id}`),
-        axios.get(`/api/leads/${id}/notes`),
-        axios.get(`/api/activities/lead/${id}`),
+        axios.get(`/api/leads/${id}`, { params: { module: 'skill_assessment' } }),
+        axios.get(`/api/documents/lead/${id}`, { params: { module: 'skill_assessment', serviceIndex } }),
+        axios.get(`/api/leads/${id}/notes`, { params: { module: 'skill_assessment' } }),
+        axios.get(`/api/activities/lead/${id}`, { params: { module: 'skill_assessment' } }),
       ]);
       const fetchedLead = leadResponse.data;
       const hasSkillAssessment = getAssessmentRows(fetchedLead).some(isGenericAssessmentRow);
@@ -212,14 +212,14 @@ export default function SkillAssessmentDetail() {
     setSavingCredentials(true);
     setNotice('');
     try {
-      await axios.patch(`/api/leads/${id}`, updates);
+      await axios.patch(`/api/leads/${id}?module=skill_assessment`, updates);
       setLead(current => ({
         ...current,
         ...(rootMatches ? updates : {}),
         ...(updates.services ? { services: updates.services } : {}),
       }));
       setNotice('Skills assessment login details saved.');
-      const activityResponse = await axios.get(`/api/activities/lead/${id}`);
+      const activityResponse = await axios.get(`/api/activities/lead/${id}`, { params: { module: 'skill_assessment' } });
       setActivities(activityResponse.data || []);
     } catch (error) {
       setNotice(error.response?.data?.detail || 'Could not save skills assessment login details.');
@@ -268,7 +268,7 @@ export default function SkillAssessmentDetail() {
     setSavingFactor(`${stageCode}-${factorIndex}`);
     setNotice('');
     try {
-      await axios.patch(`/api/leads/${id}`, { skillAssessmentProgress: updatedProgress });
+      await axios.patch(`/api/leads/${id}?module=skill_assessment`, { skillAssessmentProgress: updatedProgress });
       setProgress(updatedProgress);
       setDraftProgress(updatedProgress);
       const stage = stages.find(item => item.code === stageCode);
@@ -283,7 +283,7 @@ export default function SkillAssessmentDetail() {
         setQuickUpdate(current => ({ ...current, factor: String(factorIndex), status: updatedProgress.stages[stageCode][String(factorIndex)].status || 'Pending', date: updatedProgress.stages[stageCode][String(factorIndex)].date || '' }));
         setNotice(allStagesComplete ? 'All skills assessment stages are complete.' : 'Progress saved. Complete every factor to unlock the next stage.');
       }
-      const activityResponse = await axios.get(`/api/activities/lead/${id}`);
+      const activityResponse = await axios.get(`/api/activities/lead/${id}`, { params: { module: 'skill_assessment' } });
       setActivities(activityResponse.data || []);
     } catch (error) {
       setNotice(error.response?.data?.detail || 'Could not save skills assessment progress.');
@@ -299,13 +299,14 @@ export default function SkillAssessmentDetail() {
     formData.append('file', file);
     formData.append('name', file.name);
     formData.append('category', `Skill Assessment - ${category}`);
+    if (serviceIndex >= 0) formData.append('serviceIndex', String(serviceIndex));
     setUploadingCategory(category);
     setNotice('');
     try {
-      await axios.post(`/api/documents/lead/${id}`, formData);
+      await axios.post(`/api/documents/lead/${id}?module=skill_assessment`, formData);
       const [documentResponse, activityResponse] = await Promise.all([
-        axios.get(`/api/documents/lead/${id}`),
-        axios.get(`/api/activities/lead/${id}`),
+        axios.get(`/api/documents/lead/${id}`, { params: { module: 'skill_assessment', serviceIndex } }),
+        axios.get(`/api/activities/lead/${id}`, { params: { module: 'skill_assessment' } }),
       ]);
       setDocuments(documentResponse.data || []);
       setActivities(activityResponse.data || []);
@@ -326,10 +327,10 @@ export default function SkillAssessmentDetail() {
     try {
       const formData = new FormData();
       formData.append('body', body);
-      await axios.post(`/api/leads/${id}/notes`, formData);
+      await axios.post(`/api/leads/${id}/notes?module=skill_assessment`, formData);
       const [noteResponse, activityResponse] = await Promise.all([
-        axios.get(`/api/leads/${id}/notes`),
-        axios.get(`/api/activities/lead/${id}`),
+        axios.get(`/api/leads/${id}/notes`, { params: { module: 'skill_assessment' } }),
+        axios.get(`/api/activities/lead/${id}`, { params: { module: 'skill_assessment' } }),
       ]);
       setNotes(noteResponse.data || []);
       setActivities(activityResponse.data || []);

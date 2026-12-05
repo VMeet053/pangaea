@@ -12,6 +12,7 @@ const ROUTE_METADATA = [
   [/^\/leads\/[^/]+\/edit\/?$/, 'Edit lead', 'Review and update a client lead in the CRM.'],
   [/^\/leads\/[^/]+\/?$/, 'Lead details', 'Review client details, services, documents and follow-up activity.'],
   [/^\/leads\/?$/, 'Leads', 'Search and manage client leads in the CRM.'],
+  [/^\/tra(?:\/.*)?$/, 'TRA', 'Manage TRA assessments, documents and progress.'],
   [/^\/admissions(?:\/.*)?$/, 'Admissions', 'Track student admission cases, documents and progress.'],
   [/^\/skill-assessment(?:\/.*)?$/, 'Skills assessment', 'Manage skills assessment applications and supporting records.'],
   [/^\/eoi(?:\/.*)?$/, 'EOI management', 'Manage EOI records, points, evidence, alerts and tasks.'],

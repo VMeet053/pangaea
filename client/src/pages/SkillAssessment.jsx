@@ -28,6 +28,7 @@ const isSkillAssessmentService = service => {
 };
 
 const isSkillAssessmentLead = lead => getAssessmentRows(lead).some(isSkillAssessmentService);
+const getSkillAssessmentServiceIndex = lead => (lead?.services || []).findIndex(isSkillAssessmentService);
 
 const getAssessmentValue = (lead, keys) => {
   const sources = [lead, ...(lead?.services || []).filter(service => typeof service === 'object'), lead?.traDetails];
@@ -82,7 +83,7 @@ export default function SkillAssessment() {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.get('/api/leads?scope=all&view=summary');
+      const response = await axios.get('/api/leads', { params: { scope: 'all', view: 'summary', module: 'skill_assessment' } });
       if (!Array.isArray(response.data)) throw new Error('The server returned an invalid leads response.');
       setLeads(response.data.filter(isSkillAssessmentLead));
     } catch (requestError) {
@@ -231,9 +232,11 @@ export default function SkillAssessment() {
                   const progressStatus = getAssessmentStatus(lead);
                   const course = getAssessmentValue(lead, ['programName', 'courseName', 'course', 'jobTitle', 'occupation']);
                   const assignee = lead.ownerName || lead.assignToName || 'Unassigned';
+                  const serviceIndex = getSkillAssessmentServiceIndex(lead);
+                  const detailPath = `/skill-assessment/${lead._id}${serviceIndex >= 0 ? `?serviceIndex=${serviceIndex}` : ''}`;
                   return <tr key={lead._id} className="hover:bg-sky-50/50">
                     <td className="px-4 py-4">
-                      <Link to={'/leads/' + lead._id + '?module=skill_assessment'} className="font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
+                      <Link to={detailPath} className="font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
                       <div className="mt-1 text-xs text-slate-500">{lead.leadCode || ''}</div>
                       <div className="text-xs text-slate-500">{lead.email || lead.phone || ''}</div>
                     </td>
@@ -249,7 +252,7 @@ export default function SkillAssessment() {
                     <td className="px-4 py-4 text-sm text-slate-700"><span className="inline-flex items-center gap-2"><UserRound className="h-4 w-4 text-slate-400" />{assignee}</span></td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap gap-2">
-                        <Link to={'/leads/' + lead._id + '?module=skill_assessment'} className="rounded-md border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">Open</Link>
+                        <Link to={detailPath} className="rounded-md border border-sky-200 px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">Open</Link>
                         {hasPermission('skill_assessment', 'edit') && <Link to={'/leads/' + lead._id + '/edit?module=skill_assessment'} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Edit</Link>}
                         {hasPermission('skill_assessment', 'reminder') && <button type="button" onClick={() => handleSendEmail(lead)} disabled={sendingEmailId === lead._id} aria-label="Send email" className="rounded-md border border-slate-300 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><Mail className="h-4 w-4" /></button>}
                         {hasPermission('skill_assessment', 'delete') && <button type="button" onClick={() => handleRemoveAssessment(lead)} disabled={removingId === lead._id} className="rounded-md border border-red-200 px-2 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{removingId === lead._id ? 'Removing…' : 'Remove'}</button>}

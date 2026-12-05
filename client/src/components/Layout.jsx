@@ -37,6 +37,8 @@ export default function Layout() {
     ? 'Welcome back, Pangaea Pathways'
     : isMasterAdmin && location.pathname === '/access-control'
       ? 'Roles & Users'
+      : location.pathname === '/tra' || location.pathname.startsWith('/tra/')
+        ? 'TRA'
       : location.pathname.startsWith('/eoi')
         ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` - ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}`
         : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard';
@@ -252,7 +254,7 @@ export default function Layout() {
     },
     {
       name: 'TRA',
-      path: '/leads?serviceType=TRA',
+      path: '/tra',
       icon: Award,
       module: 'tra',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
@@ -422,7 +424,7 @@ export default function Layout() {
           {navItems.map((item) => {
             const Icon = item.icon;
             const isEoiRoute = location.pathname.startsWith('/eoi');
-            const isTraRoute = new URLSearchParams(location.search).get('serviceType')?.toUpperCase() === 'TRA';
+            const isTraRoute = location.pathname === '/tra' || location.pathname.startsWith('/tra/');
             const isActive = item.name === 'TRA'
               ? isTraRoute
               : item.name === 'Skills assessment'

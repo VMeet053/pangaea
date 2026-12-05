@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Trash2, MoreVertical, Users, User, Download, Phone, Mail, Calendar, ChevronLeft, ChevronRight, Edit, FileText, ArrowRightLeft, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuth } from '../lib/AuthContext';
@@ -157,7 +157,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
         return <article key={lead._id} className="space-y-4 p-4 sm:p-5">
           <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0">
-              <Link to={`/leads/${lead._id}?serviceType=TRA`} className="block break-words text-base font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
+              <Link to={`/tra/${lead._id}?serviceType=TRA&workspace=TRA`} className="block break-words text-base font-semibold text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link>
               {lead.email && <div className="mt-1 break-all text-sm text-slate-500">{lead.email}</div>}
               <div className="mt-1 text-sm text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div>
             </div>
@@ -172,7 +172,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
             <div className="min-w-0"><dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Service fees</dt><dd className="mt-1 break-words text-sm font-medium text-slate-800">{getTraServiceFee(lead)}</dd></div>
           </dl>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => navigate(`/leads/${lead._id}?serviceType=TRA`)} className="min-h-10 flex-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50">View details</button>
+            <button type="button" onClick={() => navigate(`/tra/${lead._id}?serviceType=TRA&workspace=TRA`)} className="min-h-10 flex-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50">View details</button>
             {canEdit && <button type="button" onClick={() => navigate(`/leads/${lead._id}/edit?module=tra`)} className="min-h-10 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><Edit className="mr-1.5 inline h-4 w-4" />Edit</button>}
             {canReminder && <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="min-h-10 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Mail className="mr-1.5 inline h-4 w-4" />{emailSendingId === lead._id ? 'Sending…' : 'Email'}</button>}
             {canDelete && <button type="button" disabled={removingTraServiceId === lead._id} onClick={() => handleRemoveTraService(lead)} className="min-h-10 flex-1 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-1.5 inline h-4 w-4" />{removingTraServiceId === lead._id ? 'Removing…' : 'Remove service'}</button>}
@@ -193,7 +193,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
             const expiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? format(expiryDate, 'dd MMM yyyy') : '';
             const stage = lead.traProgress?.currentStage || lead.stage || lead.currentStage || 'PSA';
             return <tr key={lead._id} className="hover:bg-sky-50/40">
-              <td className="px-5 py-4"><Link to={`/leads/${lead._id}?serviceType=TRA`} className="font-medium text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link><div className="mt-1 text-xs text-slate-500">{lead.email || ''}</div><div className="text-xs text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div></td>
+              <td className="px-5 py-4"><Link to={`/tra/${lead._id}?serviceType=TRA&workspace=TRA`} className="font-medium text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link><div className="mt-1 text-xs text-slate-500">{lead.email || ''}</div><div className="text-xs text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div></td>
               <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700"><span title={lead.createdTimeZone || 'UTC'}>{formatLeadCreatedAt(lead.createdAt, lead.createdTimeZone)}</span></td>
               <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</td>
               <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']) || '—'}</td>
@@ -205,7 +205,7 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
                 <button ref={openMenuId === lead._id ? menuButtonRef : null} type="button" aria-label={`Actions for ${lead.fullName || 'lead'}`} aria-expanded={openMenuId === lead._id} onClick={() => setOpenMenuId(openMenuId === lead._id ? null : lead._id)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><MoreVertical className="h-4 w-4" /></button>
                 {openMenuId === lead._id && menuPosition && createPortal(<div style={{ position: 'fixed', left: menuPosition.left, top: menuPosition.top }} className="z-[9999] w-48 rounded-lg border border-slate-200 bg-white py-1 text-left shadow-xl" onClick={event => event.stopPropagation()}>
                   {canEdit && <button type="button" onClick={() => { navigate(`/leads/${lead._id}/edit?module=tra`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Edit className="mr-2 h-3.5 w-3.5 text-sky-600" />Edit Lead</button>}
-                  <button type="button" onClick={() => { navigate(`/leads/${lead._id}?serviceType=TRA`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><FileText className="mr-2 h-3.5 w-3.5 text-sky-600" />View Details</button>
+                  <button type="button" onClick={() => { navigate(`/tra/${lead._id}?serviceType=TRA&workspace=TRA`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><FileText className="mr-2 h-3.5 w-3.5 text-sky-600" />View Details</button>
                   {canReminder && <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 disabled:opacity-50"><Mail className="mr-2 h-3.5 w-3.5 text-sky-600" />{emailSendingId === lead._id ? 'Sending email…' : 'Send Email'}</button>}
                   {canDelete && <><div className="my-1 border-t border-slate-100" /><button type="button" disabled={Boolean(removingTraServiceId)} onClick={() => handleRemoveTraService(lead)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-2 h-3.5 w-3.5" />{removingTraServiceId === lead._id ? 'Removing TRA service…' : 'Remove TRA Service'}</button></>}
                 </div>, document.body)}
@@ -221,8 +221,9 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
 
 export default function Leads() {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const statusParam = searchParams.get('status');
-  const traOnly = searchParams.get('serviceType')?.toUpperCase() === 'TRA';
+  const traOnly = location.pathname === '/tra' || searchParams.get('serviceType')?.toUpperCase() === 'TRA';
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -302,7 +303,7 @@ export default function Leads() {
     setLoading(true);
     setLeadsError('');
     try {
-      const res = await axios.get(`/api/leads?scope=${scope}&view=summary`);
+      const res = await axios.get('/api/leads', { params: { scope, view: 'summary', ...(traOnly ? { module: 'tra' } : {}) } });
       if (!Array.isArray(res.data)) throw new Error('The server returned an invalid leads response.');
       setLeads(res.data);
     } catch (err) {

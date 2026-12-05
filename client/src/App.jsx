@@ -46,6 +46,7 @@ const Admissions = lazy(() => import('./pages/Admissions'));
 const AdmissionDetail = lazy(() => import('./pages/AdmissionDetail'));
 const CollegesCourses = lazy(() => import('./pages/CollegesCourses'));
 const SkillAssessment = lazy(() => import('./pages/SkillAssessment'));
+const SkillAssessmentDetail = lazy(() => import('./pages/SkillAssessmentDetail'));
 const ExpiryPage = lazy(() => import('./pages/ExpiryPage'));
 const MasterAdmin = lazy(() => import('./pages/MasterAdmin'));
 const MasterAdminSetup = lazy(() => import('./pages/MasterAdminSetup'));
@@ -75,12 +76,14 @@ function App() {
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/leads" element={<Leads />} />
+              <Route path="/tra" element={<Leads />} />
+              <Route path="/tra/:id" element={<LeadDetail />} />
               <Route path="/client-leads" element={<ClientLeads />} />
               <Route path="/client-leads/:submissionId" element={<ClientLeadReview />} />
               <Route path="/passport-expiry" element={<ExpiryPage kind="passport" />} />
               <Route path="/visa-expiry" element={<ExpiryPage kind="visa" />} />
               <Route path="/skill-assessment" element={<SkillAssessment />} />
-              <Route path="/skill-assessment/:id" element={<LeadDetail />} />
+              <Route path="/skill-assessment/:id" element={<SkillAssessmentDetail />} />
               <Route path="/admissions" element={<Admissions />} />
               <Route path="/admissions/:leadId" element={<AdmissionDetail />} />
               <Route path="/eoi" element={<EoiTracking />} />

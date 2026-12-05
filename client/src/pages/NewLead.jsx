@@ -1,6 +1,6 @@
 import RejectedCountries from '../components/RejectedCountries';
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload, ChevronDown } from 'lucide-react';
@@ -102,6 +102,8 @@ function AddressAutocomplete({ id, ariaLabel, value, options, onChange, onBlur, 
 export default function NewLead() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const module = searchParams.get('module') || 'leads';
   const [branches, setBranches] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [countriesList, setCountriesList] = useState(defaultCountries);
@@ -872,7 +874,7 @@ export default function NewLead() {
     }
 
     try {
-      const res = await axios.post('/api/leads', payload);
+      const res = await axios.post('/api/leads', payload, { params: { module } });
       for (const kind of ['client', 'payment']) {
         const file = kind === 'client' && clientAgreement ? clientAgreement : await createAgreementFile(kind);
         const title = kind === 'client' ? 'Client Agreement' : 'Payment Agreement';
@@ -880,9 +882,20 @@ export default function NewLead() {
         agreementData.append('name', title);
         agreementData.append('category', title);
         agreementData.append('file', file);
-        await axios.post(`/api/documents/lead/${res.data.id}`, agreementData);
+        await axios.post(`/api/documents/lead/${res.data.id}`, agreementData, { params: { module } });
       }
-      navigate(`/leads/${res.data.id}`);
+      if (module === 'tra') {
+        navigate(`/tra/${res.data.id}?serviceType=TRA&workspace=TRA`);
+      } else if (module === 'skill_assessment') {
+        const serviceIndex = (payload.services || []).findIndex(service => {
+          const body = service.skillsAssessmentBody || service.assessmentBody || service.mainAssessment;
+          return String(service.serviceType || '').toLowerCase().includes('skill assessment')
+            || (String(service.serviceType || '').toUpperCase() === 'TRA' && body && !isTraAssessmentBody(body));
+        });
+        navigate(`/skill-assessment/${res.data.id}${serviceIndex >= 0 ? `?serviceIndex=${serviceIndex}` : ''}`);
+      } else {
+        navigate(`/leads/${res.data.id}`);
+      }
     } catch (err) {
       setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to create lead or upload the Client Agreement');
     } finally {

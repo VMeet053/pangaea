@@ -216,10 +216,10 @@ export default function LeadDetail() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const serviceView = searchParams.get('serviceType')?.toUpperCase() || '';
   const requestedModule = searchParams.get('module')?.toLowerCase()
     || (location.pathname.startsWith('/skill-assessment/') ? 'skill_assessment' : '');
-  const editModule = serviceView === 'TRA' ? 'tra' : requestedModule === 'skill_assessment' ? 'skill_assessment' : 'leads';
+  const isTraModuleRoute = location.pathname.startsWith('/tra/') || searchParams.get('workspace')?.toUpperCase() === 'TRA';
+  const editModule = isTraModuleRoute ? 'tra' : requestedModule === 'skill_assessment' ? 'skill_assessment' : 'leads';
   const { user, isCEO, hasPermission } = useAuth();
   const canEditLeads = hasPermission(editModule, 'edit');
   const editModuleQuery = editModule === 'leads' ? '' : `?module=${editModule}`;
@@ -235,7 +235,7 @@ export default function LeadDetail() {
     : lead ? [{ ...lead, id: lead._id || id }] : [];
   const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
-  const legacyTraWorkspace = searchParams.get('workspace')?.toUpperCase() === 'TRA' || serviceView === 'TRA';
+  const legacyTraWorkspace = isTraModuleRoute;
   const selectedRelatedService = (Number.isInteger(requestedServiceIndex)
     ? relatedServiceOptions.find(option => option.id === id && option.serviceIndex === requestedServiceIndex)
     : null)
@@ -249,9 +249,9 @@ export default function LeadDetail() {
     ? (activeServiceIndex >= 0 ? lead?.services?.[activeServiceIndex] || selectedRelatedService : lead || selectedRelatedService)
     : selectedRelatedService || lead;
   const activeServiceField = key => activeServiceData?.[key] ?? (activeServiceIndex <= 0 ? lead?.[key] : undefined);
-  const showTraWorkspace = selectedRelatedService
+  const showTraWorkspace = legacyTraWorkspace && (selectedRelatedService
     ? isRelatedServiceTra(selectedRelatedService)
-    : legacyTraWorkspace && hasTraService;
+    : hasTraService);
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [traDraftProgressState, setTraDraftProgressState] = useState(emptyTraProgress);
   const [cases, setCases] = useState([]);
@@ -797,7 +797,7 @@ export default function LeadDetail() {
   };
 
   const loadServiceDocuments = async (shouldSet = () => true) => {
-    const response = await axios.get(`/api/documents/lead/${id}`, { params: { serviceIndex: activeServiceIndex } });
+    const response = await axios.get(`/api/documents/lead/${id}`, { params: { module: editModule, serviceIndex: activeServiceIndex } });
     const serviceDocuments = response.data || [];
     if (shouldSet()) setDocuments(serviceDocuments);
     return serviceDocuments;
@@ -868,10 +868,10 @@ export default function LeadDetail() {
     setLoadError('');
     try {
       const [leadRes, casesRes, actRes, notesRes, invoicesRes, countriesRes] = await Promise.all([
-        axios.get(`/api/leads/${id}`),
+        axios.get(`/api/leads/${id}`, { params: { module: editModule } }),
         axios.get(`/api/cases/lead/${id}`).catch(() => ({ data: [] })),
-        axios.get(`/api/activities/lead/${id}`),
-        axios.get(`/api/leads/${id}/notes`),
+        axios.get(`/api/activities/lead/${id}`, { params: { module: editModule } }),
+        axios.get(`/api/leads/${id}/notes`, { params: { module: editModule } }),
         axios.get(`/api/finance/invoices/lead/${id}`).catch(() => ({ data: [] })),
         axios.get('/api/meta/countries').catch(err => {
           console.error("Could not fetch countries", err);
@@ -1000,14 +1000,14 @@ export default function LeadDetail() {
     setTraNotice('');
     try {
       if (activeServiceIndex >= 0) {
-        await axios.patch(`/api/leads/${id}/services/${activeServiceIndex}/tra-progress`, { traProgress: nextProgress });
+        await axios.patch(`/api/leads/${id}/services/${activeServiceIndex}/tra-progress?module=tra`, { traProgress: nextProgress });
         setLead(current => {
           const services = [...(current.services || [])];
           services[activeServiceIndex] = { ...(services[activeServiceIndex] || {}), traProgress: nextProgress };
           return { ...current, services, ...(activeServiceIndex === 0 ? { traProgress: nextProgress } : {}) };
         });
       } else {
-        await axios.patch(`/api/leads/${id}`, { traProgress: nextProgress });
+        await axios.patch(`/api/leads/${id}?module=${editModule}`, { traProgress: nextProgress });
         setLead(current => ({ ...current, traProgress: nextProgress }));
       }
       setTraDraftProgressState(nextProgress);
@@ -1383,7 +1383,7 @@ export default function LeadDetail() {
     fd.append('serviceIndex', String(activeServiceIndex));
 
     try {
-      await axios.post(`/api/documents/lead/${id}`, fd);
+      await axios.post(`/api/documents/lead/${id}?module=${editModule}`, fd);
       await loadServiceDocuments();
     } catch (err) {
       console.error(err);
@@ -1403,7 +1403,7 @@ export default function LeadDetail() {
     setTraDocumentUploading(shortName);
     setTraNotice('');
     try {
-      await axios.post(`/api/documents/lead/${id}`, formData);
+      await axios.post(`/api/documents/lead/${id}?module=${editModule}`, formData);
       await loadServiceDocuments();
       setTraNotice(`${shortName} document uploaded.`);
     } catch (error) {
@@ -1423,10 +1423,10 @@ export default function LeadDetail() {
     try {
       const formData = new FormData();
       formData.append('body', body);
-      await axios.post(`/api/leads/${id}/notes`, formData);
+      await axios.post(`/api/leads/${id}/notes?module=${editModule}`, formData);
       const [notesResponse, activitiesResponse] = await Promise.all([
-        axios.get(`/api/leads/${id}/notes`),
-        axios.get(`/api/activities/lead/${id}`),
+        axios.get(`/api/leads/${id}/notes`, { params: { module: editModule } }),
+        axios.get(`/api/activities/lead/${id}`, { params: { module: editModule } }),
       ]);
       setNotes(notesResponse.data || []);
       setActivities(activitiesResponse.data || []);
@@ -1510,7 +1510,7 @@ export default function LeadDetail() {
     }
 
     try {
-      await axios.post(`/api/leads/${id}/notes`, fd, {
+      await axios.post(`/api/leads/${id}/notes?module=${editModule}`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       setNoteBody('');
@@ -1522,7 +1522,7 @@ export default function LeadDetail() {
       setSelectedFile(null);
       setShowAddNoteModal(false);
       // Refresh
-      const notesRes = await axios.get(`/api/leads/${id}/notes`);
+      const notesRes = await axios.get(`/api/leads/${id}/notes`, { params: { module: editModule } });
       setNotes(notesRes.data);
       alert('Note saved successfully!');
     } catch (err) {
@@ -1594,8 +1594,8 @@ export default function LeadDetail() {
 
       {/* ─── Breadcrumb & Top Controls ────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 border-slate-200">
-        <button onClick={() => navigate('/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
-          <ArrowLeft className="w-4 h-4 mr-2" /> Lead / LEAD LIST
+        <button onClick={() => navigate(isTraModuleRoute ? '/tra' : '/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
+          <ArrowLeft className="w-4 h-4 mr-2" /> {isTraModuleRoute ? 'TRA / TRA CLIENTS' : 'Lead / LEAD LIST'}
         </button>
         <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
           Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
@@ -1649,8 +1649,12 @@ export default function LeadDetail() {
               if (!option) return;
               const isTra = isRelatedServiceTra(option);
               const params = new URLSearchParams({ serviceType: isTra ? 'TRA' : 'GENERAL', serviceIndex: String(option.serviceIndex) });
-              if (isTra) params.set('workspace', 'TRA');
-              navigate(`/leads/${option.id}?${params.toString()}`);
+              if (isTraModuleRoute && isTra) {
+                params.set('workspace', 'TRA');
+                navigate(`/tra/${option.id}?${params.toString()}`);
+              } else {
+                navigate(`/leads/${option.id}?${params.toString()}`);
+              }
             }}
             className="w-full max-w-full min-w-0 text-[11px] sm:text-xs font-bold py-2 px-2 sm:px-3 bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm"
           >
@@ -1854,7 +1858,7 @@ export default function LeadDetail() {
           </button>
 
           <button
-            onClick={() => navigate('/leads')}
+            onClick={() => navigate(isTraModuleRoute ? '/tra' : '/leads')}
             className="w-8 h-8 shrink-0 rounded-lg border border-red-100 bg-[#FFF5F5] text-red-500 flex items-center justify-center hover:bg-red-100 shadow-sm transition-all"
             title="Close"
           >
