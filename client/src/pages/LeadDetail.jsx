@@ -1578,16 +1578,6 @@ export default function LeadDetail() {
     n.body?.toLowerCase().includes(notesSearchQuery.toLowerCase()) ||
     n.creatorName?.toLowerCase().includes(notesSearchQuery.toLowerCase())
   );
-  const selectedServiceDetails = [
-    ['Service', activeServiceField('serviceType') || activeServiceField('preferredVisa')],
-    ['Country', activeServiceField('productLine')],
-    ['Visa / program', activeServiceField('visaType') || activeServiceField('currentVisaType')],
-    ['Assessment body', activeServiceField('skillsAssessmentBody') || activeServiceField('assessmentBody') || activeServiceField('mainAssessment')],
-    ['Course', activeServiceField('admissionCourse') || activeServiceField('courseName') || activeServiceField('courseTitle')],
-    ['English exam', [activeServiceField('englishExam'), activeServiceField('englishExamCountry')].filter(Boolean).join(' · ')],
-    ['Work permit', activeServiceField('workPermitType')],
-  ].filter(([, value]) => String(value || '').trim());
-
   return (
     <div className="space-y-6">
       {loadError && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{loadError}</div>}
@@ -1666,19 +1656,6 @@ export default function LeadDetail() {
           </select>
         </div>
       </div>
-
-      {!showTraWorkspace && selectedRelatedService && selectedServiceDetails.length > 0 && <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">Selected service details</h3>
-          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{formatCompactRelatedLeadOption(selectedRelatedService)}</span>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {selectedServiceDetails.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-            <p className="mt-1 break-words text-sm font-medium text-slate-800">{value}</p>
-          </div>)}
-        </div>
-      </section>}
 
       {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {canEditLeads && <div className="mb-4 flex justify-end">
