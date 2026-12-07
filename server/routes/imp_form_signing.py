@@ -92,6 +92,15 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _as_utc(value):
+    """Normalize MongoDB's naive UTC datetimes before comparing with aware UTC."""
+    if not isinstance(value, datetime):
+        return datetime.min.replace(tzinfo=timezone.utc)
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _iso(value):
     if not isinstance(value, datetime):
         return None
@@ -125,7 +134,7 @@ def _read_token(authorization: str | None):
 def _public_signing(authorization: str | None):
     token_hash = hashlib.sha256(_read_token(authorization).encode("ascii")).hexdigest()
     record = db.impFormSignings.find_one({"tokenHash": token_hash})
-    if not record or record.get("status") != "open" or record.get("expiresAt", datetime.min.replace(tzinfo=timezone.utc)) <= _now():
+    if not record or record.get("status") != "open" or _as_utc(record.get("expiresAt")) <= _now():
         raise HTTPException(status_code=410, detail="This signing link has expired or has already been submitted.")
     if record.get("formType") not in FORM_CATALOG:
         raise HTTPException(status_code=410, detail="This form is no longer available.")
@@ -371,7 +380,7 @@ def download_public_signing_pdf(form_type: str, response: Response, authorizatio
         raise HTTPException(status_code=404, detail="This signing link is invalid or unavailable.")
     token_hash = hashlib.sha256(_read_token(authorization).encode("ascii")).hexdigest()
     record = db.impFormSignings.find_one({"tokenHash": token_hash, "formType": form_type})
-    if not record or record.get("status") not in {"open", "pending_owner", "completed"} or record.get("expiresAt", datetime.min.replace(tzinfo=timezone.utc)) <= _now():
+    if not record or record.get("status") not in {"open", "pending_owner", "completed"} or _as_utc(record.get("expiresAt")) <= _now():
         raise HTTPException(status_code=410, detail="This signing link has expired or is no longer available.")
     answers = _decrypt_answers(record.get("answersEncrypted", ""))
     signatures = _decrypt_answers(record["signaturesEncrypted"]) if record.get("signaturesEncrypted") else None
@@ -430,7 +439,7 @@ def list_signings(response: Response, current_user=Depends(get_current_user)):
     rows = []
     for record in db.impFormSignings.find(_scope_query(current_user), {"tokenHash": 0, "answersEncrypted": 0, "signaturesEncrypted": 0}).sort("createdAt", -1).limit(500):
         status = record.get("status", "open")
-        if status == "open" and record.get("expiresAt") and record["expiresAt"] <= now:
+        if status == "open" and _as_utc(record.get("expiresAt")) <= now:
             status = "expired"
         form = FORM_CATALOG.get(record.get("formType"), {})
         rows.append({"id": str(record["_id"]), "clientName": record.get("clientName") or "Client", "clientEmail": record.get("clientEmail") or "", "formType": record.get("formType"), "formTitle": form.get("title", "IMP Form"), "status": status, "source": record.get("source", "client"), "answerCount": int(record.get("answerCount") or 0), "createdAt": _iso(record.get("createdAt")), "updatedAt": _iso(record.get("updatedAt")), "submittedAt": _iso(record.get("submittedAt")), "expiresAt": _iso(record.get("expiresAt")), "clientSignedAt": _iso(record.get("clientSignedAt")), "clientSignerName": record.get("clientSignerName"), "consultantSignedAt": _iso(record.get("consultantSignedAt")), "consultantSignerName": record.get("consultantSignerName")})
@@ -447,7 +456,7 @@ def get_signing_submission(submission_id: str, response: Response, current_user=
     except HTTPException:
         answers = {}
     status = record.get("status", "open")
-    if status == "open" and record.get("expiresAt") and record["expiresAt"] <= _now():
+    if status == "open" and _as_utc(record.get("expiresAt")) <= _now():
         status = "expired"
     return {"id": str(record["_id"]), "clientName": record.get("clientName") or "Client", "clientEmail": record.get("clientEmail") or "", "formType": record.get("formType"), "formTitle": form.get("title", "IMP Form"), "status": status, "source": record.get("source", "client"), "answers": answers, "createdAt": _iso(record.get("createdAt")), "updatedAt": _iso(record.get("updatedAt")), "submittedAt": _iso(record.get("submittedAt")), "expiresAt": _iso(record.get("expiresAt")), "clientSignedAt": _iso(record.get("clientSignedAt")), "clientSignerName": record.get("clientSignerName"), "consultantSignedAt": _iso(record.get("consultantSignedAt")), "consultantSignerName": record.get("consultantSignerName")}
 
