@@ -247,6 +247,8 @@ def required_permissions(request: Request):
 
     if path.startswith("/api/lead-forms"):
         return [("imp_forms", _method_action(method, path))]
+    if path.startswith("/api/imp-forms/signings"):
+        return [("imp_forms", _method_action(method, path))]
     if path.startswith("/api/client-leads"):
         return [("leads", _method_action(method, path))]
 

@@ -22,13 +22,13 @@ export default function DownloadOfficialFormPdf({
       const currentAnswers = getAnswers ? getAnswers() : answers;
       let response;
       if (submissionId) {
-        response = await axios.get(`/api/lead-forms/submissions/${encodeURIComponent(submissionId)}/pdf`, { responseType: 'blob' });
+        response = await axios.get(`/api/imp-forms/signings/submissions/${encodeURIComponent(submissionId)}/pdf`, { responseType: 'blob' });
       } else if (shareToken) {
         const headers = { Authorization: `Bearer ${shareToken}` };
-        if (!completed) await axios.put(`/api/lead-forms/public/${formType}`, { answers: currentAnswers, complete: false }, { headers });
-        response = await axios.get(`/api/lead-forms/public/${formType}/pdf`, { headers, responseType: 'blob' });
+        if (!completed) await axios.put(`/api/imp-forms/signings/public/${formType}`, { answers: currentAnswers, complete: false }, { headers });
+        response = await axios.get(`/api/imp-forms/signings/public/${formType}/pdf`, { headers, responseType: 'blob' });
       } else {
-        response = await axios.post(`/api/lead-forms/pdf/${formType}`, { answers: currentAnswers }, { responseType: 'blob' });
+        response = await axios.post(`/api/imp-forms/signings/pdf/${formType}`, { answers: currentAnswers }, { responseType: 'blob' });
       }
 
       const blob = new Blob([response.data], { type: 'application/pdf' });

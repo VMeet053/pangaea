@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink, LoaderCircle, Save } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
@@ -144,32 +144,18 @@ function getFamilyMembers(answers, readOnly) {
 }
 
 function SaveWorkingCopyDialog({ onClose, onSave, saving, error }) {
-  const [leads, setLeads] = useState([]);
-  const [selectedLead, setSelectedLead] = useState('');
-  const [loadingLeads, setLoadingLeads] = useState(true);
-  const [loadError, setLoadError] = useState('');
-
-  useEffect(() => {
-    axios.get('/api/leads?scope=all&view=lookup').then(({ data }) => setLeads((data || []).filter(lead => !lead.isDeleted)))
-      .catch(requestError => setLoadError(requestError.response?.data?.detail || 'Clients could not be loaded. Check your lead access and try again.'))
-      .finally(() => setLoadingLeads(false));
-  }, []);
-
+  const [clientName, setClientName] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
   return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="save-1006-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
-      <h2 id="save-1006-title" className="text-lg font-bold text-slate-900">Save Form 1006 to CRM</h2>
-      <p className="mt-1 text-sm leading-5 text-slate-600">Choose the client record for this completed or in-progress working copy.</p>
+      <h2 id="save-1006-title" className="text-lg font-bold text-slate-900">Save Form 1006 to IMP Forms</h2>
+      <p className="mt-1 text-sm leading-5 text-slate-600">Save this working copy as an independent IMP Forms record.</p>
       <div className="mt-5 space-y-4">
-        <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">CRM client</span>
-          <select value={selectedLead} onChange={event => setSelectedLead(event.target.value)} disabled={loadingLeads || !leads.length || saving} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800">
-            <option value="">{loadingLeads ? 'Loading clients...' : leads.length ? 'Select a client' : 'No clients available'}</option>
-            {leads.map(lead => <option key={lead._id} value={lead._id}>{lead.fullName || 'Unnamed client'}{lead.leadCode ? ` - ${lead.leadCode}` : ''}</option>)}
-          </select>
-        </label>
-        <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs leading-5 text-sky-950">Answers are encrypted in the CRM and visible only to users who can access this client. Saving here does not submit the application to Home Affairs.</p>
-        {(loadError || error) && <p className="rounded-lg bg-rose-50 px-3 py-2.5 text-sm text-rose-800" role="alert">{loadError || error}</p>}
-        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
-          <button type="button" onClick={() => onSave(selectedLead)} disabled={!selectedLead || loadingLeads || saving} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}{saving ? 'Saving...' : 'Save reply'}</button></div>
+        <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client full name</span><input required maxLength={120} value={clientName} onChange={event => setClientName(event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800" /></label>
+        <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client email (optional)</span><input type="email" maxLength={254} value={clientEmail} onChange={event => setClientEmail(event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800" /></label>
+        <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs leading-5 text-sky-950">This saved copy is encrypted in IMP Forms and is not connected to a Leads record. Saving does not submit the form to Home Affairs.</p>
+        {error && <p className="rounded-lg bg-rose-50 px-3 py-2.5 text-sm text-rose-800" role="alert">{error}</p>}
+        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button><button type="button" onClick={() => onSave({ clientName, clientEmail })} disabled={!clientName.trim() || saving} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}{saving ? 'Saving...' : 'Save reply'}</button></div>
       </div>
     </section>
   </div>;
@@ -177,7 +163,7 @@ function SaveWorkingCopyDialog({ onClose, onSave, saving, error }) {
 
 function Form1006Contents({ shareToken, initialAnswers, onComplete, readOnly, backTo, backLabel }) {
   const { hasPermission } = useAuth();
-  const canSaveToCrm = !shareToken && !readOnly && hasPermission('leads', 'entry') && hasPermission('leads', 'list');
+  const canSaveToCrm = !shareToken && !readOnly && hasPermission('imp_forms', 'entry');
   const [familyMembers, setFamilyMembers] = useState(() => getFamilyMembers(initialAnswers, readOnly));
   const [nextFamilyMemberId, setNextFamilyMemberId] = useState(() => Math.max(1, ...getFamilyMembers(initialAnswers, readOnly).map(member => member.id)) + 1);
   const [saving, setSaving] = useState(false);
@@ -202,13 +188,12 @@ function Form1006Contents({ shareToken, initialAnswers, onComplete, readOnly, ba
     setSaveError('');
     try {
       const answers = serializeForm(formRef.current);
-      const { data } = await axios.put('/api/lead-forms/public/1006', {
+      const { data } = await axios.put('/api/imp-forms/signings/public/1006', {
         answers,
-        complete,
+        complete: false,
       }, { headers: { Authorization: `Bearer ${shareToken}` } });
       setSavedAt(data.savedAt || new Date().toISOString());
       if (complete) {
-        setFormCompleted(true);
         onComplete?.(answers);
       }
     } catch (error) {
@@ -218,7 +203,7 @@ function Form1006Contents({ shareToken, initialAnswers, onComplete, readOnly, ba
     }
   };
 
-  const saveToCrm = async leadId => {
+  const saveToCrm = async ({ clientName, clientEmail }) => {
     if (!formRef.current) return;
     setSavingToCrm(true);
     setCrmSaveError('');
@@ -229,7 +214,7 @@ function Form1006Contents({ shareToken, initialAnswers, onComplete, readOnly, ba
       return;
     }
     try {
-      const { data } = await axios.post('/api/lead-forms/submissions', { leadId, formType: '1006', answers });
+      const { data } = await axios.post('/api/imp-forms/signings/submissions', { clientName, clientEmail, formType: '1006', answers });
       setCrmSavedAt(data.savedAt || new Date().toISOString());
       setSaveDialogOpen(false);
     } catch (error) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Copy, ExternalLink, FileText, Inbox, Link2, LoaderCircle, Mail, ShieldCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
@@ -21,16 +21,9 @@ const AVAILABLE_FORMS = [{
 }, ...Object.entries(ADDITIONAL_IMMIGRATION_FORMS).map(([formType, form]) => ({ ...form, formType }))];
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '—';
-const registeredLeadEmail = lead => {
-  const addresses = Array.isArray(lead?.emailAddresses) ? lead.emailAddresses : [];
-  const preferred = addresses.find(item => item?.isPreferred && item?.emailAddress)?.emailAddress;
-  return String(preferred || lead?.email || addresses.find(item => item?.emailAddress)?.emailAddress || '').trim();
-};
-
 function ShareFormDialog({ form, onClose }) {
-  const [leads, setLeads] = useState([]);
-  const [selectedLead, setSelectedLead] = useState('');
-  const [loadingLeads, setLoadingLeads] = useState(true);
+  const [clientName, setClientName] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [shareUrl, setShareUrl] = useState('');
@@ -39,29 +32,18 @@ function ShareFormDialog({ form, onClose }) {
   const [emailRecipient, setEmailRecipient] = useState('');
   const [emailMessage, setEmailMessage] = useState('');
   const [copied, setCopied] = useState(false);
-  const selectedClient = leads.find(lead => lead._id === selectedLead);
-  const selectedClientEmail = registeredLeadEmail(selectedClient);
-
-  useEffect(() => {
-    axios.get('/api/leads?scope=all&view=email-lookup').then(response => {
-      setLeads((response.data || []).filter(lead => !lead.isDeleted));
-    }).catch(requestError => {
-      setError(requestError.response?.data?.detail || 'Clients could not be loaded. Check your lead access and try again.');
-    }).finally(() => setLoadingLeads(false));
-  }, []);
-
   const createLink = async event => {
     event.preventDefault();
-    if (!selectedLead) return;
+    if (!clientName.trim() || !clientEmail.trim()) return;
     setCreating(true);
     setError('');
     try {
-      const { data } = await axios.post('/api/lead-forms/shares', { leadId: selectedLead, formType: form.formType, sendEmail: true });
+      const { data } = await axios.post('/api/imp-forms/signings', { clientName: clientName.trim(), clientEmail: clientEmail.trim(), formType: form.formType });
       const link = data.shareUrl || `${window.location.origin}/shared/forms#${data.token}`;
       setShareUrl(link);
       setExpiresAt(data.expiresAt);
       setEmailSent(data.emailSent === true);
-      setEmailRecipient(data.emailRecipient || selectedClientEmail);
+      setEmailRecipient(data.emailRecipient || clientEmail.trim());
       setEmailMessage(data.emailSent === false ? data.emailMessage || 'The form link was created, but the email could not be sent.' : '');
     } catch (requestError) {
       setError(requestError.response?.data?.detail || 'The secure form link could not be created.');
@@ -85,29 +67,22 @@ function ShareFormDialog({ form, onClose }) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="share-form-title" className="text-lg font-bold text-slate-900">Share {form.label} with a client</h2>
-            <p className="mt-1 text-sm leading-5 text-slate-600">The private link opens this one form only. It expires after 30 days.</p>
+            <p className="mt-1 text-sm leading-5 text-slate-600">The client receives a private link to complete and sign this form. It expires after 30 days.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close share dialog" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
         </div>
 
         {!shareUrl ? <form onSubmit={createLink} className="mt-5 space-y-4">
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-slate-700">Choose the CRM client</span>
-            <select value={selectedLead} onChange={event => setSelectedLead(event.target.value)} required disabled={loadingLeads || !leads.length} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50">
-              <option value="">{loadingLeads ? 'Loading clients…' : leads.length ? 'Select a client' : 'No clients available'}</option>
-              {leads.map(lead => <option key={lead._id} value={lead._id}>{lead.fullName || 'Unnamed client'}{lead.leadCode ? ` · ${lead.leadCode}` : ''}</option>)}
-            </select>
-          </label>
-          {selectedLead && <p className={`text-xs ${selectedClientEmail ? 'text-slate-500' : 'font-medium text-rose-700'}`}>
-            {selectedClientEmail ? <>The secure form link will be emailed to <strong>{selectedClientEmail}</strong>.</> : 'This client has no registered email address. Add a valid email to the client record before sending.'}
-          </p>}
+          <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client full name</span><input value={clientName} onChange={event => setClientName(event.target.value)} required maxLength={120} autoComplete="name" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /></label>
+          <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client email</span><input type="email" value={clientEmail} onChange={event => setClientEmail(event.target.value)} required maxLength={254} autoComplete="email" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /></label>
+          <p className="text-xs text-slate-500">This signing record is stored in IMP Forms and is not linked to a Leads record.</p>
           <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-950">
-            Creating a fresh link revokes any unfinished link for this client and form. Previously saved client answers remain in the CRM. The client cannot browse CRM pages or remove the saved form.
+            Creating a new link for this email and form revokes its previous unsigned link. The client can review the filled PDF, sign securely, and receive a final PDF after the Pangaea countersignature.
           </div>
           {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">{error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-            <button type="submit" disabled={loadingLeads || !selectedLead || !selectedClientEmail || creating} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={!clientName.trim() || !clientEmail.trim() || creating} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50">
               {creating ? <LoaderCircle size={16} className="animate-spin" /> : <Mail size={16} />} {creating ? 'Sending secure link…' : 'Send link to client'}
             </button>
           </div>
@@ -136,8 +111,8 @@ function ShareFormDialog({ form, onClose }) {
 
 export default function ImpForms() {
   const { hasPermission } = useAuth();
-  const canShareForms = hasPermission('leads', 'entry') && hasPermission('leads', 'list');
-  const canViewSubmissions = hasPermission('leads', 'list');
+  const canShareForms = hasPermission('imp_forms', 'entry');
+  const canViewSubmissions = hasPermission('imp_forms', 'list');
   const [shareForm, setShareForm] = useState(null);
   const formsPagination = useClientPagination(AVAILABLE_FORMS, 10);
 

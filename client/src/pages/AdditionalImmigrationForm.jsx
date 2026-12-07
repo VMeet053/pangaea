@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft, Check, FileText, LoaderCircle, Save, ShieldCheck } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
@@ -7,46 +7,34 @@ import DownloadOfficialFormPdf from '../components/DownloadOfficialFormPdf';
 import './Form1002.css';
 
 function StaffSaveDialog({ form, answers, onClose, onSaved }) {
-  const [leads, setLeads] = useState([]);
-  const [selectedLead, setSelectedLead] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [clientName, setClientName] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    axios.get('/api/leads?scope=all&view=lookup').then(({ data }) => setLeads((data || []).filter(lead => !lead.isDeleted)))
-      .catch(requestError => setError(requestError.response?.data?.detail || 'Clients could not be loaded.'))
-      .finally(() => setLoading(false));
-  }, []);
 
   const save = async event => {
     event.preventDefault();
     setSaving(true);
     setError('');
     try {
-      await axios.post('/api/lead-forms/submissions', { leadId: selectedLead, formType: form.formType, answers });
+      await axios.post('/api/imp-forms/signings/submissions', { clientName: clientName.trim(), clientEmail: clientEmail.trim(), formType: form.formType, answers });
       onSaved();
     } catch (requestError) {
-      setError(requestError.response?.data?.detail || 'The form could not be saved to CRM.');
+      setError(requestError.response?.data?.detail || 'The form could not be saved to IMP Forms.');
     } finally {
       setSaving(false);
     }
   };
 
-  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="save-additional-form-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
-      <h2 id="save-additional-form-title" className="text-lg font-bold text-slate-900">Save {form.label} to CRM</h2>
-      <p className="mt-1 text-sm text-slate-600">Choose the client record that should keep this working copy.</p>
+      <h2 id="save-additional-form-title" className="text-lg font-bold text-slate-900">Save {form.label} to IMP Forms</h2>
+      <p className="mt-1 text-sm text-slate-600">Save this working copy without connecting it to a Leads record.</p>
       <form onSubmit={save} className="mt-5 space-y-4">
-        <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">CRM client</span>
-          <select required value={selectedLead} onChange={event => setSelectedLead(event.target.value)} disabled={loading || !leads.length} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 disabled:bg-slate-50">
-            <option value="">{loading ? 'Loading clients.' : leads.length ? 'Select a client' : 'No clients available'}</option>
-            {leads.map(lead => <option key={lead._id} value={lead._id}>{lead.fullName || 'Unnamed client'}{lead.leadCode ? ` · ${lead.leadCode}` : ''}</option>)}
-          </select>
-        </label>
+        <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client full name</span><input required maxLength={120} value={clientName} onChange={event => setClientName(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800" /></label>
+        <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client email (optional)</span><input type="email" maxLength={254} value={clientEmail} onChange={event => setClientEmail(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800" /></label>
         {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800" role="alert">{error}</p>}
-        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
-          <button type="submit" disabled={!selectedLead || saving || loading} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving && <LoaderCircle size={15} className="animate-spin" />}{saving ? 'Saving.' : 'Save to CRM'}</button></div>
+        <div className="flex justify-end gap-2"><button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button><button type="submit" disabled={!clientName.trim() || saving} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving && <LoaderCircle size={15} className="animate-spin" />}{saving ? 'Saving.' : 'Save to IMP Forms'}</button></div>
       </form>
     </section>
   </div>;
@@ -78,9 +66,8 @@ export default function AdditionalImmigrationForm({ formType: suppliedFormType, 
     else setSavingProgress(true);
     try {
       const currentAnswers = { ...answers };
-      const { data } = await axios.put(`/api/lead-forms/public/${formType}`, { answers: currentAnswers, complete }, { headers: { Authorization: `Bearer ${shareToken}` } });
+      const { data } = await axios.put(`/api/imp-forms/signings/public/${formType}`, { answers: currentAnswers, complete: false }, { headers: { Authorization: `Bearer ${shareToken}` } });
       if (complete) {
-        setFormCompleted(true);
         onComplete?.(currentAnswers);
       } else setSavedMessage(`Progress saved ${data.savedAt ? new Date(data.savedAt).toLocaleString() : 'successfully'}.`);
     } catch (requestError) {
