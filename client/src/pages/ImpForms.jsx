@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, FileText, Inbox, Link2, LoaderCircle, Mail, ShieldCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
@@ -22,6 +22,10 @@ const AVAILABLE_FORMS = [{
 
 const formatDate = value => value ? new Date(value).toLocaleString() : '—';
 function ShareFormDialog({ form, onClose }) {
+  const [clients, setClients] = useState([]);
+  const [selectedClientId, setSelectedClientId] = useState('');
+  const [loadingClients, setLoadingClients] = useState(true);
+  const [clientsError, setClientsError] = useState('');
   const [clientName, setClientName] = useState('');
   const [clientEmail, setClientEmail] = useState('');
   const [creating, setCreating] = useState(false);
@@ -32,6 +36,35 @@ function ShareFormDialog({ form, onClose }) {
   const [emailRecipient, setEmailRecipient] = useState('');
   const [emailMessage, setEmailMessage] = useState('');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    axios.get('/api/leads?view=email-lookup')
+      .then(({ data }) => {
+        if (active) setClients((Array.isArray(data) ? data : data?.leads || []).filter(client => !client.isDeleted));
+      })
+      .catch(requestError => {
+        if (active) setClientsError(requestError.response?.status === 403
+          ? 'Your role needs Leads list access to load saved clients. You can still enter the name and email manually.'
+          : requestError.response?.data?.detail || 'Saved clients could not be loaded. You can still enter the name and email manually.');
+      })
+      .finally(() => { if (active) setLoadingClients(false); });
+    return () => { active = false; };
+  }, []);
+
+  const selectClient = clientId => {
+    setSelectedClientId(clientId);
+    const client = clients.find(item => item._id === clientId);
+    if (!client) {
+      setClientName('');
+      setClientEmail('');
+      return;
+    }
+    const preferredEmail = client.emailAddresses?.find(item => item.isPreferred)?.emailAddress;
+    setClientName(client.fullName || [client.firstName, client.lastName].filter(Boolean).join(' '));
+    setClientEmail(preferredEmail || client.email || client.emailAddresses?.[0]?.emailAddress || '');
+  };
+
   const createLink = async event => {
     event.preventDefault();
     if (!clientName.trim() || !clientEmail.trim()) return;
@@ -73,6 +106,8 @@ function ShareFormDialog({ form, onClose }) {
         </div>
 
         {!shareUrl ? <form onSubmit={createLink} className="mt-5 space-y-4">
+          <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Choose a client from Leads</span><select value={selectedClientId} onChange={event => selectClient(event.target.value)} disabled={loadingClients} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50"><option value="">{loadingClients ? 'Loading clients…' : clients.length ? 'Select a client' : 'No saved clients found'}</option>{clients.map(client => <option key={client._id} value={client._id}>{client.fullName || [client.firstName, client.lastName].filter(Boolean).join(' ') || 'Unnamed client'}{client.leadCode ? ` · ${client.leadCode}` : ''}</option>)}</select></label>
+          {clientsError && <p className="text-xs text-amber-800" role="status">{clientsError}</p>}
           <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client full name</span><input value={clientName} onChange={event => setClientName(event.target.value)} required maxLength={120} autoComplete="name" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /></label>
           <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Client email</span><input type="email" value={clientEmail} onChange={event => setClientEmail(event.target.value)} required maxLength={254} autoComplete="email" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /></label>
           <p className="text-xs text-slate-500">This signing record is stored in IMP Forms and is not linked to a Leads record.</p>
