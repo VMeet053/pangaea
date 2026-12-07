@@ -18,7 +18,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
-from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -278,63 +277,13 @@ def _overlay_client_signature(reader: PdfReader, form_type: str, signing: dict) 
 
 
 def _signed_pdf(pdf_bytes: bytes, form_type: str, signing: dict | None):
-    if not signing:
+    if not signing or not signing.get("clientSignature"):
         return pdf_bytes
     try:
-        def safe_pdf_text(value: Any, limit: int = 120) -> str:
-            # ReportLab's built-in Helvetica fonts cannot encode every Unicode
-            # name; replace unsupported glyphs so a valid signature still
-            # produces a downloadable PDF.
-            return str(value or "").replace("\r", " ").replace("\n", " ").encode("cp1252", "replace").decode("cp1252")[:limit]
-
-        page_width, page_height = A4
-        certificate = io.BytesIO()
-        page = canvas.Canvas(certificate, pagesize=A4)
-        page.setTitle(f"{FORM_CATALOG[form_type]['title']} - signed record")
-        page.setFillColorRGB(0.06, 0.18, 0.32)
-        page.setFont("Helvetica-Bold", 18)
-        page.drawString(48, page_height - 54, "IMP Form signature record")
-        page.setFillColorRGB(0.25, 0.32, 0.4)
-        page.setFont("Helvetica", 10)
-        page.drawString(48, page_height - 76, safe_pdf_text(FORM_CATALOG[form_type]["title"]))
-        page.drawString(48, page_height - 94, "CRM working copy. This signature record does not submit or lodge an application with Home Affairs.")
-
-        y = page_height - 145
-        for label, name_key, image_key, signed_key in (
-            ("Client", "clientName", "clientSignature", "clientSignedAt"),
-            ("Pangaea representative", "consultantName", "consultantSignature", "consultantSignedAt"),
-        ):
-            signature_b64 = signing.get(image_key)
-            if not signature_b64:
-                continue
-            page.setStrokeColorRGB(0.72, 0.78, 0.84)
-            page.roundRect(48, y - 105, page_width - 96, 130, 8, stroke=1, fill=0)
-            page.setFillColorRGB(0.06, 0.18, 0.32)
-            page.setFont("Helvetica-Bold", 11)
-            page.drawString(62, y + 5, label)
-            page.setFillColorRGB(0.2, 0.26, 0.34)
-            page.setFont("Helvetica", 10)
-            page.drawString(62, y - 15, safe_pdf_text(signing.get(name_key) or label))
-            page.drawString(62, y - 32, f"Signed: {safe_pdf_text(signing.get(signed_key) or 'Recorded', 40)}")
-            signature_bytes = base64.b64decode(signature_b64, validate=True)
-            with Image.open(io.BytesIO(signature_bytes)) as signature_image:
-                image_width, image_height = signature_image.size
-            scale = min(250 / max(1, image_width), 54 / max(1, image_height), 1)
-            draw_width, draw_height = image_width * scale, image_height * scale
-            page.drawImage(ImageReader(io.BytesIO(signature_bytes)), page_width - 62 - draw_width, y - 50, width=draw_width, height=draw_height, mask="auto")
-            y -= 155
-        page.setFillColorRGB(0.38, 0.43, 0.49)
-        page.setFont("Helvetica", 8)
-        page.drawString(48, 36, "Private e-signatures collected through IMP Forms in Pangaea Pathways CRM.")
-        page.save()
-        certificate.seek(0)
         reader = PdfReader(io.BytesIO(pdf_bytes))
-        if signing.get("clientSignature"):
-            _overlay_client_signature(reader, form_type, signing)
-        cert_reader = PdfReader(certificate)
+        _overlay_client_signature(reader, form_type, signing)
         writer = PdfWriter()
         writer.append_pages_from_reader(reader)
-        writer.add_page(cert_reader.pages[0])
         output = io.BytesIO()
         writer.write(output)
         return output.getvalue()
