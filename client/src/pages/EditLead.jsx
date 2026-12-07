@@ -6,6 +6,7 @@ import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
+import { ADMISSION_COURSE_LEVELS, getAdmissionSubCourses, isAdmissionCourseValue, requiresAdmissionSubCourse } from '../lib/admissionCourses';
 
 const SERVICE_OPTIONS = [
   { value: 'CANADA', label: 'Student Visa - (Canada)' },
@@ -27,7 +28,6 @@ const SERVICE_TYPES = [
   'Other',
 ];
 const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
-const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
 
 const getCanonicalServiceProductLine = (value) => {
   const label = String(value || '').trim();
@@ -60,7 +60,7 @@ const getServiceType = (service, fallback = '') => {
   if (explicitType) return explicitType;
   if (service.skillsAssessmentBody || service.assessmentBody) return 'TRA';
   if (service.englishExam || ENGLISH_EXAMS.includes(service.productLine)) return 'English Exams';
-  if (service.admissionCourse || service.courseName || ADMISSION_COURSES.includes(service.productLine)) return 'Admission';
+  if (service.admissionCourse || service.admissionSubCourse || service.courseName || isAdmissionCourseValue(service.productLine)) return 'Admission';
   if (service.customServiceName || String(service.productLine || '').toUpperCase() === 'OTHER') return 'Other';
   if (getCanonicalServiceProductLine(service.productLine)) return 'Student Visa';
   return '';
@@ -131,6 +131,7 @@ export default function EditLead() {
     englishExam: '',
     englishExamCountry: '',
     admissionCourse: '',
+    admissionSubCourse: '',
     admissionCountry: '',
     courseName: '',
     customServiceName: '',
@@ -313,6 +314,7 @@ export default function EditLead() {
             preferredVisa: lead.preferredVisa || '',
             skillsAssessmentBody: lead.skillsAssessmentBody || '',
             admissionCourse: lead.admissionCourse || '',
+            admissionSubCourse: lead.admissionSubCourse || '',
             courseName: lead.courseName || '',
             customServiceName: lead.customServiceName || '',
             assignTo: lead.assignTo || lead.ownerId || '',
@@ -337,6 +339,7 @@ export default function EditLead() {
             productLine: legacyProductLine,
             skillsAssessmentBody: serviceRow.skillsAssessmentBody || (isPrimaryService ? lead.skillsAssessmentBody : ''),
             admissionCourse: serviceRow.admissionCourse || (isPrimaryService ? lead.admissionCourse : ''),
+            admissionSubCourse: serviceRow.admissionSubCourse || (isPrimaryService ? lead.admissionSubCourse : '') || (serviceRow.courseName && serviceRow.courseName !== serviceRow.admissionCourse ? serviceRow.courseName : ''),
             courseName: serviceRow.courseName || (isPrimaryService ? lead.courseName : ''),
             englishExam: serviceRow.englishExam || (isPrimaryService ? lead.englishExam : ''),
             customServiceName: serviceRow.customServiceName || (isPrimaryService ? lead.customServiceName : ''),
@@ -349,13 +352,16 @@ export default function EditLead() {
             || (isPrimaryService ? lead.admissionCourse : '')
             || (isPrimaryService ? lead.courseName : '')
             || (serviceType === 'Admission' ? serviceRow.courseName || serviceRow.productLine : '');
+          const admissionSubCourse = serviceRow.admissionSubCourse
+            || (isPrimaryService ? lead.admissionSubCourse : '')
+            || (serviceRow.courseName && serviceRow.courseName !== admissionCourse ? serviceRow.courseName : '');
           const englishExam = serviceRow.englishExam
             || (isPrimaryService ? lead.englishExam : '')
             || (serviceType === 'English Exams' ? serviceRow.productLine : '');
           const productLine = serviceType === 'TRA'
             ? isTraAssessmentBody(skillsAssessmentBody) ? 'AUSTRALIA' : normalizeCountryServiceValue(legacyProductLine, availableCountries)
             : serviceType === 'Admission'
-              ? admissionCourse || legacyProductLine
+              ? admissionSubCourse || admissionCourse || legacyProductLine
               : serviceType === 'English Exams'
                 ? englishExam || legacyProductLine
                 : serviceType === 'Other'
@@ -371,6 +377,7 @@ export default function EditLead() {
             preferredVisa: serviceRow.preferredVisa || (isPrimaryService ? lead.preferredVisa || '' : ''),
             skillsAssessmentBody,
             admissionCourse,
+            admissionSubCourse,
             courseName: serviceRow.courseName || (isPrimaryService ? lead.courseName || '' : ''),
             englishExam,
             englishExamCountry: serviceRow.englishExamCountry || (isPrimaryService ? lead.englishExamCountry || '' : ''),
@@ -688,6 +695,7 @@ export default function EditLead() {
       workPermitType: '',
       skillsAssessmentBody: '',
       admissionCourse: '',
+      admissionSubCourse: '',
       admissionCountry: '',
       courseName: '',
       englishExam: '',
@@ -708,7 +716,12 @@ export default function EditLead() {
     if (field === 'skillsAssessmentBody') updates.productLine = isTraAssessmentBody(value) ? 'AUSTRALIA' : '';
     if (field === 'englishExam') updates.productLine = value;
     if (field === 'admissionCourse') {
+      updates.admissionSubCourse = '';
       updates.productLine = value;
+      updates.courseName = '';
+    }
+    if (field === 'admissionSubCourse') {
+      updates.productLine = value || current.admissionCourse;
       updates.courseName = value;
     }
     if (field === 'customServiceName') updates.productLine = 'OTHER';
@@ -844,6 +857,7 @@ export default function EditLead() {
         }
         if (srv.serviceType === 'Admission') {
           if (!srv.admissionCourse) newErrors['service_' + idx + '_admissionCourse'] = 'Select an admission course';
+          if (requiresAdmissionSubCourse(srv.admissionCourse) && !srv.admissionSubCourse) newErrors['service_' + idx + '_admissionSubCourse'] = 'Select a course';
           if (!srv.admissionCountry) newErrors['service_' + idx + '_admissionCountry'] = 'Select a country';
         }
         if (srv.productLine === 'OTHER' && !srv.customServiceName?.trim()) newErrors['service_' + idx + '_customServiceName'] = 'Service name is required';
@@ -1732,18 +1746,31 @@ export default function EditLead() {
 
                     {srv.serviceType === 'Admission' && <div className="mt-3 space-y-3">
                       <div>
-                        <label className={labelClass}>*Admission Course</label>
+                        <label className={labelClass}>*Admission Course Level</label>
                         <select
                           value={srv.admissionCourse || ''}
                           onChange={e => handleServiceDetailChange(idx, 'admissionCourse', e.target.value)}
                           className={getInputClass('service_' + idx + '_admissionCourse')}
                         >
-                          <option value="">Select Admission Course</option>
-                          {srv.admissionCourse && !ADMISSION_COURSES.includes(srv.admissionCourse) && <option value={srv.admissionCourse}>{srv.admissionCourse}</option>}
-                          {ADMISSION_COURSES.map(course => <option key={course} value={course}>{course}</option>)}
+                          <option value="">Select Admission Course Level</option>
+                          {srv.admissionCourse && !ADMISSION_COURSE_LEVELS.includes(srv.admissionCourse) && <option value={srv.admissionCourse}>{srv.admissionCourse}</option>}
+                          {ADMISSION_COURSE_LEVELS.map(level => <option key={level} value={level}>{level}</option>)}
                         </select>
                         {errors['service_' + idx + '_admissionCourse'] && <p className="text-xs text-red-500">{errors['service_' + idx + '_admissionCourse']}</p>}
                       </div>
+                      {getAdmissionSubCourses(srv.admissionCourse).length > 0 && <div>
+                        <label className={labelClass}>*Sub-course</label>
+                        <select
+                          value={srv.admissionSubCourse || ''}
+                          onChange={e => handleServiceDetailChange(idx, 'admissionSubCourse', e.target.value)}
+                          className={getInputClass('service_' + idx + '_admissionSubCourse')}
+                        >
+                          <option value="">Select Sub-course</option>
+                          {srv.admissionSubCourse && !getAdmissionSubCourses(srv.admissionCourse).includes(srv.admissionSubCourse) && <option value={srv.admissionSubCourse}>{srv.admissionSubCourse}</option>}
+                          {getAdmissionSubCourses(srv.admissionCourse).map(course => <option key={course} value={course}>{course}</option>)}
+                        </select>
+                        {errors['service_' + idx + '_admissionSubCourse'] && <p className="text-xs text-red-500">{errors['service_' + idx + '_admissionSubCourse']}</p>}
+                      </div>}
                       <div>
                         <label className={labelClass}>*Country</label>
                         <select

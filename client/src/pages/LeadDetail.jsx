@@ -14,6 +14,7 @@ import ManualAgreementSignatureModal from '../components/ManualAgreementSignatur
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { countries as defaultCountries } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
+import { ADMISSION_COURSE_LEVELS, getAdmissionSubCourses, requiresAdmissionSubCourse } from '../lib/admissionCourses';
 
 const format = (date, formatStr) => {
   if (!date) return '';
@@ -87,7 +88,6 @@ const TRA_STAGES = [
 ];
 const TRA_STATUSES = ['Pending', 'In Progress', 'Completed', 'Not Applicable'];
 const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
-const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
 const emptyTraProgress = () => ({
   schemaVersion: 2,
   currentStage: 'PSA',
@@ -121,6 +121,7 @@ const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLea
       skillsAssessmentBody: serviceRow.skillsAssessmentBody || serviceRow.assessmentBody || serviceRow.mainAssessment
         || (mayInheritAssessmentBody ? relatedLead.skillsAssessmentBody || relatedLead.assessmentBody || relatedLead.mainAssessment : '') || '',
       admissionCourse: serviceRow.admissionCourse || serviceRow.courseName || (isPrimaryService ? relatedLead.admissionCourse || relatedLead.courseName : '') || '',
+      admissionSubCourse: serviceRow.admissionSubCourse || (isPrimaryService ? relatedLead.admissionSubCourse : '') || '',
       englishExam: serviceRow.englishExam || (isPrimaryService ? relatedLead.englishExam : '') || '',
       englishExamCountry: serviceRow.englishExamCountry || (isPrimaryService ? relatedLead.englishExamCountry : '') || '',
       admissionCountry: serviceRow.admissionCountry || (isPrimaryService ? relatedLead.admissionCountry : '') || '',
@@ -140,6 +141,7 @@ const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLea
     relatedLead.assessmentBody,
     relatedLead.mainAssessment,
     relatedLead.admissionCourse,
+    relatedLead.admissionSubCourse,
     relatedLead.courseName,
     relatedLead.englishExam,
     relatedLead.customServiceName,
@@ -171,6 +173,7 @@ const formatRelatedLeadOption = relatedLead => {
   if (traService || isSkillsAssessment) {
     if (countryName) details.push(countryName);
   } else if (normalizedServiceType === 'Admission') {
+    if (relatedLead.admissionSubCourse) details.push(relatedLead.admissionSubCourse);
     if (relatedLead.admissionCountry) details.push(relatedLead.admissionCountry);
   } else if (normalizedServiceType === 'English Exams') {
     if (relatedLead.englishExam) details.push(relatedLead.englishExam);
@@ -417,6 +420,7 @@ export default function LeadDetail() {
   const [selectedEnglishExam, setSelectedEnglishExam] = useState('');
   const [englishExamCountry, setEnglishExamCountry] = useState('');
   const [selectedAdmissionCourse, setSelectedAdmissionCourse] = useState('');
+  const [selectedAdmissionSubCourse, setSelectedAdmissionSubCourse] = useState('');
   const [admissionCountry, setAdmissionCountry] = useState('');
   const [skillsAssessmentBody, setSkillsAssessmentBody] = useState('');
   const [workPermitType, setWorkPermitType] = useState('');
@@ -691,9 +695,10 @@ export default function LeadDetail() {
   const handleAddServiceSave = async (e) => {
     e.preventDefault();
     const persistedServiceType = serviceType === 'TRA' ? getAssessmentServiceType(skillsAssessmentBody) : serviceType;
-    const productLine = serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim();
+    const productLine = serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionSubCourse || selectedAdmissionCourse : selectedService.trim();
     const missingServiceCountry = serviceType === 'English Exams' ? !englishExamCountry : serviceType === 'Admission' && !admissionCountry;
-    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || missingServiceCountry) {
+    const missingAdmissionSubCourse = serviceType === 'Admission' && requiresAdmissionSubCourse(selectedAdmissionCourse) && !selectedAdmissionSubCourse;
+    if (!serviceType || !productLine || !assigneeUser || (serviceType === 'TRA' && !skillsAssessmentBody) || missingServiceCountry || missingAdmissionSubCourse) {
       alert('Please fill all required fields');
       return;
     }
@@ -727,11 +732,12 @@ export default function LeadDetail() {
     try {
       const persistedServiceType = serviceType === 'TRA' ? getAssessmentServiceType(skillsAssessmentBody) : serviceType;
       const payload = {
-        productLine: serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionCourse : selectedService.trim(),
+        productLine: serviceType === 'English Exams' ? selectedEnglishExam : serviceType === 'Admission' ? selectedAdmissionSubCourse || selectedAdmissionCourse : selectedService.trim(),
         serviceType: persistedServiceType,
         englishExam: serviceType === 'English Exams' ? selectedEnglishExam : undefined,
         englishExamCountry: serviceType === 'English Exams' ? englishExamCountry : undefined,
         admissionCourse: serviceType === 'Admission' ? selectedAdmissionCourse : undefined,
+        admissionSubCourse: serviceType === 'Admission' ? selectedAdmissionSubCourse || undefined : undefined,
         admissionCountry: serviceType === 'Admission' ? admissionCountry : undefined,
         skillsAssessmentBody: serviceType === 'TRA' ? skillsAssessmentBody : undefined,
         workPermitType: serviceType === 'Work Permit' ? workPermitType.trim() : undefined,
@@ -756,6 +762,7 @@ export default function LeadDetail() {
       setSelectedEnglishExam('');
       setEnglishExamCountry('');
       setSelectedAdmissionCourse('');
+      setSelectedAdmissionSubCourse('');
       setAdmissionCountry('');
       setSkillsAssessmentBody('');
       setWorkPermitType('');
@@ -3927,6 +3934,7 @@ export default function LeadDetail() {
                       setSelectedEnglishExam('');
                       setEnglishExamCountry('');
                       setSelectedAdmissionCourse('');
+                      setSelectedAdmissionSubCourse('');
                       setAdmissionCountry('');
                       setSkillsAssessmentBody('');
                       setWorkPermitType('');
@@ -4006,23 +4014,64 @@ export default function LeadDetail() {
                       className="w-full rounded-lg border border-slate-300 py-2.5 px-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                       required
                     />
-                  ) : serviceType === 'English Exams' || serviceType === 'Admission' ? (
+                  ) : serviceType === 'Admission' ? (
                     <div className="space-y-3">
                       <select
-                        value={serviceType === 'English Exams' ? selectedEnglishExam : selectedAdmissionCourse}
-                        onChange={event => serviceType === 'English Exams' ? setSelectedEnglishExam(event.target.value) : setSelectedAdmissionCourse(event.target.value)}
-                        aria-label={serviceType === 'English Exams' ? 'Select English exam' : 'Select admission course'}
+                        value={selectedAdmissionCourse}
+                        onChange={event => {
+                          setSelectedAdmissionCourse(event.target.value);
+                          setSelectedAdmissionSubCourse('');
+                        }}
+                        aria-label="Select admission course level"
                         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
                         required
                       >
-                        <option value="">{serviceType === 'English Exams' ? 'Select English Exam' : 'Select Admission Course'}</option>
-                        {(serviceType === 'English Exams' ? ENGLISH_EXAMS : ADMISSION_COURSES).map(option => <option key={option} value={option}>{option}</option>)}
+                        <option value="">Select Admission Course Level</option>
+                        {ADMISSION_COURSE_LEVELS.map(level => <option key={level} value={level}>{level}</option>)}
+                      </select>
+                      {getAdmissionSubCourses(selectedAdmissionCourse).length > 0 && <select
+                        value={selectedAdmissionSubCourse}
+                        onChange={event => setSelectedAdmissionSubCourse(event.target.value)}
+                        aria-label="Select admission sub-course"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                        required
+                      >
+                        <option value="">Select Sub-course</option>
+                        {getAdmissionSubCourses(selectedAdmissionCourse).map(course => <option key={course} value={course}>{course}</option>)}
+                      </select>}
+                      <label className="block text-xs font-semibold text-slate-500">
+                        <span className="mr-0.5 text-red-500">*</span>Country
+                        <select
+                          value={admissionCountry}
+                          onChange={event => setAdmissionCountry(event.target.value)}
+                          aria-label="Select country"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                          required
+                        >
+                          <option value="">Select Country</option>
+                          {[...new Map([...defaultCountries, ...countriesList].map(country => [country.code, country])).values()]
+                            .sort((a, b) => a.name.localeCompare(b.name))
+                            .map(country => <option key={country.code} value={country.name}>{country.name}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                  ) : serviceType === 'English Exams' ? (
+                    <div className="space-y-3">
+                      <select
+                        value={selectedEnglishExam}
+                        onChange={event => setSelectedEnglishExam(event.target.value)}
+                        aria-label="Select English exam"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                        required
+                      >
+                        <option value="">Select English Exam</option>
+                        {ENGLISH_EXAMS.map(option => <option key={option} value={option}>{option}</option>)}
                       </select>
                       <label className="block text-xs font-semibold text-slate-500">
                         <span className="mr-0.5 text-red-500">*</span>Country
                         <select
-                          value={serviceType === 'English Exams' ? englishExamCountry : admissionCountry}
-                          onChange={event => serviceType === 'English Exams' ? setEnglishExamCountry(event.target.value) : setAdmissionCountry(event.target.value)}
+                          value={englishExamCountry}
+                          onChange={event => setEnglishExamCountry(event.target.value)}
                           aria-label="Select country"
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
                           required

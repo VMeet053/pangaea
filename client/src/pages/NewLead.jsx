@@ -6,9 +6,9 @@ import { useAuth } from '../lib/AuthContext';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2, FileText, Upload, ChevronDown } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
+import { ADMISSION_COURSE_LEVELS, getAdmissionSubCourses, requiresAdmissionSubCourse } from '../lib/admissionCourses';
 
 const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
-const ADMISSION_COURSES = ['Doctoral Degree (PhD)', 'Master’s Degree (Research)', "Master's Degree", 'Bachelor’s Degree', 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
 const serviceCountryOptions = countries => [...new Map([
   ...(countries || []),
   ...defaultCountries,
@@ -136,7 +136,9 @@ export default function NewLead() {
     englishExam: '',
     englishExamCountry: '',
     admissionCourse: '',
+    admissionSubCourse: '',
     admissionCountry: '',
+    courseName: '',
     assignTo: user?._id || '',
     leadStatus: 'NEW',
     leadQuality: '',
@@ -540,7 +542,9 @@ export default function NewLead() {
       service.englishExam = '';
       service.englishExamCountry = '';
       service.admissionCourse = '';
+      service.admissionSubCourse = '';
       service.admissionCountry = '';
+      service.courseName = '';
     } else {
       service[field] = value;
       if (field === 'skillsAssessmentBody') {
@@ -548,6 +552,14 @@ export default function NewLead() {
       }
       if (field === 'englishExam') service.productLine = value;
       if (field === 'admissionCourse') service.productLine = value;
+      if (field === 'admissionCourse') {
+        service.admissionSubCourse = '';
+        service.courseName = '';
+      }
+      if (field === 'admissionSubCourse') {
+        service.productLine = value || service.admissionCourse;
+        service.courseName = value;
+      }
     }
     newServices[index] = service;
     setFormData({
@@ -712,6 +724,7 @@ export default function NewLead() {
             if (!srv.englishExamCountry) newErrors[`service_${idx}_englishExamCountry`] = 'Select a country';
           } else if (srv.serviceType === 'Admission') {
             if (!srv.admissionCourse) newErrors[`service_${idx}_admissionCourse`] = 'Select an admission course';
+            if (requiresAdmissionSubCourse(srv.admissionCourse) && !srv.admissionSubCourse) newErrors[`service_${idx}_admissionSubCourse`] = 'Select a course';
             if (!srv.admissionCountry) newErrors[`service_${idx}_admissionCountry`] = 'Select a country';
           } else if (srv.serviceType === 'Other') {
             if (!srv.customServiceName?.trim()) newErrors[`service_${idx}_customServiceName`] = 'Service name is required';
@@ -755,6 +768,7 @@ export default function NewLead() {
             if (!srv.englishExamCountry) newErrors[`service_${idx}_englishExamCountry`] = 'Select a country';
           } else if (srv.serviceType === 'Admission') {
             if (!srv.admissionCourse) newErrors[`service_${idx}_admissionCourse`] = 'Select an admission course';
+            if (requiresAdmissionSubCourse(srv.admissionCourse) && !srv.admissionSubCourse) newErrors[`service_${idx}_admissionSubCourse`] = 'Select a course';
             if (!srv.admissionCountry) newErrors[`service_${idx}_admissionCountry`] = 'Select a country';
           } else if (srv.serviceType === 'Other') {
             if (!srv.customServiceName?.trim()) newErrors[`service_${idx}_customServiceName`] = 'Service name is required';
@@ -1763,10 +1777,22 @@ export default function NewLead() {
                       </div>
                     ) : srv.serviceType === 'Admission' ? (
                       <div className="space-y-3">
-                        <select value={srv.admissionCourse || ''} onChange={e => handleServiceChange(idx, 'admissionCourse', e.target.value)} className={getInputClass(`service_${idx}_admissionCourse`)}>
-                          <option value="">Select Admission Course</option>
-                          {ADMISSION_COURSES.map(course => <option key={course} value={course}>{course}</option>)}
-                        </select>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-600">*Admission Course Level</label>
+                          <select value={srv.admissionCourse || ''} onChange={e => handleServiceChange(idx, 'admissionCourse', e.target.value)} className={getInputClass(`service_${idx}_admissionCourse`)}>
+                            <option value="">Select Admission Course Level</option>
+                            {ADMISSION_COURSE_LEVELS.map(level => <option key={level} value={level}>{level}</option>)}
+                          </select>
+                          {errors[`service_${idx}_admissionCourse`] && <span className="mt-1 block text-xs text-red-500">{errors[`service_${idx}_admissionCourse`]}</span>}
+                        </div>
+                        {getAdmissionSubCourses(srv.admissionCourse).length > 0 && <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-600">*Sub-course</label>
+                          <select value={srv.admissionSubCourse || ''} onChange={e => handleServiceChange(idx, 'admissionSubCourse', e.target.value)} className={getInputClass(`service_${idx}_admissionSubCourse`)}>
+                            <option value="">Select Sub-course</option>
+                            {getAdmissionSubCourses(srv.admissionCourse).map(course => <option key={course} value={course}>{course}</option>)}
+                          </select>
+                          {errors[`service_${idx}_admissionSubCourse`] && <span className="mt-1 block text-xs text-red-500">{errors[`service_${idx}_admissionSubCourse`]}</span>}
+                        </div>}
                         <select value={srv.admissionCountry || ''} onChange={e => handleServiceChange(idx, 'admissionCountry', e.target.value)} className={getInputClass(`service_${idx}_admissionCountry`)}>
                           <option value="">Select Country</option>
                           {serviceCountryOptions(countriesList).map(country => <option key={country.code} value={country.name}>{country.name}</option>)}
@@ -1784,7 +1810,7 @@ export default function NewLead() {
                       Work Permit Type
                       <input type="text" value={srv.workPermitType || ''} onChange={e => handleServiceChange(idx, 'workPermitType', e.target.value)} placeholder="Enter work permit type" className={getInputClass(`service_${idx}_workPermitType`)} />
                     </label>}
-                    {['skillsAssessmentBody', 'englishExam', 'englishExamCountry', 'admissionCourse', 'admissionCountry', 'productLine', 'customServiceName'].map(field => errors[`service_${idx}_${field}`] && (
+                    {['skillsAssessmentBody', 'englishExam', 'englishExamCountry', 'admissionCourse', 'admissionSubCourse', 'admissionCountry', 'productLine', 'customServiceName'].map(field => errors[`service_${idx}_${field}`] && (
                       <p key={field} className="mt-1 text-xs text-red-500">{errors[`service_${idx}_${field}`]}</p>
                     ))}
                   </div>

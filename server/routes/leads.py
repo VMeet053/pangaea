@@ -1256,7 +1256,10 @@ def _lead_has_service(lead: dict, service_type: str, product_line: str, skills_a
         if not isinstance(row, dict):
             continue
         row_type = str(row.get("serviceType") or "").strip().casefold()
-        row_line = str(row.get("productLine") or "").strip().casefold()
+        row_line = str(
+            row.get("admissionSubCourse") or row.get("courseName") or row.get("admissionCourse") or row.get("productLine")
+            if wanted_type == "admission" else row.get("productLine") or ""
+        ).strip().casefold()
         if row_type == wanted_type and row_line == wanted_line:
             return True
     return False
@@ -1515,7 +1518,7 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         "productLine serviceType preferredVisa serviceName customServiceName workPermitType "
         "skillsAssessmentBody assessmentBody mainAssessment currency serviceFee serviceFees totalServiceFee totalServiceFees feeAmount "
         "collegeName college courseName course courseTitle programName institutionName institution providerName qualification "
-        "admissionCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
+        "admissionCourse admissionSubCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
         "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress skillAssessmentProgress stage currentStage "
         "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
     ).split()
@@ -1529,7 +1532,7 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         detail_fields = (
             "collegeName college institutionName institution providerName courseName course courseTitle programName qualification "
             "englishExam englishExamCountry admissionCountry "
-            "admissionCourse admissionStatus studentStatus offerStatus intakeDate campus campusName studyCampus location "
+            "admissionCourse admissionSubCourse admissionStatus studentStatus offerStatus intakeDate campus campusName studyCampus location "
             "serviceFee serviceFees totalServiceFee totalServiceFees feeAmount currentVisaType visaSubclass "
             "visaSubClass visaType visa"
         ).split()
@@ -1553,7 +1556,7 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         # services out of this list response.
         contact_fields = "fullName firstName lastName leadNo leadCode phone phoneNumbers email emailAddresses createdAt".split()
         detail_fields = (
-            "serviceType admissionDeletedAt admissionCourse admissionStatus admissionServiceType "
+            "serviceType admissionDeletedAt admissionCourse admissionSubCourse admissionStatus admissionServiceType "
             "studentStatus offerStatus intakeDate intake courseStartDate startDate courseDurationMonths "
             "durationMonths courseDuration duration collegeName college institutionName institution "
             "providerName courseName course courseTitle programName productLine campus campusName "
@@ -1726,6 +1729,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "visaType": r_lead.get("visaType"),
                 "assessmentBody": r_lead.get("assessmentBody") or r_lead.get("mainAssessment"),
                 "admissionCourse": r_lead.get("admissionCourse"),
+                "admissionSubCourse": r_lead.get("admissionSubCourse"),
                 "courseName": r_lead.get("courseName"),
                 "customServiceName": r_lead.get("customServiceName"),
                 "skillsAssessmentBody": r_lead.get("skillsAssessmentBody"),
@@ -1734,7 +1738,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
                 "services": [
                     {key: service[key] for key in (
                         "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
-                        "customServiceName", "workPermitType", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
+                        "customServiceName", "workPermitType", "admissionCourse", "admissionSubCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                     ) if key in service}
                     for service in (r_lead.get("services") or [])
                     if isinstance(service, dict)
@@ -1752,6 +1756,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "visaType": lead.get("visaType"),
             "assessmentBody": lead.get("assessmentBody") or lead.get("mainAssessment"),
             "admissionCourse": lead.get("admissionCourse"),
+            "admissionSubCourse": lead.get("admissionSubCourse"),
             "courseName": lead.get("courseName"),
             "customServiceName": lead.get("customServiceName"),
             "skillsAssessmentBody": lead.get("skillsAssessmentBody"),
@@ -1760,7 +1765,7 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
             "services": [
                 {key: service[key] for key in (
                     "productLine", "serviceType", "preferredVisa", "skillsAssessmentBody", "assessmentBody",
-                    "customServiceName", "workPermitType", "admissionCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
+                    "customServiceName", "workPermitType", "admissionCourse", "admissionSubCourse", "admissionCountry", "courseName", "englishExam", "englishExamCountry",
                 ) if key in service}
                 for service in (lead.get("services") or [])
                 if isinstance(service, dict)
@@ -2251,7 +2256,7 @@ def update_admission_service(
     current_user=Depends(get_current_user),
 ):
     lead, services, service, is_legacy = _admission_service_context(lead_id, service_index, current_user)
-    current_course = str(service.get("admissionCourse") or service.get("courseName") or service.get("productLine") or "").strip()
+    current_course = str(service.get("admissionSubCourse") or service.get("courseName") or service.get("admissionCourse") or service.get("productLine") or "").strip()
     if current_course.casefold() != updates.expectedCourse.strip().casefold():
         raise HTTPException(status_code=409, detail="This admission record changed. Refresh and try again.")
 
@@ -2263,17 +2268,25 @@ def update_admission_service(
         index != service_index
         and isinstance(other, dict)
         and (str(other.get("serviceType") or "").strip().casefold() == "admission" or other.get("admissionCourse"))
-        and str(other.get("admissionCourse") or other.get("courseName") or other.get("productLine") or "").strip().casefold() == course.casefold()
+        and str(other.get("admissionSubCourse") or other.get("courseName") or other.get("admissionCourse") or other.get("productLine") or "").strip().casefold() == course.casefold()
         for index, other in enumerate(services)
     ):
         raise HTTPException(status_code=409, detail="This course already exists as an admission for this student.")
 
-    service.update({
-        "serviceType": "Admission",
-        "admissionCourse": course,
-        "courseName": course,
-        "productLine": course,
-    })
+    if service.get("admissionSubCourse"):
+        service.update({
+            "serviceType": "Admission",
+            "admissionSubCourse": course,
+            "courseName": course,
+            "productLine": course,
+        })
+    else:
+        service.update({
+            "serviceType": "Admission",
+            "admissionCourse": course,
+            "courseName": course,
+            "productLine": course,
+        })
     service_fields = (
         "admissionStatus", "admissionServiceType", "collegeName", "qualification", "intakeDate", "campus",
         "tuitionFees", "materialFees", "courseDurationMonths", "scholarship", "discount",
@@ -2290,10 +2303,14 @@ def update_admission_service(
     now = datetime.now(timezone.utc)
     update_fields = {"services": services, **lead_updates, "updatedAt": now}
     if is_legacy:
-        for key in ("serviceType", "admissionCourse", "courseName", "productLine", "admissionCountry", "admissionCreatedAt", *service_fields):
+        for key in ("serviceType", "admissionCourse", "admissionSubCourse", "courseName", "productLine", "admissionCountry", "admissionCreatedAt", *service_fields):
             if key in service:
                 update_fields[key] = service[key]
-        update_fields.update({"serviceType": "Admission", "admissionCourse": course, "courseName": course, "productLine": course, "admissionDeletedAt": None})
+        update_fields.update({"serviceType": "Admission", "courseName": course, "productLine": course, "admissionDeletedAt": None})
+        if service.get("admissionSubCourse"):
+            update_fields["admissionSubCourse"] = course
+        else:
+            update_fields["admissionCourse"] = course
         if isinstance(lead.get("admissionDetails"), dict):
             update_fields["admissionDetails"] = service
     db.leads.update_one({"_id": lead["_id"]}, {"$set": update_fields})
@@ -2315,7 +2332,7 @@ def delete_admission_service(
     current_user=Depends(get_current_user),
 ):
     lead, services, service, is_legacy = _admission_service_context(lead_id, service_index, current_user)
-    current_course = str(service.get("admissionCourse") or service.get("courseName") or service.get("productLine") or "").strip()
+    current_course = str(service.get("admissionSubCourse") or service.get("courseName") or service.get("admissionCourse") or service.get("productLine") or "").strip()
     if expected_course.strip() and current_course.casefold() != expected_course.strip().casefold():
         raise HTTPException(status_code=409, detail="This admission record changed. Refresh and try again.")
 
@@ -3080,7 +3097,7 @@ def check_duplicate_lead(
     results = []
     service_exists = False
     for d in duplicates:
-        if serviceType.strip().casefold() in {"tra", "skill assessment"}:
+        if serviceType.strip().casefold() in {"tra", "skill assessment", "admission"}:
             same_service = _lead_has_service(d, serviceType, productLine, skillsAssessmentBody)
         else:
             same_service = (
@@ -3135,7 +3152,7 @@ def duplicate_lead(
         if not req.skillsAssessmentBody:
             raise HTTPException(status_code=400, detail="Choose a Skills Assessment Body.")
         requested_type = get_assessment_service_type(req.skillsAssessmentBody)
-    requested_product_line = req.englishExam if requested_type == "English Exams" else req.admissionCourse if requested_type == "Admission" else req.productLine
+    requested_product_line = req.englishExam if requested_type == "English Exams" else (req.admissionSubCourse or req.admissionCourse) if requested_type == "Admission" else req.productLine
     if requested_type == "English Exams" and not requested_product_line:
         raise HTTPException(status_code=400, detail="Choose an English exam.")
     if requested_type == "English Exams" and not req.englishExamCountry:
@@ -3181,6 +3198,9 @@ def duplicate_lead(
         new_service["englishExamCountry"] = req.englishExamCountry
     if requested_type == "Admission":
         new_service["admissionCourse"] = req.admissionCourse
+        if req.admissionSubCourse:
+            new_service["admissionSubCourse"] = req.admissionSubCourse
+        new_service["courseName"] = req.admissionSubCourse or req.admissionCourse
         new_service["admissionCountry"] = req.admissionCountry
         new_service["admissionCreatedAt"] = now
         new_service["admissionStatus"] = "Active"
