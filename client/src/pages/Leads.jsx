@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Trash2, MoreVertical, Users, User, Download, Phone, Mail, Calendar, ChevronLeft, ChevronRight, Edit, FileText, ArrowRightLeft, X } from 'lucide-react';
+import { Plus, Search, Trash2, MoreVertical, Users, User, Download, Phone, Mail, Calendar, ChevronLeft, ChevronRight, Edit, ArrowRightLeft, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuth } from '../lib/AuthContext';
 import FollowUpModal from '../components/FollowUpModal';
 import { formatLeadCreatedAt } from '../lib/leadTime';
-import { createPortal } from 'react-dom';
 import { getLeadServiceLabel, isTraLead } from '../lib/leadServices';
 
 const formatSource = (src) => {
@@ -120,30 +119,8 @@ const getTraServiceFee = lead => {
   return Number.isFinite(number) ? new Intl.NumberFormat('en-AU', { style: 'currency', currency: lead.currency || 'AUD' }).format(number) : String(amount);
 };
 
-function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenuId, navigate, canEdit, canDelete, canReminder, handleRemoveTraService, handleSendEmail, emailSendingId, setSelectedLeadId, setFollowUpModalOpen, removingTraServiceId }) {
+function TraLeadsTable({ leads, loading, error, onRetry, navigate, canEdit, canDelete, canReminder, handleRemoveTraService, handleSendEmail, emailSendingId, removingTraServiceId }) {
   const headers = ['Client Name', 'Created Date', 'Mobile', 'College', 'Course', 'Visa', 'Stage', 'Service Fees', 'Actions'];
-  const [menuPosition, setMenuPosition] = React.useState(null);
-  const menuButtonRef = React.useRef(null);
-  React.useEffect(() => {
-    if (!openMenuId) return undefined;
-    const updatePosition = () => {
-      const button = menuButtonRef.current;
-      if (!button) return;
-      const rect = button.getBoundingClientRect();
-      const menuHeight = (canEdit ? 40 : 0) + (canReminder ? 80 : 0) + (canDelete ? 50 : 0) + 48;
-      setMenuPosition({
-        left: Math.max(8, Math.min(rect.right - 192, window.innerWidth - 200)),
-        top: rect.bottom + menuHeight + 8 > window.innerHeight ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4,
-      });
-    };
-    updatePosition();
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', updatePosition, true);
-    return () => {
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', updatePosition, true);
-    };
-  }, [openMenuId, canEdit, canDelete, canReminder]);
   return <div className="overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
     <div className="divide-y divide-slate-200 lg:hidden">
       {loading ? <div className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</div> : error ? <div className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></div> : leads.length === 0 ? <div className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</div> : leads.map(lead => {
@@ -172,10 +149,10 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
             <div className="min-w-0"><dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Service fees</dt><dd className="mt-1 break-words text-sm font-medium text-slate-800">{getTraServiceFee(lead)}</dd></div>
           </dl>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => navigate(`/tra/${lead._id}?serviceType=TRA&workspace=TRA`)} className="min-h-10 flex-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50">View details</button>
+            <button type="button" onClick={() => navigate(`/tra/${lead._id}?serviceType=TRA&workspace=TRA`)} className="min-h-10 flex-1 rounded-lg border border-sky-200 px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50">Open</button>
             {canEdit && <button type="button" onClick={() => navigate(`/leads/${lead._id}/edit?module=tra`)} className="min-h-10 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><Edit className="mr-1.5 inline h-4 w-4" />Edit</button>}
-            {canReminder && <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="min-h-10 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Mail className="mr-1.5 inline h-4 w-4" />{emailSendingId === lead._id ? 'Sending…' : 'Email'}</button>}
-            {canDelete && <button type="button" disabled={removingTraServiceId === lead._id} onClick={() => handleRemoveTraService(lead)} className="min-h-10 flex-1 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-1.5 inline h-4 w-4" />{removingTraServiceId === lead._id ? 'Removing…' : 'Remove service'}</button>}
+            {canReminder && <button type="button" aria-label={`Email ${lead.fullName || 'client'}`} title={emailSendingId === lead._id ? 'Sending email…' : 'Send email'} disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Mail className="h-4 w-4" /></button>}
+            {canDelete && <button type="button" disabled={removingTraServiceId === lead._id} onClick={() => handleRemoveTraService(lead)} className="min-h-10 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-1.5 inline h-4 w-4" />{removingTraServiceId === lead._id ? 'Removing…' : 'Remove'}</button>}
           </div>
         </article>;
       })}
@@ -201,14 +178,13 @@ function TraLeadsTable({ leads, loading, error, onRetry, openMenuId, setOpenMenu
               <td className="px-5 py-4 text-sm text-slate-700">{visa || '—'}{expiry && <div className="mt-1 text-xs text-slate-500">{expiry}</div>}</td>
               <td className="px-5 py-4"><span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{stage}</span></td>
               <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{getTraServiceFee(lead)}</td>
-              <td className="px-5 py-4 text-right"><div className="relative inline-block" onClick={event => event.stopPropagation()}>
-                <button ref={openMenuId === lead._id ? menuButtonRef : null} type="button" aria-label={`Actions for ${lead.fullName || 'lead'}`} aria-expanded={openMenuId === lead._id} onClick={() => setOpenMenuId(openMenuId === lead._id ? null : lead._id)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"><MoreVertical className="h-4 w-4" /></button>
-                {openMenuId === lead._id && menuPosition && createPortal(<div style={{ position: 'fixed', left: menuPosition.left, top: menuPosition.top }} className="z-[9999] w-48 rounded-lg border border-slate-200 bg-white py-1 text-left shadow-xl" onClick={event => event.stopPropagation()}>
-                  {canEdit && <button type="button" onClick={() => { navigate(`/leads/${lead._id}/edit?module=tra`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><Edit className="mr-2 h-3.5 w-3.5 text-sky-600" />Edit Lead</button>}
-                  <button type="button" onClick={() => { navigate(`/tra/${lead._id}?serviceType=TRA&workspace=TRA`); setOpenMenuId(null); }} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50"><FileText className="mr-2 h-3.5 w-3.5 text-sky-600" />View Details</button>
-                  {canReminder && <button type="button" disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 disabled:opacity-50"><Mail className="mr-2 h-3.5 w-3.5 text-sky-600" />{emailSendingId === lead._id ? 'Sending email…' : 'Send Email'}</button>}
-                  {canDelete && <><div className="my-1 border-t border-slate-100" /><button type="button" disabled={Boolean(removingTraServiceId)} onClick={() => handleRemoveTraService(lead)} className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"><Trash2 className="mr-2 h-3.5 w-3.5" />{removingTraServiceId === lead._id ? 'Removing TRA service…' : 'Remove TRA Service'}</button></>}
-                </div>, document.body)}
+              <td className="min-w-[250px] px-4 py-4"><div className="flex flex-col items-end gap-2" onClick={event => event.stopPropagation()}>
+                <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                  <button type="button" onClick={() => navigate(`/tra/${lead._id}?serviceType=TRA&workspace=TRA`)} className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-sky-200 bg-white px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50">Open</button>
+                  {canEdit && <button type="button" onClick={() => navigate(`/leads/${lead._id}/edit?module=tra`)} className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Edit</button>}
+                  {canReminder && <button type="button" aria-label={`Email ${lead.fullName || 'client'}`} title={emailSendingId === lead._id ? 'Sending email…' : 'Send email'} disabled={!!emailSendingId} onClick={() => handleSendEmail(lead)} className="inline-flex h-9 w-10 flex-none items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Mail className="h-4 w-4" /></button>}
+                </div>
+                {canDelete && <button type="button" disabled={removingTraServiceId === lead._id} onClick={() => handleRemoveTraService(lead)} className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-red-200 bg-white px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="mr-1.5 h-4 w-4" />{removingTraServiceId === lead._id ? 'Removing…' : 'Remove'}</button>}
               </div></td>
             </tr>;
           })}
@@ -517,7 +493,7 @@ export default function Leads() {
       </div>
 
       {/* Table */}
-      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} navigate={navigate} canEdit={canEditModule} canDelete={canDeleteModule} canReminder={canRemindModule} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} setSelectedLeadId={setSelectedLeadId} setFollowUpModalOpen={setFollowUpModalOpen} /> : <div className="rounded-xl border border-sky-100 bg-white shadow-sm">
+      {traOnly ? <TraLeadsTable leads={paginatedLeads} loading={loading} error={leadsError} onRetry={() => fetchLeads(activeTab)} navigate={navigate} canEdit={canEditModule} canDelete={canDeleteModule} canReminder={canRemindModule} handleRemoveTraService={handleRemoveTraService} removingTraServiceId={removingTraServiceId} handleSendEmail={handleSendEmail} emailSendingId={emailSendingId} /> : <div className="rounded-xl border border-sky-100 bg-white shadow-sm">
         <div className="hidden min-[960px]:grid min-[960px]:grid-cols-[minmax(55px,0.5fr)_minmax(85px,0.75fr)_minmax(130px,1.15fr)_minmax(130px,1.2fr)_minmax(70px,0.55fr)_100px_100px_170px] 2xl:grid-cols-[minmax(75px,0.6fr)_minmax(110px,0.85fr)_minmax(200px,1.25fr)_minmax(200px,1.25fr)_minmax(100px,0.65fr)_110px_110px_190px] bg-amber-50 border-b border-amber-200 px-4 py-4 2xl:px-5 rounded-t-xl">
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Lead</div>
           <div className="text-xs font-bold text-slate-700 uppercase tracking-wider">Created Date</div>
