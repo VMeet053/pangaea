@@ -37,6 +37,34 @@ MAX_ANSWER_VALUE_LENGTH = 12000
 MAX_ANSWERS_BYTES = 65536
 TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
 FIELD_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,79}$")
+
+# The official Department PDFs put their primary signatory box on different
+# pages and at different coordinates. Coordinates are measured from the top
+# left of each A4 page and were mapped against the exact templates in assets.
+PRIMARY_SIGNATURE_TARGETS = {
+    "1002": {"page": 8, "box": (93.7, 457.8, 192.5, 43.1), "date": (93.7, 514.0, 85.0, 17.0)},
+    "1006": {"page": 7, "box": (388.3, 243.5, 184.5, 42.6), "date": (388.3, 300.0, 85.0, 17.0)},
+    "1023": {"page": 3, "box": (328.9, 386.2, 243.5, 42.3), "date": (380.0, 441.0, 85.0, 17.0)},
+    "1229": {"page": 3, "box": (93.7, 739.5, 192.5, 42.3), "date": (93.7, 795.0, 85.0, 17.0)},
+    "40": {"page": 13, "box": (376.1, 230.0, 191.8, 39.8), "date": (376.7, 282.9, 85.7, 14.3)},
+    "80": {"page": 17, "box": (388.3, 179.3, 184.5, 42.5), "date": (388.3, 236.0, 85.0, 17.0)},
+    "888": {"page": 1, "box": (380.0, 557.3, 192.5, 43.1), "date": (380.0, 614.0, 85.0, 17.0)},
+    "956a": {"page": 5, "box": (380.1, 350.0, 187.7, 39.8), "date": (381.4, 403.0, 85.5, 14.0)},
+}
+
+# Some working-copy fields map onto the official PDF's signature date/text
+# widgets. Once the client has signed, use the recorded signing date and
+# handwritten image in those boxes instead of duplicating the typed value.
+SIGNED_ANSWER_FIELDS_TO_SKIP = {
+    "1002": {"valuesMainApplicantDate"},
+    "1023": {"applicantSignatureName", "declarationDate"},
+    "1229": {"parent1SignatureDate"},
+    "40": {"sponsorshipUndertaking"},
+    "80": {"applicantSignature"},
+    "888": {"witnessSignatureDate"},
+    "956a": {"yourDeclarationDate"},
+}
+
 _INDEXES_READY = False
 _INDEXES_LOCK = threading.Lock()
 
@@ -201,6 +229,54 @@ def _normalize_signature(data_url: str | None, label: str) -> str:
         raise HTTPException(status_code=400, detail=f"{label} is not a valid PNG or JPG image.") from exc
 
 
+def _overlay_client_signature(reader: PdfReader, form_type: str, signing: dict) -> None:
+    signature_b64 = signing.get("clientSignature")
+    target = PRIMARY_SIGNATURE_TARGETS.get(form_type)
+    if not signature_b64 or not target:
+        return
+
+    page = reader.pages[target["page"]]
+    page_width = float(page.mediabox.width)
+    page_height = float(page.mediabox.height)
+    overlay_bytes = io.BytesIO()
+    overlay = canvas.Canvas(overlay_bytes, pagesize=(page_width, page_height))
+
+    signature_bytes = base64.b64decode(signature_b64, validate=True)
+    with Image.open(io.BytesIO(signature_bytes)) as signature_image:
+        image_width, image_height = signature_image.size
+
+    x, top, box_width, box_height = target["box"]
+    inner_width = max(1, box_width - 12)
+    inner_height = max(1, box_height - 10)
+    scale = min(inner_width / max(1, image_width), inner_height / max(1, image_height))
+    draw_width, draw_height = image_width * scale, image_height * scale
+    draw_x = x + (box_width - draw_width) / 2
+    draw_y = page_height - top - box_height + (box_height - draw_height) / 2
+    overlay.drawImage(
+        ImageReader(io.BytesIO(signature_bytes)),
+        draw_x,
+        draw_y,
+        width=draw_width,
+        height=draw_height,
+        mask="auto",
+    )
+
+    signed_at = str(signing.get("clientSignedAt") or "")
+    try:
+        signed_date = datetime.fromisoformat(signed_at.replace("Z", "+00:00"))
+        date_text = signed_date.strftime("%d / %m / %Y")
+        date_x, date_top, _date_width, date_height = target["date"]
+        overlay.setFillColorRGB(0.06, 0.18, 0.32)
+        overlay.setFont("Helvetica", 7.5)
+        overlay.drawString(date_x + 4, page_height - date_top - date_height + 4.5, date_text)
+    except (TypeError, ValueError):
+        pass
+
+    overlay.save()
+    overlay_bytes.seek(0)
+    page.merge_page(PdfReader(overlay_bytes).pages[0])
+
+
 def _signed_pdf(pdf_bytes: bytes, form_type: str, signing: dict | None):
     if not signing:
         return pdf_bytes
@@ -253,6 +329,8 @@ def _signed_pdf(pdf_bytes: bytes, form_type: str, signing: dict | None):
         page.save()
         certificate.seek(0)
         reader = PdfReader(io.BytesIO(pdf_bytes))
+        if signing.get("clientSignature"):
+            _overlay_client_signature(reader, form_type, signing)
         cert_reader = PdfReader(certificate)
         writer = PdfWriter()
         writer.append_pages_from_reader(reader)
@@ -268,7 +346,11 @@ def _signed_pdf(pdf_bytes: bytes, form_type: str, signing: dict | None):
 
 def _pdf_response(form_type: str, answers: dict, signing: dict | None = None):
     try:
-        pdf_bytes = fill_official_immigration_pdf(form_type, answers)
+        pdf_answers = dict(answers)
+        if signing and signing.get("clientSignature"):
+            for field_name in SIGNED_ANSWER_FIELDS_TO_SKIP.get(form_type, set()):
+                pdf_answers.pop(field_name, None)
+        pdf_bytes = fill_official_immigration_pdf(form_type, pdf_answers)
         pdf_bytes = _signed_pdf(pdf_bytes, form_type, signing)
     except HTTPException:
         raise

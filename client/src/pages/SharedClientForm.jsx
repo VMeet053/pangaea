@@ -8,6 +8,16 @@ import DownloadOfficialFormPdf from '../components/DownloadOfficialFormPdf';
 import { SignaturePad } from '../components/ManualAgreementSignatureModal';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{40,64}$/;
+const PRIMARY_SIGNER_LABELS = {
+  '1002': 'main applicant',
+  '1006': 'main applicant',
+  '1023': 'applicant',
+  '1229': 'parent / person with parental responsibility 1',
+  '40': 'sponsor',
+  '80': 'applicant',
+  '888': 'person making the statement',
+  '956a': 'person making or withdrawing the appointment',
+};
 
 export default function SharedClientForm() {
   const [token, setToken] = useState('');
@@ -100,7 +110,7 @@ export default function SharedClientForm() {
         {!loading && formData && signing && !completed && <section className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
           <p className="text-xs font-bold uppercase tracking-wide text-sky-800">Manual signature</p>
           <h2 className="mt-1 text-xl font-bold text-slate-900">Sign {formData.title}</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">Your completed form remains above for review. If you change any answers, press the form’s submit button again to save them before signing here. A Pangaea representative will countersign your form, and the signed PDF will then be available in IMP Forms.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-600">Your completed form remains above for review. If you change any answers, press the form's submit button again to save them before signing here. Your signature and signing date will be placed in the official PDF's {PRIMARY_SIGNER_LABELS[formData.formType] || 'primary'} signature box. Any other people named in additional signature boxes must sign their own boxes separately.</p>
           <form onSubmit={submitSignature} className="mt-5 space-y-4">
             <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Your full name</span><input required maxLength={120} autoComplete="name" value={signerName} onChange={event => setSignerName(event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /></label>
             <SignaturePad label="Client signature" value={signature} onChange={setSignature} />
@@ -116,7 +126,7 @@ export default function SharedClientForm() {
         </section>}
         {!loading && completed && <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6" role="status">
           <h2 className="text-lg font-bold text-emerald-900">Form signed and submitted</h2>
-          <p className="mt-2 text-sm leading-6 text-emerald-900">Your signature has been saved securely. A Pangaea representative will countersign the form. This link is now closed and cannot be used to open other CRM pages.</p>
+          <p className="mt-2 text-sm leading-6 text-emerald-900">Your signature has been saved securely and added to the {PRIMARY_SIGNER_LABELS[formData.formType] || 'primary'} signature box in the filled official PDF. A Pangaea representative will countersign the signing record. This link is now closed and cannot be used to open other CRM pages.</p>
           <div className="mt-4">
             <DownloadOfficialFormPdf formType={formData.formType} shareToken={token} completed answers={completedAnswers} label="Download client-signed PDF" />
           </div>
