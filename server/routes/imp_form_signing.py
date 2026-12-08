@@ -37,31 +37,67 @@ MAX_ANSWERS_BYTES = 65536
 TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
 FIELD_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,79}$")
 
-# The official Department PDFs put their primary signatory box on different
-# pages and at different coordinates. Coordinates are measured from the top
-# left of each A4 page and were mapped against the exact templates in assets.
-PRIMARY_SIGNATURE_TARGETS = {
-    "1002": {"page": 8, "box": (93.7, 457.8, 192.5, 43.1), "date": (93.7, 514.0, 85.0, 17.0)},
-    "1006": {"page": 7, "box": (388.3, 243.5, 184.5, 42.6), "date": (388.3, 300.0, 85.0, 17.0)},
-    "1023": {"page": 3, "box": (328.9, 386.2, 243.5, 42.3), "date": (380.0, 441.0, 85.0, 17.0)},
-    "1229": {"page": 3, "box": (93.7, 739.5, 192.5, 42.3), "date": (93.7, 795.0, 85.0, 17.0)},
-    "40": {"page": 13, "box": (376.1, 230.0, 191.8, 39.8), "date": (376.7, 282.9, 85.7, 14.3)},
-    "80": {"page": 17, "box": (388.3, 179.3, 184.5, 42.5), "date": (388.3, 236.0, 85.0, 17.0)},
-    "888": {"page": 1, "box": (380.0, 557.3, 192.5, 43.1), "date": (380.0, 614.0, 85.0, 17.0)},
-    "956a": {"page": 5, "box": (380.1, 350.0, 187.7, 39.8), "date": (381.4, 403.0, 85.5, 14.0)},
+# Boxes are measured from the top-left of each A4 PDF page. Each form keeps
+# the official signer order, optionality and any answer fields that can
+# prefill that signer's name in the secure web form.
+SIGNATURE_LAYOUTS = {
+    "1002": [
+        {"key": "mainApplicant", "label": "Main applicant", "required": True, "nameFields": ["valuesSigner1Name"], "page": 8, "box": (93.7, 457.8, 192.5, 43.1), "date": (93.7, 514.0, 85.0, 17.0)},
+        {"key": "additionalAdult1", "label": "Other adult included 1", "required": False, "nameFields": ["valuesSigner2Name"], "page": 8, "box": (93.7, 546.0, 192.5, 43.1)},
+        {"key": "additionalAdult2", "label": "Other adult included 2", "required": False, "nameFields": ["valuesSigner3Name"], "page": 8, "box": (93.7, 626.0, 192.5, 43.1)},
+        {"key": "additionalAdult3", "label": "Other adult included 3", "required": False, "nameFields": ["valuesSigner4Name"], "page": 8, "box": (93.7, 704.0, 192.5, 43.1)},
+        {"key": "parent", "label": "Parent / guardian", "required": True, "nameFields": ["parentGivenNames", "parentFamilyName"], "page": 8, "box": (380.0, 467.0, 192.5, 43.1), "date": (380.0, 523.0, 85.0, 17.0)},
+        {"key": "child", "label": "Child applicant", "required": True, "nameFields": ["childGivenNames", "childFamilyName"], "page": 8, "box": (380.0, 555.5, 192.5, 43.1), "date": (380.0, 612.0, 85.0, 17.0)},
+    ],
+    "1006": [
+        {"key": "mainApplicant", "label": "Main applicant", "required": True, "nameFields": ["mainGivenNames", "mainFamilyName"], "page": 7, "box": (388.3, 243.5, 184.5, 42.6), "date": (388.3, 300.0, 85.0, 17.0)},
+        {"key": "applicant2", "label": "Applicant 2", "required": False, "page": 7, "box": (388.3, 330.5, 184.5, 42.6), "date": (388.3, 387.0, 85.0, 17.0)},
+        {"key": "applicant3", "label": "Applicant 3", "required": False, "page": 7, "box": (388.3, 417.5, 184.5, 42.6), "date": (388.3, 474.0, 85.0, 17.0)},
+        {"key": "applicant4", "label": "Applicant 4", "required": False, "page": 7, "box": (388.3, 504.5, 184.5, 42.6), "date": (388.3, 561.0, 85.0, 17.0)},
+        {"key": "applicant5", "label": "Applicant 5", "required": False, "page": 7, "box": (388.3, 591.5, 184.5, 42.6), "date": (388.3, 648.0, 85.0, 17.0)},
+        {"key": "applicant6", "label": "Applicant 6", "required": False, "page": 7, "box": (388.3, 678.5, 184.5, 42.6), "date": (388.3, 735.0, 85.0, 17.0)},
+    ],
+    "1023": [
+        {"key": "applicant", "label": "Applicant", "required": True, "page": 3, "box": (328.9, 386.2, 243.5, 42.3), "date": (380.0, 441.0, 85.0, 17.0)},
+        {"key": "otherAdult1", "label": "Other applicant 1 (18 or over)", "required": False, "page": 3, "box": (328.9, 481.0, 243.5, 42.3), "date": (380.0, 535.0, 85.0, 17.0)},
+        {"key": "otherAdult2", "label": "Other applicant 2 (18 or over)", "required": False, "page": 3, "box": (328.9, 576.0, 243.5, 42.3), "date": (380.0, 629.0, 85.0, 17.0)},
+        {"key": "otherAdult3", "label": "Other applicant 3 (18 or over)", "required": False, "page": 3, "box": (328.9, 671.0, 243.5, 42.3), "date": (380.0, 724.0, 85.0, 17.0)},
+    ],
+    "1229": [
+        {"key": "parent1", "label": "Parent / person with parental responsibility 1", "required": True, "nameFields": ["parent1GivenNames", "parent1FamilyName"], "page": 3, "box": (93.7, 739.5, 192.5, 42.3), "date": (93.7, 795.0, 85.0, 17.0)},
+        {"key": "parent2", "label": "Parent / person with parental responsibility 2", "required": False, "nameFields": ["parent2GivenNames", "parent2FamilyName"], "page": 3, "box": (380.0, 739.5, 192.5, 42.3), "date": (380.0, 795.0, 85.0, 17.0)},
+    ],
+    "40": [
+        {"key": "sponsor", "label": "Sponsor declaration", "required": True, "page": 13, "box": (376.1, 230.0, 191.8, 39.8), "date": (376.7, 282.9, 85.7, 14.3)},
+        {"key": "sponsorBiometrics", "label": "Sponsor biometrics declaration", "required": False, "sameNameAs": "sponsor", "nameWhen": {"field": "biometricsConsent", "equals": "yes"}, "page": 13, "box": (376.1, 566.0, 191.8, 39.8), "date": (376.7, 619.0, 85.7, 14.3)},
+        {"key": "partner", "label": "Partner approval", "required": False, "nameFields": ["partnerGivenNames", "partnerFamilyName"], "nameWhen": {"field": "partnerApproval", "nonEmpty": True}, "page": 14, "box": (92.5, 246.0, 191.8, 39.8), "date": (92.5, 299.0, 85.7, 14.3)},
+    ],
+    "80": [
+        {"key": "applicant", "label": "Applicant", "required": True, "page": 17, "box": (388.3, 179.3, 184.5, 42.5), "date": (388.3, 236.0, 85.0, 17.0)},
+    ],
+    "888": [
+        {"key": "statementMaker", "label": "Person making the statement", "required": True, "page": 1, "box": (380.0, 557.3, 192.5, 43.1), "date": (380.0, 614.0, 85.0, 17.0)},
+    ],
+    "956a": [
+        {"key": "applicant", "label": "Your declaration", "required": True, "nameFields": ["givenNames", "familyName"], "page": 5, "box": (380.1, 350.0, 187.7, 39.8), "date": (381.4, 403.0, 85.5, 14.0)},
+        {"key": "authorizedRecipient", "label": "Authorised recipient", "required": False, "nameFields": ["recipientGivenNames", "recipientFamilyName"], "page": 5, "box": (96.5, 270.0, 187.7, 39.8), "date": (96.5, 316.0, 85.5, 14.0)},
+        {"key": "otherPerson1", "label": "Other person 1 (aged 16 or over)", "required": False, "page": 5, "box": (380.1, 482.0, 187.7, 39.8), "date": (380.1, 538.0, 85.5, 14.0)},
+        {"key": "otherPerson2", "label": "Other person 2 (aged 16 or over)", "required": False, "page": 5, "box": (380.1, 566.0, 187.7, 39.8), "date": (380.1, 622.0, 85.5, 14.0)},
+        {"key": "otherPerson3", "label": "Other person 3 (aged 16 or over)", "required": False, "page": 5, "box": (380.1, 650.0, 187.7, 39.8), "date": (380.1, 706.0, 85.5, 14.0)},
+    ],
 }
 
 # Some working-copy fields map onto the official PDF's signature date/text
 # widgets. Once the client has signed, use the recorded signing date and
 # handwritten image in those boxes instead of duplicating the typed value.
 SIGNED_ANSWER_FIELDS_TO_SKIP = {
-    "1002": {"valuesMainApplicantDate"},
-    "1023": {"applicantSignatureName", "declarationDate"},
-    "1229": {"parent1SignatureDate"},
-    "40": {"sponsorshipUndertaking"},
+    "1002": {"valuesMainApplicantDate", "parentDeclarationDate", "childDeclarationDate"},
+    "1023": {"applicantSignatureName", "declarationDate", "otherAdultSignatures"},
+    "1229": {"parent1SignatureDate", "parent2SignatureDate"},
+    "40": {"sponsorshipUndertaking", "sponsorSignatureDate", "biometricsSignatureDate", "partnerApproval", "partnerApprovalDate"},
     "80": {"applicantSignature"},
-    "888": {"witnessSignatureDate"},
-    "956a": {"yourDeclarationDate"},
+    "888": {"witnessSignature", "witnessSignatureDate"},
+    "956a": {"yourDeclaration", "yourDeclarationDate", "recipientDeclaration", "recipientDeclarationDate", "otherSignatures"},
 }
 
 _INDEXES_READY = False
@@ -96,11 +132,19 @@ class FormAnswers(BaseModel):
         return answers
 
 
+class ClientSignatureInput(BaseModel):
+    key: str = Field(min_length=1, max_length=40)
+    name: str = Field(default="", max_length=120)
+    signature: str | None = Field(default=None, max_length=3_000_000)
+    confirmed: bool = False
+
+
 class CompleteClientForm(FormAnswers):
     complete: bool = False
     clientSignature: str | None = Field(default=None, max_length=3_000_000)
     clientName: str | None = Field(default=None, max_length=120)
     clientConfirmed: bool = False
+    clientSignatures: list[ClientSignatureInput] = Field(default_factory=list, max_length=6)
 
 
 class CountersignForm(BaseModel):
@@ -228,52 +272,137 @@ def _normalize_signature(data_url: str | None, label: str) -> str:
         raise HTTPException(status_code=400, detail=f"{label} is not a valid PNG or JPG image.") from exc
 
 
-def _overlay_client_signature(reader: PdfReader, form_type: str, signing: dict) -> None:
-    signature_b64 = signing.get("clientSignature")
-    target = PRIMARY_SIGNATURE_TARGETS.get(form_type)
-    if not signature_b64 or not target:
-        return
+def _public_signature_fields(form_type: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "key": item["key"],
+            "label": item["label"],
+            "required": bool(item.get("required")),
+            "nameFields": item.get("nameFields", []),
+            "sameNameAs": item.get("sameNameAs"),
+            "nameWhen": item.get("nameWhen"),
+        }
+        for item in SIGNATURE_LAYOUTS.get(form_type, [])
+    ]
 
-    page = reader.pages[target["page"]]
-    page_width = float(page.mediabox.width)
-    page_height = float(page.mediabox.height)
-    overlay_bytes = io.BytesIO()
-    overlay = canvas.Canvas(overlay_bytes, pagesize=(page_width, page_height))
 
-    signature_bytes = base64.b64decode(signature_b64, validate=True)
-    with Image.open(io.BytesIO(signature_bytes)) as signature_image:
-        image_width, image_height = signature_image.size
+def _collect_client_signatures(form_type: str, payload: CompleteClientForm, now: datetime) -> dict[str, Any]:
+    layout = SIGNATURE_LAYOUTS.get(form_type, [])
+    if not layout:
+        raise HTTPException(status_code=400, detail="No signature fields are configured for this form.")
 
-    x, top, box_width, box_height = target["box"]
-    inner_width = max(1, box_width - 12)
-    inner_height = max(1, box_height - 10)
-    scale = min(inner_width / max(1, image_width), inner_height / max(1, image_height))
-    draw_width, draw_height = image_width * scale, image_height * scale
-    draw_x = x + (box_width - draw_width) / 2
-    draw_y = page_height - top - box_height + (box_height - draw_height) / 2
-    overlay.drawImage(
-        ImageReader(io.BytesIO(signature_bytes)),
-        draw_x,
-        draw_y,
-        width=draw_width,
-        height=draw_height,
-        mask="auto",
-    )
+    signer_values: dict[str, dict[str, str]] = {}
+    if payload.clientSignatures:
+        by_key = {item["key"]: item for item in layout}
+        supplied: dict[str, ClientSignatureInput] = {}
+        for item in payload.clientSignatures:
+            if item.key not in by_key:
+                raise HTTPException(status_code=400, detail="This form contains an unknown signer.")
+            if item.key in supplied:
+                raise HTTPException(status_code=400, detail="A signer was submitted more than once.")
+            supplied[item.key] = item
 
-    signed_at = str(signing.get("clientSignedAt") or "")
-    try:
-        signed_date = datetime.fromisoformat(signed_at.replace("Z", "+00:00"))
-        date_text = signed_date.strftime("%d / %m / %Y")
-        date_x, date_top, _date_width, date_height = target["date"]
-        overlay.setFillColorRGB(0.06, 0.18, 0.32)
-        overlay.setFont("Helvetica", 7.5)
-        overlay.drawString(date_x + 4, page_height - date_top - date_height + 4.5, date_text)
-    except (TypeError, ValueError):
-        pass
+        for item in layout:
+            signer = supplied.get(item["key"])
+            name = str(signer.name or "").strip()[:120] if signer else ""
+            signature = str(signer.signature or "").strip() if signer else ""
+            active = bool(item.get("required") or name or signature)
+            if not active:
+                continue
+            if not name:
+                raise HTTPException(status_code=400, detail=f"Enter the name for {item['label']}.")
+            if not signature:
+                raise HTTPException(status_code=400, detail=f"Add the signature for {item['label']}.")
+            if not signer or not signer.confirmed:
+                raise HTTPException(status_code=400, detail=f"Confirm the signature for {item['label']}.")
+            signer_values[item["key"]] = {
+                "name": name,
+                "signature": _normalize_signature(signature, f"{item['label']} signature"),
+                "signedAt": now.isoformat(),
+            }
+    else:
+        if not payload.clientConfirmed:
+            raise HTTPException(status_code=400, detail="Confirm the client signature declaration before submitting this form.")
+        primary = next((item for item in layout if item.get("required")), layout[0])
+        client_name = str(payload.clientName or "").strip()[:120]
+        if not client_name:
+            raise HTTPException(status_code=400, detail="Enter the client's full name before signing.")
+        signer_values[primary["key"]] = {
+            "name": client_name,
+            "signature": _normalize_signature(payload.clientSignature, f"{primary['label']} signature"),
+            "signedAt": now.isoformat(),
+        }
 
-    overlay.save()
-    overlay_bytes.seek(0)
-    page.merge_page(PdfReader(overlay_bytes).pages[0])
+    primary = next((item for item in layout if item.get("required")), layout[0])
+    primary_signature = signer_values.get(primary["key"])
+    if not primary_signature:
+        raise HTTPException(status_code=400, detail=f"Add the signature for {primary['label']}.")
+    return {
+        "clientSignature": primary_signature["signature"],
+        "clientName": primary_signature["name"],
+        "clientSignedAt": now.isoformat(),
+        "clientSignatures": signer_values,
+    }
+
+
+def _overlay_client_signatures(reader: PdfReader, form_type: str, signing: dict) -> None:
+    targets = SIGNATURE_LAYOUTS.get(form_type, [])
+    signer_values = signing.get("clientSignatures") or {}
+    overlays: dict[int, tuple[io.BytesIO, Any]] = {}
+    for index, target in enumerate(targets):
+        signer = signer_values.get(target["key"], {})
+        signature_b64 = signer.get("signature") if isinstance(signer, dict) else None
+        if not signature_b64 and index == 0:
+            signature_b64 = signing.get("clientSignature")
+            signer = {"signedAt": signing.get("clientSignedAt")}
+        if not signature_b64:
+            continue
+
+        page_number = target["page"]
+        page = reader.pages[page_number]
+        page_width = float(page.mediabox.width)
+        page_height = float(page.mediabox.height)
+        if page_number not in overlays:
+            overlay_bytes = io.BytesIO()
+            overlays[page_number] = (overlay_bytes, canvas.Canvas(overlay_bytes, pagesize=(page_width, page_height)))
+        _overlay_bytes, overlay = overlays[page_number]
+
+        signature_bytes = base64.b64decode(signature_b64, validate=True)
+        with Image.open(io.BytesIO(signature_bytes)) as signature_image:
+            image_width, image_height = signature_image.size
+
+        x, top, box_width, box_height = target["box"]
+        inner_width = max(1, box_width - 12)
+        inner_height = max(1, box_height - 10)
+        scale = min(inner_width / max(1, image_width), inner_height / max(1, image_height))
+        draw_width, draw_height = image_width * scale, image_height * scale
+        draw_x = x + (box_width - draw_width) / 2
+        draw_y = page_height - top - box_height + (box_height - draw_height) / 2
+        overlay.drawImage(
+            ImageReader(io.BytesIO(signature_bytes)),
+            draw_x,
+            draw_y,
+            width=draw_width,
+            height=draw_height,
+            mask="auto",
+        )
+
+        signed_at = str((signer or {}).get("signedAt") or signing.get("clientSignedAt") or "")
+        try:
+            signed_date = datetime.fromisoformat(signed_at.replace("Z", "+00:00"))
+            date_text = signed_date.strftime("%d / %m / %Y")
+            if target.get("date"):
+                date_x, date_top, _date_width, date_height = target["date"]
+                overlay.setFillColorRGB(0.06, 0.18, 0.32)
+                overlay.setFont("Helvetica", 7.5)
+                overlay.drawString(date_x + 4, page_height - date_top - date_height + 4.5, date_text)
+        except (TypeError, ValueError):
+            pass
+
+    for page_number, (overlay_bytes, overlay) in overlays.items():
+        overlay.save()
+        overlay_bytes.seek(0)
+        reader.pages[page_number].merge_page(PdfReader(overlay_bytes).pages[0])
 
 
 def _signed_pdf(pdf_bytes: bytes, form_type: str, signing: dict | None):
@@ -281,7 +410,7 @@ def _signed_pdf(pdf_bytes: bytes, form_type: str, signing: dict | None):
         return pdf_bytes
     try:
         reader = PdfReader(io.BytesIO(pdf_bytes))
-        _overlay_client_signature(reader, form_type, signing)
+        _overlay_client_signatures(reader, form_type, signing)
         writer = PdfWriter()
         writer.append_pages_from_reader(reader)
         output = io.BytesIO()
@@ -377,7 +506,7 @@ def get_public_signing(response: Response, authorization: str | None = Header(de
     response.headers["Cache-Control"] = "no-store, private"
     record = _public_signing(authorization)
     form = FORM_CATALOG[record["formType"]]
-    return {"formType": record["formType"], "title": form["title"], "description": form["description"], "status": "open", "clientName": record.get("clientName") or "Client", "answers": _decrypt_answers(record.get("answersEncrypted", "")), "expiresAt": _iso(record.get("expiresAt"))}
+    return {"formType": record["formType"], "title": form["title"], "description": form["description"], "status": "open", "clientName": record.get("clientName") or "Client", "answers": _decrypt_answers(record.get("answersEncrypted", "")), "signatureFields": _public_signature_fields(record["formType"]), "expiresAt": _iso(record.get("expiresAt"))}
 
 
 @router.put("/public/{form_type}")
@@ -391,13 +520,8 @@ def save_public_signing(form_type: str, payload: CompleteClientForm, response: R
     now = _now()
     fields = {"answersEncrypted": _encrypt_answers(payload.answers), "answerCount": _answer_count(payload.answers), "updatedAt": now}
     if payload.complete:
-        if not payload.clientConfirmed:
-            raise HTTPException(status_code=400, detail="Confirm the client signature declaration before submitting this form.")
-        client_name = str(payload.clientName or "").strip()[:120]
-        if not client_name:
-            raise HTTPException(status_code=400, detail="Enter the client's full name before signing.")
-        signatures = {"clientSignature": _normalize_signature(payload.clientSignature, "Client signature"), "clientName": client_name, "clientSignedAt": now.isoformat()}
-        fields.update({"status": "pending_owner", "submittedAt": now, "clientSignedAt": now, "clientSignerName": client_name, "signaturesEncrypted": _encrypt_answers(signatures)})
+        signatures = _collect_client_signatures(form_type, payload, now)
+        fields.update({"status": "pending_owner", "submittedAt": now, "clientSignedAt": now, "clientSignerName": signatures["clientName"], "signaturesEncrypted": _encrypt_answers(signatures)})
     result = db.impFormSignings.update_one({"_id": record["_id"], "status": "open", "expiresAt": {"$gt": now}}, {"$set": fields})
     if result.modified_count != 1:
         raise HTTPException(status_code=410, detail="This signing link has expired or has already been submitted.")
