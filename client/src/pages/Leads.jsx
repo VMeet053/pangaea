@@ -270,7 +270,10 @@ export default function Leads() {
   }, [activeTab, traOnly]);
 
   useEffect(() => {
-    const handleClickOutside = () => setOpenMenuId(null);
+    const handleClickOutside = (event) => {
+      if (event.target instanceof Element && event.target.closest('[data-lead-actions-menu]')) return;
+      setOpenMenuId(null);
+    };
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
@@ -691,7 +694,7 @@ export default function Leads() {
                     <AssignedUserAvatar key={lead.ownerId || 'unassigned'} lead={lead} />
 
                     {/* Dot menu */}
-                    <div className="relative">
+                    <div className="relative" data-lead-actions-menu>
                       <button
                         type="button"
                         aria-label={`Lead actions for ${lead.fullName || lead.leadCode || 'lead'}`}
