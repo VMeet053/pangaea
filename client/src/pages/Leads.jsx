@@ -356,13 +356,25 @@ export default function Leads() {
         params: { module: traOnly ? 'tra' : 'leads' },
         headers: { 'X-Active-Branch': '' },
       }),
-      axios.get('/api/meta/branches', { headers: { 'X-Active-Branch': '' } }),
+      axios.get('/api/meta/branches', {
+        params: { scope: 'lead-transfer' },
+        headers: { 'X-Active-Branch': '' },
+      }),
     ]);
     const errors = [];
     if (usersResult.status === 'fulfilled') setTransferUsers(Array.isArray(usersResult.value.data) ? usersResult.value.data : []);
     else errors.push(usersResult.reason?.response?.data?.detail || 'Could not load users.');
-    if (branchesResult.status === 'fulfilled') setTransferBranches(Array.isArray(branchesResult.value.data) ? branchesResult.value.data : []);
-    else errors.push(branchesResult.reason?.response?.data?.detail || 'Could not load branches.');
+    if (branchesResult.status === 'fulfilled') {
+      const branches = Array.isArray(branchesResult.value.data) ? branchesResult.value.data : [];
+      setTransferBranches(branches);
+      setTransferTarget(current => ({
+        ...current,
+        branchId: branches.some(branch => String(branch._id) === String(current.branchId) && branch.canReceiveLeadTransfer !== false)
+          ? current.branchId
+          : '',
+        userId: '',
+      }));
+    } else errors.push(branchesResult.reason?.response?.data?.detail || 'Could not load branches.');
     setTransferOptionsError(errors.join(' '));
     setTransferOptionsLoading(false);
   };
@@ -778,8 +790,9 @@ export default function Leads() {
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Destination branch</label>
                 <select value={transferTarget.branchId} onChange={(event) => setTransferTarget({ branchId: event.target.value, userId: '' })} required className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-sky-500 focus:ring-sky-500">
                   <option value="">{transferOptionsLoading ? 'Loading branches…' : transferBranches.length ? 'Select branch' : 'No branches available'}</option>
-                  {transferBranches.map(branch => <option key={branch._id} value={branch._id}>{branch.name}{branch.city ? ` (${branch.city})` : ''}</option>)}
+                  {transferBranches.map(branch => <option key={branch._id} value={branch._id} disabled={branch.canReceiveLeadTransfer === false}>{branch.name}{branch.city ? ` (${branch.city})` : ''}</option>)}
                 </select>
+                <p className="mt-1.5 text-xs text-slate-400">All branches are listed; destinations outside your transfer access are disabled.</p>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Assign to user</label>

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 from utils.db import db
 from middleware.auth import get_current_user
+from utils.permissions import user_has_permission
 from models.schemas import BranchCreate
 from utils.trash import archive_record
 
@@ -24,10 +25,46 @@ def _serialize_branch(branch: dict) -> dict:
     return branch
 
 
+def _can_transfer_to_branch(current_user: dict, branch: dict) -> bool:
+    role = current_user.get("role")
+    if role in ("CEO", "MASTER_ADMIN"):
+        return True
+
+    assigned_ids = current_user.get("assignedBranchIds") or []
+    if not assigned_ids and current_user.get("branchId"):
+        assigned_ids = [current_user["branchId"]]
+    assigned_ids = {str(value) for value in assigned_ids if value}
+    branch_id = str(branch.get("_id") or "")
+
+    if role == "DIRECTOR":
+        if assigned_ids:
+            return branch_id in assigned_ids
+        return str(branch.get("country") or "").strip().casefold() == str(current_user.get("country") or "").strip().casefold()
+    if assigned_ids:
+        return branch_id in assigned_ids
+    if current_user.get("accessRoleId") and current_user.get("country"):
+        return str(branch.get("country") or "").strip().casefold() == str(current_user.get("country") or "").strip().casefold()
+    return True
+
+
 @router.get("")
-def get_branches(current_user=Depends(get_current_user)):
+def get_branches(scope: str = "", current_user=Depends(get_current_user)):
     """Returns branches scoped to the user's role."""
     role = current_user["role"]
+
+    if scope == "lead-transfer":
+        if not user_has_permission(current_user, "leads", "edit"):
+            raise HTTPException(status_code=403, detail="Lead edit permission is required to transfer leads.")
+        cursor = db.branches.find({"isDeleted": {"$ne": True}}).sort([("country", 1), ("name", 1)])
+        return [
+            {
+                **_serialize_branch(branch),
+                "canReceiveLeadTransfer": _can_transfer_to_branch(current_user, branch),
+            }
+            for branch in cursor
+        ]
+    if scope:
+        raise HTTPException(status_code=400, detail="Unknown branch list scope.")
 
     if role in ("CEO", "MASTER_ADMIN"):
         cursor = db.branches.find({"isDeleted": {"$ne": True}}).sort([("country", 1), ("name", 1)])
