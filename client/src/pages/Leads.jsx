@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Trash2, MoreVertical, Users, User, Download, Phone, Mail, Calendar, ChevronLeft, ChevronRight, Edit, ArrowRightLeft, X } from 'lucide-react';
+import { Plus, Search, Trash2, MoreVertical, Users, User, Download, Phone, Mail, Calendar, ChevronLeft, ChevronRight, Edit, ArrowRightLeft, FileText, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuth } from '../lib/AuthContext';
 import FollowUpModal from '../components/FollowUpModal';
