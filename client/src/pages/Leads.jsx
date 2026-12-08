@@ -246,10 +246,15 @@ export default function Leads() {
   const canRemindModule = hasPermission(permissionModule, 'reminder');
   const canCreateModule = hasPermission(permissionModule, 'entry');
   const navigate = useNavigate();
-  const transferBranchUsers = transferUsers.filter(person => person.isActive !== false && (
-    String(person.branchId || '') === String(transferTarget.branchId || '')
-    || (person.branchIds || []).some(branchId => String(branchId) === String(transferTarget.branchId || ''))
-  ));
+  const activeTransferUsers = transferUsers.filter(person => person.isActive !== false);
+  const canTransferToUserInBranch = person => {
+    if (!transferTarget.branchId) return false;
+    const branchIds = (Array.isArray(person.branchIds) ? person.branchIds : [])
+      .map(branchId => String(branchId || '')).filter(Boolean);
+    if (!branchIds.length && person.branchId) branchIds.push(String(person.branchId));
+    return !branchIds.length || branchIds.includes(String(transferTarget.branchId));
+  };
+  const transferBranchUsers = activeTransferUsers.filter(canTransferToUserInBranch);
 
   useEffect(() => {
     if (statusParam !== null) {
@@ -780,7 +785,7 @@ export default function Leads() {
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Assign to user</label>
                 <select value={transferTarget.userId} onChange={(event) => setTransferTarget(current => ({ ...current, userId: event.target.value }))} required disabled={!transferTarget.branchId} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-sky-500 focus:ring-sky-500 disabled:bg-slate-100">
                   <option value="">{!transferTarget.branchId ? 'Select branch first' : transferOptionsLoading ? 'Loading users…' : transferBranchUsers.length ? 'Select user' : 'No active users in this branch'}</option>
-                  {transferBranchUsers.map(person => <option key={person._id} value={person._id}>{person.name || person.email}</option>)}
+                  {activeTransferUsers.map(person => <option key={person._id} value={person._id} disabled={!canTransferToUserInBranch(person)}>{person.name || person.email}</option>)}
                 </select>
               </div>
               {transferOptionsError && <p role="alert" className="text-sm text-red-600">{transferOptionsError}</p>}
