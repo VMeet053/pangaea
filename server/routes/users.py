@@ -62,8 +62,10 @@ def _serialize(user: dict, include_profile_photo: bool = False) -> dict:
     for field in ("branchId", "activeBranchId", "assignedBranchId", "accessRoleId", "createdBy"):
         if user.get(field):
             user[field] = str(user[field])
-    if user.get("assignedBranchIds"):
-        user["assignedBranchIds"] = [str(branch_id) for branch_id in user["assignedBranchIds"]]
+    for field in ("branchIds", "assignedBranchIds"):
+        branch_ids = user.get(field)
+        if isinstance(branch_ids, (list, tuple, set)):
+            user[field] = [str(branch_id) for branch_id in branch_ids if branch_id]
     return user
 
 
