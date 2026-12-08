@@ -29,8 +29,8 @@ def get_branches(current_user=Depends(get_current_user)):
     """Returns branches scoped to the user's role."""
     role = current_user["role"]
 
-    if role == "CEO":
-        cursor = db.branches.find().sort("country", 1)
+    if role in ("CEO", "MASTER_ADMIN"):
+        cursor = db.branches.find({"isDeleted": {"$ne": True}}).sort([("country", 1), ("name", 1)])
     elif current_user.get("assignedBranchIds"):
         assigned_ids = []
         for value in current_user["assignedBranchIds"]:

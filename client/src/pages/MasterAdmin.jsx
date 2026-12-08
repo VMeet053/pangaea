@@ -86,6 +86,20 @@ export default function MasterAdmin() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
+  const refreshBranches = useCallback(async () => {
+    try {
+      const { data } = await axios.get('/api/meta/branches');
+      setBranches(Array.isArray(data) ? data : []);
+    } catch {
+      // Keep the current branch options if a background refresh is unavailable.
+    }
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('focus', refreshBranches);
+    return () => window.removeEventListener('focus', refreshBranches);
+  }, [refreshBranches]);
+
   const closeSelectedUser = () => {
     setSelectedUser(null);
     setSelectedAccountId('');
