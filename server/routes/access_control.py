@@ -406,8 +406,10 @@ def delete_access_user(user_id: str, current_user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="User not found.")
     if target_id == current_user["_id"]:
         raise HTTPException(status_code=400, detail="You cannot delete your own login.")
-    if target.get("role") in {"CEO", "MASTER_ADMIN"} or target.get("systemRole") == "MASTER_ADMIN":
-        raise HTTPException(status_code=403, detail="System administrator accounts cannot be deleted here.")
+    if target.get("role") == "CEO" or target.get("systemRole") == "CEO":
+        raise HTTPException(status_code=403, detail="The CEO account cannot be deleted here.")
+    if (target.get("role") == "MASTER_ADMIN" or target.get("systemRole") == "MASTER_ADMIN") and not is_separate_master_admin(current_user):
+        raise HTTPException(status_code=403, detail="Only a Master Admin can delete another Master Admin login.")
 
     db.users.delete_one({"_id": target_id})
     # Remove only a role template explicitly owned by this user; shared templates remain intact.
