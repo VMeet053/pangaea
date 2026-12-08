@@ -101,10 +101,13 @@ const isAssessmentServiceType = value => {
   return normalized.startsWith('tra') || normalized.includes('skillassessment');
 };
 const isTraLead = lead => isTraService(lead)
-  || (lead?.services || []).some(service => typeof service === 'object' && isTraService(service));
+  || (Array.isArray(lead?.services) ? lead.services : []).some(service => typeof service === 'object' && isTraService(service));
 
-const getRelatedServiceOptions = relatedLeads => relatedLeads.flatMap(relatedLead => {
-  const serviceRows = (relatedLead.services || []).filter(service => service && (typeof service === 'object' || typeof service === 'string'));
+const getRelatedServiceOptions = relatedLeads => (Array.isArray(relatedLeads) ? relatedLeads : [])
+  .filter(relatedLead => relatedLead && typeof relatedLead === 'object')
+  .flatMap(relatedLead => {
+  const serviceRows = (Array.isArray(relatedLead.services) ? relatedLead.services : [])
+    .filter(service => service && (typeof service === 'object' || typeof service === 'string'));
   const leadId = relatedLead.id || relatedLead._id;
   const mapService = (service, serviceIndex) => {
     const serviceRow = typeof service === 'string' ? { serviceType: service } : service;
@@ -4137,7 +4140,7 @@ export default function LeadDetail() {
                     <option value="">{loadingUsers ? 'Loading users...' : usersList.length ? 'Select User' : 'No active users available'}</option>
                     {usersList.map((usr) => (
                       <option key={usr._id} value={usr._id}>
-                        {usr.name || usr.email || 'User'} · {usr.role || usr.systemRole || 'User'}
+                        {usr.name || usr.email || 'User'}
                       </option>
                     ))}
                   </select>

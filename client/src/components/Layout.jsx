@@ -368,6 +368,7 @@ export default function Layout() {
       name: 'HR Management',
       path: '/hr',
       icon: HeartHandshake,
+      module: 'hr',
       roles: ['CEO', 'DIRECTOR', 'HR'],
     },
     {

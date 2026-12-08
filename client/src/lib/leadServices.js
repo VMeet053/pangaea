@@ -51,7 +51,7 @@ const formatServiceLabel = (service, fallback = {}) => {
 };
 
 export const isTraLead = lead => isTraAssessmentBody(lead?.skillsAssessmentBody || lead?.assessmentBody)
-  || (lead?.services || []).some(service => typeof service === 'object'
+  || (Array.isArray(lead?.services) ? lead.services : []).some(service => typeof service === 'object'
     && isTraAssessmentBody(service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment));
 
 export const getLeadServiceLabel = lead => {

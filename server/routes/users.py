@@ -219,8 +219,10 @@ def list_users(current_user=Depends(get_current_user)):
         return [condition for value in values for condition in branch_conditions(value)]
 
     if role == "CEO":
-        active_branch_id = current_user.get("activeBranchId")
-        query = {"$or": branch_conditions(active_branch_id)} if active_branch_id else {}
+        # CEO-level user pickers (service assignment, team access, etc.) must
+        # include users across branches. Branch-specific operations apply their
+        # own branch membership filter after loading this list.
+        query = {}
     elif role == "DIRECTOR" and branch_ids:
         query = {"$or": [*conditions_for_branches(branch_ids), {"_id": user_id}]}
     elif role == "DIRECTOR":

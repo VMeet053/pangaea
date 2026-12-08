@@ -676,13 +676,19 @@ export default function Leads() {
                     {/* Dot menu */}
                     <div className="relative">
                       <button
-                        onClick={() => setOpenMenuId(openMenuId === lead._id ? null : lead._id)}
+                        type="button"
+                        aria-label={`Lead actions for ${lead.fullName || lead.leadCode || 'lead'}`}
+                        aria-expanded={openMenuId === lead._id}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpenMenuId(current => current === lead._id ? null : lead._id);
+                        }}
                         className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
                       >
                         <MoreVertical className="w-4 h-4" />
                       </button>
                       {openMenuId === lead._id && (
-                        <div className="absolute right-0 bottom-full xl:bottom-auto xl:top-full mt-1 mb-1 xl:mb-0 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-50">
+                        <div onClick={(event) => event.stopPropagation()} className="absolute right-0 bottom-full xl:bottom-auto xl:top-full mt-1 mb-1 xl:mb-0 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-50">
                         {canEditModule && <button onClick={() => { navigate(`/leads/${lead._id}/edit`); setOpenMenuId(null); }} className="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-sky-50 flex items-center">
                           <Edit className="w-3.5 h-3.5 mr-2 text-sky-600" /> Edit Lead
                         </button>}
@@ -774,7 +780,7 @@ export default function Leads() {
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Assign to user</label>
                 <select value={transferTarget.userId} onChange={(event) => setTransferTarget(current => ({ ...current, userId: event.target.value }))} required disabled={!transferTarget.branchId} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-sky-500 focus:ring-sky-500 disabled:bg-slate-100">
                   <option value="">{!transferTarget.branchId ? 'Select branch first' : transferOptionsLoading ? 'Loading users…' : transferBranchUsers.length ? 'Select user' : 'No active users in this branch'}</option>
-                  {transferBranchUsers.map(person => <option key={person._id} value={person._id}>{person.name || person.email} ({person.role})</option>)}
+                  {transferBranchUsers.map(person => <option key={person._id} value={person._id}>{person.name || person.email}</option>)}
                 </select>
               </div>
               {transferOptionsError && <p role="alert" className="text-sm text-red-600">{transferOptionsError}</p>}
