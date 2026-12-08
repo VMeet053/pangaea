@@ -6,6 +6,7 @@
   --bg: #f0f9ff;
   --card: #ffffff;
   --ink: #0c4a6e;
+  font-size: clamp(16px, 0.55vw, 22px);
   color-scheme: light;
   text-size-adjust: 100%;
   -webkit-text-size-adjust: 100%;
@@ -105,6 +106,14 @@ textarea:focus-visible {
   -webkit-overflow-scrolling: touch;
 }
 
+.layout-content :where(div, section):has(> table) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
 .layout-content :is(td, th, dd) {
   overflow-wrap: anywhere;
 }
@@ -155,6 +164,16 @@ textarea:focus-visible {
 
   .layout-content :is(input, select, textarea) {
     font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  button,
+  a[role='button'],
+  select,
+  input[type='checkbox'],
+  input[type='radio'] {
+    touch-action: manipulation;
   }
 }
 
