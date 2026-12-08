@@ -700,6 +700,9 @@
    a narrow max-width wrapper. Keep a small, consistent gutter at the edges. */
 .layout-content > :is(div, main, section, article):not([role='dialog']) {
   width: 100%;
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
   min-width: 0;
 }
 
