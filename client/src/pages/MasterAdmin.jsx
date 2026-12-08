@@ -109,6 +109,7 @@ export default function MasterAdmin() {
   const selectedRole = availableRoles.find(role => role._id === accountForm.roleId);
   const editingBuiltinRole = roles.some(role => role._id === editingRoleId && role.isBuiltin);
   const selectedRoleUser = users.find(person => person._id === selectedRoleUserId);
+  const usersForIndividualAccess = users.filter(person => person.role !== 'CEO' && person.role !== 'MASTER_ADMIN' && person.systemRole !== 'MASTER_ADMIN');
   const needsBranch = !accountForm.masterAdmin && accountForm.roleId !== FULL_ACCESS_ROLE_ID && Boolean(selectedRole);
   const canCreateMasterAdmin = user?.systemRole === 'MASTER_ADMIN';
   const canManageMasterAdmins = user?.systemRole === 'MASTER_ADMIN';
@@ -402,7 +403,7 @@ export default function MasterAdmin() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {editorMode === 'user' ? <>
-            <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Select user</span><select value={selectedRoleUserId} onChange={event => selectUserRole(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"><option value="">Choose a user</option>{users.filter(person => person.isActive !== false && person.role !== 'CEO' && person.role !== 'MASTER_ADMIN' && person.systemRole !== 'MASTER_ADMIN').map(person => <option key={person._id} value={person._id}>{person.name || 'Unnamed user'} · {person.email}</option>)}</select></label>
+            <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Select user</span><select value={selectedRoleUserId} onChange={event => selectUserRole(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"><option value="">{usersForIndividualAccess.length ? 'Choose a user' : 'No user accounts available'}</option>{usersForIndividualAccess.map(person => <option key={person._id} value={person._id}>{person.name || 'Unnamed user'} · {person.email}{person.isActive === false ? ' · Disabled' : ''}</option>)}</select></label>
             <label className="space-y-1.5 text-sm font-medium text-slate-700"><span>Main role</span><input readOnly value={selectedRoleUser ? selectedRoleUser.accessRoleName || selectedRoleUser.roleName || formatRole(selectedRoleUser.role) : 'Select a user first'} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-600 outline-none" /></label>
           </> : <>
             <label className="space-y-1.5 text-sm font-medium text-slate-700 sm:col-span-2"><span>Main role name</span><input required minLength={2} maxLength={60} readOnly={editingBuiltinRole} value={roleForm.name} onChange={event => setRoleForm(current => ({ ...current, name: event.target.value }))} placeholder="e.g. Admissions Officer" className="w-full rounded-lg border border-slate-300 px-3 py-2.5 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 read-only:bg-slate-50" /><span className="block text-xs font-normal text-slate-500">This is the role name shown when assigning access to a login.</span></label>
