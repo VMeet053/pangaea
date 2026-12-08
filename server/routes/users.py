@@ -200,6 +200,9 @@ def list_users(current_user=Depends(get_current_user)):
     role = current_user["role"]
     branch_id = current_user.get("branchId")
     user_id = current_user["_id"]
+    branch_ids = current_user.get("assignedBranchIds") or ([branch_id] if branch_id else [])
+    if not isinstance(branch_ids, (list, tuple, set)):
+        branch_ids = [branch_id] if branch_id else []
 
     def branch_conditions(value):
         values = [str(value)]
@@ -212,27 +215,30 @@ def list_users(current_user=Depends(get_current_user)):
             {"branchIds": {"$in": values}},
         ]
 
+    def conditions_for_branches(values):
+        return [condition for value in values for condition in branch_conditions(value)]
+
     if role == "CEO":
         active_branch_id = current_user.get("activeBranchId")
         query = {"$or": branch_conditions(active_branch_id)} if active_branch_id else {}
-    elif role == "DIRECTOR" and branch_id:
-        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
+    elif role == "DIRECTOR" and branch_ids:
+        query = {"$or": [*conditions_for_branches(branch_ids), {"_id": user_id}]}
     elif role == "DIRECTOR":
         # Preserve the legacy director fallback, including profiles without a
         # country value.
         query = {"$or": [{"country": current_user.get("country")}, {"_id": user_id}]}
-    elif role == "HR" and branch_id:
-        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
+    elif role == "HR" and branch_ids:
+        query = {"$or": [*conditions_for_branches(branch_ids), {"_id": user_id}]}
     elif role == "HR" and current_user.get("country"):
         query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     elif role == "HR":
         query = {}
-    elif role in ("BRANCH_ADMIN", "ADMIN") and branch_id:
-        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
+    elif role in ("BRANCH_ADMIN", "ADMIN") and branch_ids:
+        query = {"$or": [*conditions_for_branches(branch_ids), {"_id": user_id}]}
     elif role in ("BRANCH_ADMIN", "ADMIN"):
         return [_serialize(current_user)]
-    elif branch_id:
-        query = {"$or": [*branch_conditions(branch_id), {"_id": user_id}]}
+    elif branch_ids:
+        query = {"$or": [*conditions_for_branches(branch_ids), {"_id": user_id}]}
     elif current_user.get("country"):
         query = {"$or": [{"country": current_user["country"]}, {"_id": user_id}]}
     else:
@@ -262,6 +268,8 @@ def list_assignable_users_for_lead(lead_id: str, current_user=Depends(get_curren
             "email": user.get("email") or "",
             "role": user.get("accessRoleName") or user.get("roleName") or user.get("role") or "User",
             "isActive": user.get("isActive", True),
+            "branchId": str(user["branchId"]) if user.get("branchId") else "",
+            "branchIds": [str(value) for value in (user.get("branchIds") or ([user["branchId"]] if user.get("branchId") else []))],
         }
         for user in users
         if user.get("isActive", True) is not False

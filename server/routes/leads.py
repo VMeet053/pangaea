@@ -2847,23 +2847,31 @@ def transfer_single_lead(
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
     destination_user = db.users.find_one({"_id": destination_user_id, "isActive": {"$ne": False}})
-    destination_branch = db.branches.find_one({"_id": destination_branch_id})
+    destination_branch = db.branches.find_one({"_id": destination_branch_id, "isDeleted": {"$ne": True}})
     if not destination_user:
         raise HTTPException(status_code=404, detail="Active destination user not found")
     if not destination_branch:
         raise HTTPException(status_code=404, detail="Destination branch not found")
 
     if current_user["role"] == "DIRECTOR":
-        assigned_branch_id = current_user.get("branchId")
-        if assigned_branch_id:
-            if str(lead.get("branchId")) != str(assigned_branch_id):
+        assigned_branch_ids = current_user.get("assignedBranchIds") or ([current_user.get("branchId")] if current_user.get("branchId") else [])
+        if assigned_branch_ids:
+            allowed_branch_ids = {str(branch_id) for branch_id in assigned_branch_ids}
+            if str(lead.get("branchId")) not in allowed_branch_ids:
                 raise HTTPException(status_code=403, detail="You can only transfer leads in your assigned branch")
-            if str(destination_branch_id) != str(assigned_branch_id):
-                raise HTTPException(status_code=403, detail="Directors can only transfer leads within their assigned branch")
+            if str(destination_branch_id) not in allowed_branch_ids:
+                raise HTTPException(status_code=403, detail="Directors can only transfer leads within their assigned branches")
         elif destination_branch.get("country") != current_user.get("country"):
             raise HTTPException(status_code=403, detail="Directors can only transfer leads within their country")
+    elif current_user["role"] != "CEO":
+        assigned_branch_ids = current_user.get("assignedBranchIds") or ([current_user.get("branchId")] if current_user.get("branchId") else [])
+        if assigned_branch_ids and str(destination_branch_id) not in {str(branch_id) for branch_id in assigned_branch_ids}:
+            raise HTTPException(status_code=403, detail="You can only transfer leads to your assigned branches")
+        if not assigned_branch_ids and current_user.get("accessRoleId") and current_user.get("country") and destination_branch.get("country") != current_user.get("country"):
+            raise HTTPException(status_code=403, detail="You can only transfer leads within your assigned country")
 
-    if destination_user.get("branchId") and str(destination_user["branchId"]) != str(destination_branch_id):
+    destination_user_branch_ids = destination_user.get("branchIds") or ([destination_user.get("branchId")] if destination_user.get("branchId") else [])
+    if destination_user_branch_ids and str(destination_branch_id) not in {str(branch_id) for branch_id in destination_user_branch_ids}:
         raise HTTPException(status_code=400, detail="Destination user is not assigned to the selected branch")
 
     db.leads.update_one(

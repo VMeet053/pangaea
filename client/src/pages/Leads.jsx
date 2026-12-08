@@ -216,6 +216,8 @@ export default function Leads() {
   const [transferLead, setTransferLead] = useState(null);
   const [transferUsers, setTransferUsers] = useState([]);
   const [transferBranches, setTransferBranches] = useState([]);
+  const [transferOptionsLoading, setTransferOptionsLoading] = useState(false);
+  const [transferOptionsError, setTransferOptionsError] = useState('');
   const [transferTarget, setTransferTarget] = useState({ userId: '', branchId: '' });
   const [transferring, setTransferring] = useState(false);
   const [emailSendingId, setEmailSendingId] = useState(null);
@@ -244,6 +246,10 @@ export default function Leads() {
   const canRemindModule = hasPermission(permissionModule, 'reminder');
   const canCreateModule = hasPermission(permissionModule, 'entry');
   const navigate = useNavigate();
+  const transferBranchUsers = transferUsers.filter(person => person.isActive !== false && (
+    String(person.branchId || '') === String(transferTarget.branchId || '')
+    || (person.branchIds || []).some(branchId => String(branchId) === String(transferTarget.branchId || ''))
+  ));
 
   useEffect(() => {
     if (statusParam !== null) {
@@ -263,17 +269,6 @@ export default function Leads() {
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
-
-  useEffect(() => {
-    if (!isCEO && !isDirector) return;
-    Promise.all([
-      axios.get('/api/users'),
-      axios.get('/api/meta/branches'),
-    ]).then(([usersResponse, branchesResponse]) => {
-      setTransferUsers(usersResponse.data || []);
-      setTransferBranches(branchesResponse.data || []);
-    }).catch(console.error);
-  }, [isCEO, isDirector]);
 
   const fetchLeads = async (scope) => {
     setLoading(true);
@@ -346,9 +341,25 @@ export default function Leads() {
     }
   };
 
-  const openQuickTransfer = (lead) => {
+  const openQuickTransfer = async (lead) => {
     setTransferLead(lead);
     setTransferTarget({ userId: '', branchId: lead.branchId || '' });
+    setTransferOptionsError('');
+    setTransferOptionsLoading(true);
+    const [usersResult, branchesResult] = await Promise.allSettled([
+      axios.get(`/api/users/assignable/lead/${encodeURIComponent(lead._id)}`, {
+        params: { module: traOnly ? 'tra' : 'leads' },
+        headers: { 'X-Active-Branch': '' },
+      }),
+      axios.get('/api/meta/branches', { headers: { 'X-Active-Branch': '' } }),
+    ]);
+    const errors = [];
+    if (usersResult.status === 'fulfilled') setTransferUsers(Array.isArray(usersResult.value.data) ? usersResult.value.data : []);
+    else errors.push(usersResult.reason?.response?.data?.detail || 'Could not load users.');
+    if (branchesResult.status === 'fulfilled') setTransferBranches(Array.isArray(branchesResult.value.data) ? branchesResult.value.data : []);
+    else errors.push(branchesResult.reason?.response?.data?.detail || 'Could not load branches.');
+    setTransferOptionsError(errors.join(' '));
+    setTransferOptionsLoading(false);
   };
 
   const handleQuickTransfer = async (event) => {
@@ -755,17 +766,18 @@ export default function Leads() {
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Destination branch</label>
                 <select value={transferTarget.branchId} onChange={(event) => setTransferTarget({ branchId: event.target.value, userId: '' })} required className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-sky-500 focus:ring-sky-500">
-                  <option value="">Select branch</option>
+                  <option value="">{transferOptionsLoading ? 'Loading branches…' : transferBranches.length ? 'Select branch' : 'No branches available'}</option>
                   {transferBranches.map(branch => <option key={branch._id} value={branch._id}>{branch.name}{branch.city ? ` (${branch.city})` : ''}</option>)}
                 </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Assign to user</label>
                 <select value={transferTarget.userId} onChange={(event) => setTransferTarget(current => ({ ...current, userId: event.target.value }))} required disabled={!transferTarget.branchId} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-sky-500 focus:ring-sky-500 disabled:bg-slate-100">
-                  <option value="">Select user</option>
-                  {transferUsers.filter(person => String(person.branchId || '') === String(transferTarget.branchId)).map(person => <option key={person._id} value={person._id}>{person.name} ({person.role})</option>)}
+                  <option value="">{!transferTarget.branchId ? 'Select branch first' : transferOptionsLoading ? 'Loading users…' : transferBranchUsers.length ? 'Select user' : 'No active users in this branch'}</option>
+                  {transferBranchUsers.map(person => <option key={person._id} value={person._id}>{person.name || person.email} ({person.role})</option>)}
                 </select>
               </div>
+              {transferOptionsError && <p role="alert" className="text-sm text-red-600">{transferOptionsError}</p>}
             </div>
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setTransferLead(null)} disabled={transferring} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
