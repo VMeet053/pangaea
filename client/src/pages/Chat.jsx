@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import { ArrowLeft, Download, FileText, MessageCircle, Paperclip, Search, Send, Users, X } from 'lucide-react';
+import { ArrowLeft, Download, FileText, MessageCircle, Paperclip, Search, Send, X } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 
 const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
@@ -212,14 +212,6 @@ export default function Chat() {
 
   return (
     <div className="mx-auto flex h-[calc(100dvh-7.5rem)] min-h-[34rem] max-w-7xl flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><MessageCircle className="h-6 w-6 text-sky-700" /> Team chat</h1>
-          <p className="mt-1 text-sm text-slate-500">Direct messages and secure file sharing.</p>
-        </div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600"><Users className="h-4 w-4 text-sky-700" /> {users.length} teammates</span>
-      </div>
-
       {error && <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" aria-label="Dismiss message" onClick={() => setError('')}><X size={16} /></button></div>}
 
       <section className="grid min-h-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:grid-cols-[19rem_minmax(0,1fr)]">
