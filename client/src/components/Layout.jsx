@@ -5,7 +5,7 @@ import { getCurrentFinancialYear, useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MessageCircle
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -39,6 +39,8 @@ export default function Layout() {
       ? 'Roles & Users'
       : location.pathname === '/tra' || location.pathname.startsWith('/tra/')
         ? 'TRA'
+      : location.pathname === '/chat'
+        ? 'Chat'
       : location.pathname.startsWith('/eoi')
         ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` - ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}`
         : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard';
@@ -196,6 +198,12 @@ export default function Layout() {
       icon: LayoutDashboard,
       module: 'dashboard',
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
+      name: 'Chat',
+      path: '/chat',
+      icon: MessageCircle,
+      chatAvailable: true,
     },
     {
       name: 'Immigration Pipeline',
@@ -388,9 +396,10 @@ export default function Layout() {
   ];
 
   const navItems = isMasterAdmin
-    ? allNavItems.filter(item => item.masterAdminOnly)
+    ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable)
     : allNavItems.filter(item => {
       if (item.masterAdminOnly) return false;
+      if (item.chatAvailable) return true;
       const roleAllows = item.roles.includes(user?.role);
       const requiredAction = item.permissionAction || 'list';
       const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, requiredAction));

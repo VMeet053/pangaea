@@ -6,6 +6,7 @@ import RouteMetadata from './components/RouteMetadata';
 import Layout from './components/Layout';
 const Login = lazy(() => import('./pages/Login'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Chat = lazy(() => import('./pages/Chat'));
 const Leads = lazy(() => import('./pages/Leads'));
 const NewLead = lazy(() => import('./pages/NewLead'));
 const LeadDetail = lazy(() => import('./pages/LeadDetail'));
@@ -72,6 +73,7 @@ function App() {
           <Route element={<ProtectedRoute />}>
             <Route element={<Layout />}>
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/chat" element={<Chat />} />
               <Route path="/immigration" element={<AgentDashboard />} />
               <Route path="/client-portal" element={<ClientPortal />} />
               <Route path="/profile" element={<Profile />} />

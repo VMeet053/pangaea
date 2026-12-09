@@ -6,6 +6,7 @@ const ROUTE_METADATA = [
   [/^\/setup-admin-login\/?$/, 'Set up administrator login', 'Create the separate Master Admin login for Pangaea Pathways CRM.'],
   [/^\/access-control\/?$/, 'Roles and users', 'Manage CRM roles, permissions and user accounts.'],
   [/^\/dashboard\/?$/, 'Dashboard', 'View CRM activity, assigned tasks and client pipeline summaries.'],
+  [/^\/chat\/?$/, 'Chat', 'Chat privately with CRM staff and share files.'],
   [/^\/leads\/new\/?$/, 'Create lead', 'Add a client lead to the Pangaea Pathways CRM.'],
   [/^\/client-leads\/?$/, 'Client Leads', 'Create private client intake links and review submitted lead details.'],
   [/^\/client-leads\/[^/]+\/?$/, 'Review client lead', 'Verify a submitted client lead before adding it to Leads.'],

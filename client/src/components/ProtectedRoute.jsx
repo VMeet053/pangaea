@@ -34,7 +34,7 @@ export function ProtectedRoute({ roles, masterAdminOnly = false, ceoOnly = false
   if (ceoOnly && (user.role !== 'CEO' || masterAdmin)) {
     return <Navigate to="/dashboard" replace />;
   }
-  if (masterAdmin && !['/access-control', '/profile'].includes(normalizedPath)) {
+  if (masterAdmin && !['/access-control', '/profile', '/chat'].includes(normalizedPath)) {
     return <Navigate to="/access-control" replace />;
   }
 
