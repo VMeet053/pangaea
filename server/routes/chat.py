@@ -112,6 +112,24 @@ def list_chat_users(current_user=Depends(get_current_user)):
     return [_person_summary(person) for person in users]
 
 
+@router.get("/unread-count")
+def unread_message_count(current_user=Depends(get_current_user)):
+    """Return the signed-in user's total unread direct messages."""
+    user_oid = _user_id(current_user)
+    conversation_ids = [
+        conversation["_id"]
+        for conversation in db.chatConversations.find({"participantIds": user_oid}, {"_id": 1})
+    ]
+    if not conversation_ids:
+        return {"count": 0}
+    count = db.chatMessages.count_documents({
+        "conversationId": {"$in": conversation_ids},
+        "senderId": {"$ne": user_oid},
+        "readBy": {"$ne": user_oid},
+    })
+    return {"count": count}
+
+
 @router.get("/conversations")
 def list_conversations(current_user=Depends(get_current_user)):
     user_oid = _user_id(current_user)

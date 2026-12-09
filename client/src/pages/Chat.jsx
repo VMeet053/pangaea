@@ -102,6 +102,7 @@ export default function Chat() {
         if (active) {
           setMessages(Array.isArray(response.data) ? response.data : []);
           setError('');
+          window.dispatchEvent(new Event('chat:updated'));
         }
       } catch (err) {
         if (active) setError(err.response?.data?.detail || 'Could not load this conversation.');

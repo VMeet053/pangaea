@@ -51,6 +51,7 @@ export default function Layout() {
   const [branchSwitcherOpen, setBranchSwitcherOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const shortcutsRef = useRef(null);
   const branchSwitcherRef = useRef(null);
   const branchSwitcherTriggerRef = useRef(null);
@@ -184,6 +185,29 @@ export default function Layout() {
       window.removeEventListener('announcements:updated', refreshUnreadCount);
     };
   }, [user?._id, canSeeAnnouncements]);
+
+  useEffect(() => {
+    if (!user?._id) {
+      setChatUnreadCount(0);
+      return undefined;
+    }
+    let active = true;
+    const refreshUnreadCount = () => {
+      axios.get('/api/chat/unread-count', { withCredentials: true })
+        .then(response => { if (active) setChatUnreadCount(Number(response.data?.count) || 0); })
+        .catch(() => {});
+    };
+    refreshUnreadCount();
+    const interval = window.setInterval(refreshUnreadCount, 5000);
+    window.addEventListener('chat:updated', refreshUnreadCount);
+    window.addEventListener('focus', refreshUnreadCount);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('chat:updated', refreshUnreadCount);
+      window.removeEventListener('focus', refreshUnreadCount);
+    };
+  }, [user?._id]);
 
   const handleLogout = () => {
     setProfileMenuOpen(false);
@@ -485,10 +509,16 @@ export default function Layout() {
                 key={item.name}
                 to={item.path}
                 className={`layout-nav-link ${isActive ? 'active' : ''}`}
+                aria-label={item.chatAvailable && chatUnreadCount > 0 ? `Chat, ${chatUnreadCount} unread messages` : undefined}
                 onClick={() => setSidebarOpen(false)}
               >
                 <Icon size={18} style={{ flexShrink: 0 }} />
                 {item.name}
+                {item.chatAvailable && chatUnreadCount > 0 && (
+                  <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-bold leading-none text-white" aria-hidden="true">
+                    {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                  </span>
+                )}
                 {/* Read-only badge for Branch Admin on Leads */}
                 {item.path === '/leads' && !canEditLeads && (
                   <span style={{
