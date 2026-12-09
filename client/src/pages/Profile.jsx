@@ -243,12 +243,14 @@ export default function Profile() {
     ADMIN: 'bg-cyan-700 text-cyan-100 border-cyan-500',
   }[profileData.role] || 'bg-slate-500 text-white';
 
-  const roleLabel = {
+  const roleLabel = profileData.accessRoleName || profileData.roleName || ({
+    MASTER_ADMIN: 'Master Admin',
     CEO: 'Chief Executive Officer',
     DIRECTOR: 'Country Director',
     BRANCH_ADMIN: 'Branch Administrator',
     ADMIN: 'Administrator',
-  }[profileData.role] || profileData.role;
+  }[profileData.role] || profileData.role);
+  const profileName = String(profileData.name || '').replace(/\s*\([^()]*\)\s*$/, '').trim() || profileData.name;
   const displayedProfilePhoto = profilePhotoDraft !== null ? profilePhotoDraft : profileData.profilePhoto;
 
   return (
@@ -324,10 +326,10 @@ export default function Profile() {
             <div className={`absolute top-0 left-0 w-full h-24 ${roleColor} opacity-10`}></div>
 
             <div className={`w-24 h-24 overflow-hidden rounded-full flex items-center justify-center text-3xl font-bold shadow-md z-10 ${displayedProfilePhoto ? 'bg-white' : roleColor}`}>
-              {displayedProfilePhoto ? <img src={displayedProfilePhoto} alt={`${profileData.name} profile photo`} className="h-full w-full object-cover" /> : profileData.name?.charAt(0)?.toUpperCase()}
+              {displayedProfilePhoto ? <img src={displayedProfilePhoto} alt={`${profileName} profile photo`} className="h-full w-full object-cover" /> : profileName?.charAt(0)?.toUpperCase()}
             </div>
 
-            <h2 className="text-xl font-bold text-slate-800 mt-5">{profileData.name}</h2>
+            <h2 className="text-xl font-bold text-slate-800 mt-5">{profileName}</h2>
             <p className="text-sm text-slate-500 mt-1 font-medium">{roleLabel}</p>
 
             <div className="mt-6 w-full flex flex-col space-y-3">
