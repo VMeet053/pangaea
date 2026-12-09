@@ -7,7 +7,9 @@ import {
   Edit2, Check, X, Search, Plus, Calendar, User, Users,
   Info, HelpCircle, DollarSign, Calculator, Lock, Trash2,
   ArrowLeft, ArrowUpRight, Share2, UploadCloud, FileDown,
-  Download, Award, GraduationCap, Folder, MessageSquare, Clock, Eye
+  Download, Award, GraduationCap, Folder, MessageSquare, Clock, Eye,
+  Bold, Italic, Underline, Strikethrough, List, ListOrdered, Link2,
+  AlignLeft, AlignCenter, AlignRight, Undo2, Redo2, RemoveFormatting
 } from 'lucide-react';
 import FollowUpModal from '../components/FollowUpModal';
 import ManualAgreementSignatureModal from '../components/ManualAgreementSignatureModal';
@@ -27,6 +29,90 @@ const format = (date, formatStr) => {
   const hours = String(d.getHours()).padStart(2, '0');
   const minutes = String(d.getMinutes()).padStart(2, '0');
   return `${day}-${month}-${year} ${hours}:${minutes}`;
+};
+
+const noteFontFamilies = ['Arial', 'Calibri', 'Georgia', 'Times New Roman', 'Verdana', 'Trebuchet MS', 'Courier New'];
+const noteAllowedTags = new Set(['a', 'b', 'blockquote', 'br', 'div', 'em', 'font', 'h1', 'h2', 'h3', 'i', 'li', 'ol', 'p', 'pre', 'span', 'strike', 'strong', 'u', 'ul']);
+const noteAllowedStyles = ['font-family', 'font-size', 'font-style', 'font-weight', 'text-align', 'text-decoration', 'color', 'background-color'];
+
+const getNotePlainText = html => {
+  if (typeof document === 'undefined') return String(html || '').replace(/<[^>]*>/g, '').trim();
+  const container = document.createElement('div');
+  container.innerHTML = String(html || '');
+  return (container.textContent || '').replace(/\u00a0/g, ' ').trim();
+};
+
+const sanitizeNoteHtml = html => {
+  const parsed = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  const sanitizeNode = node => {
+    if (node.nodeType !== 1) {
+      if (node.nodeType !== 3) node.remove();
+      return;
+    }
+    const tag = node.tagName.toLowerCase();
+    if (!noteAllowedTags.has(tag)) {
+      if (['script', 'style', 'iframe', 'object', 'svg', 'math'].includes(tag)) {
+        node.remove();
+        return;
+      }
+      const parent = node.parentNode;
+      const children = Array.from(node.childNodes);
+      children.forEach(child => parent.insertBefore(child, node));
+      node.remove();
+      children.forEach(sanitizeNode);
+      return;
+    }
+
+    const originalStyle = node.getAttribute('style') || '';
+    const originalHref = node.getAttribute('href');
+    const originalFace = node.getAttribute('face');
+    const originalSize = node.getAttribute('size');
+    const styleProbe = document.createElement('span');
+    styleProbe.setAttribute('style', originalStyle);
+    const safeStyles = [];
+    noteAllowedStyles.forEach(property => {
+      const value = styleProbe.style.getPropertyValue(property).trim();
+      if (!value || /url\s*\(|expression|[<>]/i.test(value)) return;
+      let safe = false;
+      if (property === 'font-family') {
+        safe = noteFontFamilies.some(family => value.replace(/["']/g, '').toLowerCase() === family.toLowerCase());
+      } else if (property === 'font-size') {
+        const match = value.match(/^(\d+(?:\.\d+)?)(px|pt)$/i);
+        safe = Boolean((match && Number(match[1]) >= 6 && Number(match[1]) <= 48) || /^(xx-small|x-small|small|medium|large|x-large|xx-large)$/i.test(value));
+      } else if (property === 'font-weight') {
+        safe = /^(normal|bold|[1-9]00)$/i.test(value);
+      } else if (property === 'font-style') {
+        safe = /^(normal|italic|oblique)$/i.test(value);
+      } else if (property === 'text-align') {
+        safe = /^(left|center|right|justify)$/i.test(value);
+      } else if (property === 'text-decoration') {
+        safe = /^(none|underline|line-through|overline)(\s+(none|underline|line-through|overline))*$/i.test(value);
+      } else {
+        safe = /^(#[\da-f]{3,8}|rgba?\([\d.,%\s]+\)|[a-z]{1,20})$/i.test(value);
+      }
+      if (safe) safeStyles.push([property, value]);
+    });
+
+    Array.from(node.attributes).forEach(attribute => node.removeAttribute(attribute.name));
+    safeStyles.forEach(([property, value]) => node.style.setProperty(property, value));
+    if (tag === 'font') {
+      if (originalFace && noteFontFamilies.some(family => originalFace.toLowerCase() === family.toLowerCase())) node.setAttribute('face', originalFace);
+      if (originalSize && /^[1-7]$/.test(originalSize)) node.setAttribute('size', originalSize);
+    }
+    if (tag === 'a' && originalHref) {
+      try {
+        const url = new URL(originalHref, window.location.origin);
+        if (['https:', 'http:', 'mailto:'].includes(url.protocol)) {
+          node.setAttribute('href', url.href);
+          node.setAttribute('target', '_blank');
+          node.setAttribute('rel', 'noopener noreferrer');
+        }
+      } catch { /* Discard invalid links. */ }
+    }
+    Array.from(node.childNodes).forEach(sanitizeNode);
+  };
+  Array.from(parsed.body.childNodes).forEach(sanitizeNode);
+  return parsed.body.innerHTML;
 };
 
 const documentCategories = [
@@ -348,6 +434,8 @@ export default function LeadDetail() {
 
   // Add Note Form states
   const [noteBody, setNoteBody] = useState('');
+  const noteEditorRef = useRef(null);
+  const noteEditorSelectionRef = useRef(null);
   const [sendToClient, setSendToClient] = useState(false);
   const [sendToAssigned, setSendToAssigned] = useState(false);
   const [sendToStaff, setSendToStaff] = useState(false);
@@ -1484,30 +1572,67 @@ export default function LeadDetail() {
     setSelectedFile(file);
   };
 
-  // Rich text insertion helper
-  const insertHtmlTag = (tagOpen, tagClose = '') => {
-    const textarea = document.getElementById('note-textarea');
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const text = textarea.value;
-    const selected = text.substring(start, end);
-    const replacement = tagOpen + selected + (tagClose || tagOpen.replace('<', '</'));
-    const newValue = text.substring(0, start) + replacement + text.substring(end);
-    setNoteBody(newValue);
-    setTimeout(() => {
-      textarea.focus();
-      textarea.setSelectionRange(start + tagOpen.length, start + tagOpen.length + selected.length);
-    }, 0);
+  const rememberNoteEditorSelection = () => {
+    const editor = noteEditorRef.current;
+    const selection = window.getSelection();
+    if (editor && selection?.rangeCount && editor.contains(selection.anchorNode)) {
+      noteEditorSelectionRef.current = selection.getRangeAt(0).cloneRange();
+    }
+  };
+
+  const restoreNoteEditorSelection = () => {
+    const editor = noteEditorRef.current;
+    if (!editor) return false;
+    editor.focus();
+    const range = noteEditorSelectionRef.current;
+    if (range && editor.contains(range.commonAncestorContainer)) {
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    }
+    return false;
+  };
+
+  const syncNoteEditorValue = () => {
+    if (!noteEditorRef.current) return;
+    setNoteBody(noteEditorRef.current.innerHTML);
+    rememberNoteEditorSelection();
+  };
+
+  const runNoteEditorCommand = (command, value = null) => {
+    if (!restoreNoteEditorSelection()) return;
+    document.execCommand('styleWithCSS', false, true);
+    const applied = document.execCommand(command, false, value);
+    if (!applied && command === 'hiliteColor') document.execCommand('backColor', false, value);
+    syncNoteEditorValue();
+  };
+
+  const preserveNoteSelectionOnToolbar = event => {
+    rememberNoteEditorSelection();
+    if (event.currentTarget.tagName === 'BUTTON') event.preventDefault();
+  };
+
+  const insertNoteLink = () => {
+    const enteredUrl = window.prompt('Enter a website or email link:');
+    if (!enteredUrl?.trim()) return;
+    const value = enteredUrl.trim();
+    const candidate = /^[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}$/.test(value) ? `mailto:${value}` : (/^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`);
+    try {
+      const url = new URL(candidate);
+      if (!['https:', 'http:', 'mailto:'].includes(url.protocol)) return;
+      runNoteEditorCommand('createLink', url.href);
+    } catch { /* Ignore invalid URLs. */ }
   };
 
   const handleSaveNote = async (e) => {
     e.preventDefault();
-    if (!noteBody.trim()) return;
+    const safeBody = sanitizeNoteHtml(noteEditorRef.current?.innerHTML || noteBody);
+    if (!getNotePlainText(safeBody)) return;
 
     setIsSavingNote(true);
     const fd = new FormData();
-    fd.append('body', noteBody);
+    fd.append('body', safeBody);
     fd.append('sendToClient', sendToClient);
     fd.append('sendToAssigned', sendToAssigned);
     fd.append('sendToStaff', sendToStaff);
@@ -1524,6 +1649,7 @@ export default function LeadDetail() {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
       setNoteBody('');
+      if (noteEditorRef.current) noteEditorRef.current.innerHTML = '';
       setSendToClient(false);
       setSendToAssigned(false);
       setSendToStaff(false);
@@ -2596,7 +2722,7 @@ export default function LeadDetail() {
 
                     <div
                       className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed prose prose-sm max-w-none"
-                      dangerouslySetInnerHTML={{ __html: note.body }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeNoteHtml(note.body) }}
                     />
 
                     {/* Attachment rendering */}
@@ -3410,81 +3536,57 @@ export default function LeadDetail() {
                   <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Note Details</label>
                   <div className="border border-slate-300 rounded-lg overflow-hidden flex flex-col">
 
-                    {/* Toolbar buttons */}
-                    <div className="bg-slate-100 px-3 py-2 border-b border-slate-300 flex flex-wrap gap-1.5 items-center">
-                      <button
-                        type="button"
-                        onClick={() => insertHtmlTag('<b>', '</b>')}
-                        className="w-7 h-7 bg-white hover:bg-slate-200 border rounded flex items-center justify-center font-bold text-xs transition-colors"
-                        title="Bold"
-                      >
-                        B
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertHtmlTag('<i>', '</i>')}
-                        className="w-7 h-7 bg-white hover:bg-slate-200 border rounded flex items-center justify-center italic text-xs transition-colors"
-                        title="Italic"
-                      >
-                        I
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertHtmlTag('<u>', '</u>')}
-                        className="w-7 h-7 bg-white hover:bg-slate-200 border rounded flex items-center justify-center underline text-xs transition-colors"
-                        title="Underline"
-                      >
-                        U
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertHtmlTag('<span style="color:#ef4444">', '</span>')}
-                        className="w-7 h-7 bg-white hover:bg-slate-200 border rounded flex items-center justify-center text-red-500 font-bold text-xs transition-colors"
-                        title="Red Text"
-                      >
-                        A
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertHtmlTag('<ul>\n  <li>', '\n</ul>')}
-                        className="w-7 h-7 bg-white hover:bg-slate-200 border rounded flex items-center justify-center text-[10px] font-bold transition-colors"
-                        title="Unordered List"
-                      >
-                        •≡
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = prompt('Enter link URL (e.g. https://google.com):');
-                          if (url) {
-                            insertHtmlTag(`<a href="${url}" target="_blank" class="text-indigo-600 hover:underline">`, '</a>');
-                          }
-                        }}
-                        className="w-7 h-7 bg-white hover:bg-slate-200 border rounded flex items-center justify-center text-xs transition-colors"
-                        title="Link"
-                      >
-                        🔗
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNoteBody('')}
-                        className="w-7 h-7 bg-white hover:bg-slate-200 border rounded flex items-center justify-center text-[10px] font-bold text-red-600 transition-colors"
-                        title="Clear all"
-                      >
-                        C
-                      </button>
+                    {/* Rich text controls */}
+                    <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-300 bg-slate-100 px-3 py-2">
+                      <select aria-label="Font family" title="Font family" defaultValue="Arial" onMouseDown={rememberNoteEditorSelection} onChange={event => runNoteEditorCommand('fontName', event.target.value)} className="h-8 max-w-40 rounded border border-slate-300 bg-white px-2 text-xs text-slate-700">
+                        {noteFontFamilies.map(family => <option key={family} value={family}>{family}</option>)}
+                      </select>
+                      <select aria-label="Font size" title="Font size" defaultValue="4" onMouseDown={rememberNoteEditorSelection} onChange={event => runNoteEditorCommand('fontSize', event.target.value)} className="h-8 w-20 rounded border border-slate-300 bg-white px-2 text-xs text-slate-700">
+                        <option value="1">8 pt</option><option value="2">10 pt</option><option value="3">12 pt</option><option value="4">14 pt</option><option value="5">18 pt</option><option value="6">24 pt</option><option value="7">36 pt</option>
+                      </select>
+                      <select aria-label="Text style" title="Text style" defaultValue="<p>" onMouseDown={rememberNoteEditorSelection} onChange={event => runNoteEditorCommand('formatBlock', event.target.value)} className="h-8 w-32 rounded border border-slate-300 bg-white px-2 text-xs text-slate-700">
+                        <option value="<p>">Paragraph</option><option value="<h1>">Heading 1</option><option value="<h2>">Heading 2</option><option value="<h3>">Heading 3</option><option value="<blockquote>">Quote</option><option value="<pre>">Code block</option>
+                      </select>
+                      <span className="mx-0.5 h-6 border-l border-slate-300" aria-hidden="true" />
+                      {[
+                        ['bold', 'Bold', Bold], ['italic', 'Italic', Italic], ['underline', 'Underline', Underline], ['strikeThrough', 'Strikethrough', Strikethrough],
+                        ['insertUnorderedList', 'Bulleted list', List], ['insertOrderedList', 'Numbered list', ListOrdered],
+                        ['justifyLeft', 'Align left', AlignLeft], ['justifyCenter', 'Align center', AlignCenter], ['justifyRight', 'Align right', AlignRight],
+                        ['undo', 'Undo', Undo2], ['redo', 'Redo', Redo2], ['removeFormat', 'Clear selected formatting', RemoveFormatting],
+                      ].map(([command, label, ToolIcon]) => <button key={command} type="button" aria-label={label} title={label} onMouseDown={preserveNoteSelectionOnToolbar} onClick={() => runNoteEditorCommand(command)} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-200"><ToolIcon size={15} /></button>)}
+                      <label title="Text color" className="inline-flex h-8 w-9 cursor-pointer items-center justify-center gap-0.5 rounded border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-200">
+                        A<input aria-label="Text color" type="color" defaultValue="#1e293b" onMouseDown={rememberNoteEditorSelection} onChange={event => runNoteEditorCommand('foreColor', event.target.value)} className="h-5 w-5 cursor-pointer border-0 bg-transparent p-0" />
+                      </label>
+                      <label title="Highlight color" className="inline-flex h-8 w-9 cursor-pointer items-center justify-center rounded border border-slate-300 bg-white hover:bg-slate-200">
+                        <span className="bg-yellow-200 px-1 text-xs font-bold text-slate-700">A</span><input aria-label="Highlight color" type="color" defaultValue="#fef08a" onMouseDown={rememberNoteEditorSelection} onChange={event => runNoteEditorCommand('hiliteColor', event.target.value)} className="h-5 w-5 cursor-pointer border-0 bg-transparent p-0" />
+                      </label>
+                      <button type="button" aria-label="Insert link" title="Insert link" onMouseDown={preserveNoteSelectionOnToolbar} onClick={insertNoteLink} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-200"><Link2 size={15} /></button>
+                      <button type="button" aria-label="Remove link" title="Remove link" onMouseDown={preserveNoteSelectionOnToolbar} onClick={() => runNoteEditorCommand('unlink')} className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-200"><Link2 size={15} className="opacity-50" /></button>
+                      <button type="button" aria-label="Clear all note text" title="Clear all note text" onMouseDown={preserveNoteSelectionOnToolbar} onClick={() => { if (noteEditorRef.current) noteEditorRef.current.innerHTML = ''; setNoteBody(''); noteEditorSelectionRef.current = null; }} className="inline-flex h-8 items-center justify-center rounded border border-slate-300 bg-white px-2 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50">Clear</button>
                     </div>
 
-                    {/* Text area */}
-                    <textarea
-                      id="note-textarea"
-                      rows={6}
-                      required
-                      placeholder="Enter your notes details here..."
-                      value={noteBody}
-                      onChange={e => setNoteBody(e.target.value)}
-                      className="h-[66vh] min-h-[360px] max-h-[620px] p-3 text-sm focus:outline-none w-full bg-white text-slate-800 resize-y"
-                    />
+                    <div className="relative">
+                      <div
+                        id="note-textarea"
+                        ref={noteEditorRef}
+                        contentEditable
+                        role="textbox"
+                        aria-label="Note details"
+                        aria-multiline="true"
+                        suppressContentEditableWarning
+                        onInput={syncNoteEditorValue}
+                        onKeyUp={rememberNoteEditorSelection}
+                        onMouseUp={rememberNoteEditorSelection}
+                        onBlur={rememberNoteEditorSelection}
+                        onPaste={event => {
+                          event.preventDefault();
+                          document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+                          syncNoteEditorValue();
+                        }}
+                        className="h-[66vh] min-h-[360px] max-h-[620px] w-full resize-y overflow-y-auto p-3 text-sm leading-relaxed text-slate-800 focus:outline-none [&_blockquote]:border-l-2 [&_blockquote]:border-slate-300 [&_blockquote]:pl-3 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:text-xl [&_h2]:font-bold [&_h3]:text-lg [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-6 [&_pre]:rounded [&_pre]:bg-slate-100 [&_pre]:p-2 [&_ul]:list-disc [&_ul]:pl-6"
+                      />
+                      {!getNotePlainText(noteBody) && <span className="pointer-events-none absolute left-3 top-3 text-sm text-slate-400">Enter your notes details here...</span>}
+                    </div>
                   </div>
                 </div>
 
@@ -3599,7 +3701,7 @@ export default function LeadDetail() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingNote || !noteBody.trim()}
+                  disabled={isSavingNote || !getNotePlainText(noteBody)}
                   className="w-full rounded-xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50 sm:w-auto sm:min-w-36"
                 >
                   {isSavingNote ? 'Saving note...' : 'Save'}
