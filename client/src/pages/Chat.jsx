@@ -5,6 +5,28 @@ import { useAuth } from '../lib/AuthContext';
 
 const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip';
+const BASE_ROLE_LABELS = {
+  MASTER_ADMIN: 'Master Admin',
+  CEO: 'CEO',
+  DIRECTOR: 'Director',
+  BRANCH_ADMIN: 'Branch Admin',
+  ADMIN: 'Admin',
+  HR: 'HR',
+};
+
+function displayPersonName(person) {
+  const fullName = String(person?.name || person?.email || 'Unnamed user').trim();
+  return fullName.replace(/\s*\([^()]*\)\s*$/, '').trim() || fullName;
+}
+
+function displayPersonRole(person) {
+  const role = String(person?.role || '').trim();
+  if (role && !/individual access/i.test(role)) return role;
+  const title = String(person?.name || '').match(/\(([^()]*)\)\s*$/)?.[1]?.trim();
+  if (title) return title;
+  const baseRole = String(person?.baseRole || '').toUpperCase();
+  return BASE_ROLE_LABELS[baseRole] || baseRole.replace(/_/g, ' ').toLowerCase() || person?.email || '';
+}
 
 function formatTime(value) {
   if (!value) return '';
@@ -192,10 +214,10 @@ export default function Chat() {
     <div className="mx-auto flex h-[calc(100dvh-7.5rem)] min-h-[34rem] max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><MessageCircle className="h-6 w-6 text-sky-700" /> Chat</h1>
-          <p className="mt-1 text-sm text-slate-500">Message your teammates and share files securely.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><MessageCircle className="h-6 w-6 text-sky-700" /> Team chat</h1>
+          <p className="mt-1 text-sm text-slate-500">Direct messages and secure file sharing.</p>
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600"><Users className="h-4 w-4 text-sky-700" /> {users.length} active teammates</span>
+        <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600"><Users className="h-4 w-4 text-sky-700" /> {users.length} teammates</span>
       </div>
 
       {error && <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><span>{error}</span><button type="button" aria-label="Dismiss message" onClick={() => setError('')}><X size={16} /></button></div>}
@@ -215,10 +237,10 @@ export default function Chat() {
               const selected = conversation?._id === selectedConversationId;
               const preview = conversation?.lastMessage;
               return <button type="button" key={person._id} onClick={() => chooseUser(person)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${selected ? 'bg-sky-50 ring-1 ring-sky-100' : 'hover:bg-slate-50'}`}>
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sm font-bold uppercase text-sky-800">{String(person.name || '?').trim().charAt(0)}</span>
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sm font-bold uppercase text-sky-800">{displayPersonName(person).charAt(0)}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-slate-900">{person.name || person.email}</span>{preview?.createdAt && <span className="shrink-0 text-[10px] text-slate-400">{formatTime(preview.createdAt)}</span>}</span>
-                  <span className="mt-0.5 block truncate text-xs text-slate-500">{preview ? (preview.text || `📎 ${preview.attachment?.fileName || 'Shared file'}`) : (person.role || person.email)}</span>
+                  <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-slate-900">{displayPersonName(person)}</span>{preview?.createdAt && <span className="shrink-0 text-[10px] text-slate-400">{formatTime(preview.createdAt)}</span>}</span>
+                  <span className="mt-0.5 block truncate text-xs text-slate-500">{preview ? (preview.text || `📎 ${preview.attachment?.fileName || 'Shared file'}`) : displayPersonRole(person)}</span>
                 </span>
                 {!!conversation?.unreadCount && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-sky-700 px-1.5 text-[10px] font-bold text-white">{conversation.unreadCount}</span>}
               </button>;
@@ -231,12 +253,12 @@ export default function Chat() {
           {partner ? <>
             <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
               <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 md:hidden" aria-label="Back to teammates" onClick={() => setMobileView('list')}><ArrowLeft size={19} /></button>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-100 font-bold uppercase text-sky-800">{String(partner.name || '?').trim().charAt(0)}</span>
-              <div className="min-w-0"><h2 className="truncate font-bold text-slate-900">{partner.name || partner.email}</h2><p className="truncate text-xs text-slate-500">{partner.role || partner.email}</p></div>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-100 font-bold uppercase text-sky-800">{displayPersonName(partner).charAt(0)}</span>
+              <div className="min-w-0"><h2 className="truncate font-bold text-slate-900">{displayPersonName(partner)}</h2><p className="truncate text-xs text-slate-500">{displayPersonRole(partner)}</p></div>
             </header>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/70 px-3 py-5 sm:px-6">
-              {messagesLoading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Loading messages…</p> : messages.length === 0 ? <div className="flex h-full min-h-48 flex-col items-center justify-center text-center"><span className="rounded-full bg-white p-4 text-sky-700 shadow-sm"><MessageCircle size={26} /></span><p className="mt-3 font-semibold text-slate-700">Start your conversation</p><p className="mt-1 text-sm text-slate-500">Send a message or share a file with {partner.name}.</p></div> : messages.map(message => {
+              {messagesLoading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Loading messages…</p> : messages.length === 0 ? <div className="flex h-full min-h-48 flex-col items-center justify-center text-center"><span className="rounded-full bg-white p-4 text-sky-700 shadow-sm"><MessageCircle size={26} /></span><p className="mt-3 font-semibold text-slate-700">Start your conversation</p><p className="mt-1 text-sm text-slate-500">Send a message or share a file with {displayPersonName(partner)}.</p></div> : messages.map(message => {
                 const mine = String(message.senderId) === String(user?._id || user?.id);
                 return <div key={message._id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                   <article className={`max-w-[88%] rounded-2xl px-4 py-3 shadow-sm sm:max-w-[75%] ${mine ? 'rounded-br-md bg-sky-800 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-800'}`}>

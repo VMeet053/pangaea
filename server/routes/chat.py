@@ -98,6 +98,7 @@ def _person_summary(person):
         "name": person.get("name") or person.get("email") or "Unnamed user",
         "email": person.get("email") or "",
         "role": person.get("accessRoleName") or person.get("roleName") or person.get("role") or "User",
+        "baseRole": person.get("role") or "",
     }
 
 
