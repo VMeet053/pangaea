@@ -54,6 +54,13 @@ def _iso_datetime(value):
 
 def _serialize_message(message, conversation_id=None):
     attachment = message.get("attachment") or None
+    sender_id = str(message["senderId"])
+    seen_by_others = [
+        timestamp
+        for reader_id, timestamp in (message.get("seenAtByUser") or {}).items()
+        if str(reader_id) != sender_id and timestamp
+    ]
+    seen_at = max(seen_by_others) if seen_by_others else None
     return {
         "_id": str(message["_id"]),
         "conversationId": str(conversation_id or message["conversationId"]),
@@ -67,6 +74,7 @@ def _serialize_message(message, conversation_id=None):
             "url": f"/api/chat/messages/{message['_id']}/attachment",
         } if attachment else None),
         "createdAt": _iso_datetime(message.get("createdAt")),
+        "seenAt": _iso_datetime(seen_at),
     }
 
 
@@ -166,9 +174,13 @@ def start_conversation(payload: StartConversationPayload, current_user=Depends(g
 @router.get("/conversations/{conversation_id}/messages")
 def list_messages(conversation_id: str, current_user=Depends(get_current_user)):
     conversation, user_oid = _require_conversation(conversation_id, current_user)
+    now = datetime.now(timezone.utc)
     db.chatMessages.update_many(
         {"conversationId": conversation["_id"], "senderId": {"$ne": user_oid}, "readBy": {"$ne": user_oid}},
-        {"$addToSet": {"readBy": user_oid}},
+        {
+            "$addToSet": {"readBy": user_oid},
+            "$set": {f"seenAtByUser.{user_oid}": now},
+        },
     )
     messages = list(db.chatMessages.find({"conversationId": conversation["_id"]}).sort("createdAt", -1).limit(100))
     messages.reverse()

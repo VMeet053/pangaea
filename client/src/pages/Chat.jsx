@@ -246,7 +246,10 @@ export default function Chat() {
                       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{message.attachment.fileName}</span><span className={`block text-[11px] ${mine ? 'text-sky-100' : 'text-slate-500'}`}>{formatFileSize(message.attachment.size)}</span></span>
                       <Download size={17} className="shrink-0" />
                     </a>}
-                    <div className={`mt-1 text-right text-[10px] ${mine ? 'text-sky-100' : 'text-slate-400'}`}>{formatTime(message.createdAt)}</div>
+                    <div className={`mt-1 text-right text-[10px] ${mine ? 'text-sky-100' : 'text-slate-400'}`}>
+                      {formatTime(message.createdAt)}
+                      {mine && message.seenAt && <span className="ml-2 font-semibold">Seen · {formatTime(message.seenAt)}</span>}
+                    </div>
                   </article>
                 </div>;
               })}
