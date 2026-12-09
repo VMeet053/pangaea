@@ -87,6 +87,9 @@
 }
 
 .layout-header {
+  /* Keep all shared header controls below page dialogs while above page content. */
+  position: relative;
+  z-index: 30;
   height: 60px;
   background: white;
   border-bottom: 1px solid #e2e8f0;
