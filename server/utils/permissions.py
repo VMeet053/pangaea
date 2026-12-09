@@ -199,6 +199,10 @@ def required_permissions(request: Request):
         return None
     if path == "/api/audit-logs/page-view":
         return None
+    # Internal chat is available to every authenticated CRM login and is not
+    # controlled by the per-module CRM permission matrix.
+    if path == "/api/chat" or path.startswith("/api/chat/"):
+        return None
     if path in {"/api/auth/me", "/api/auth/logout", "/api/users/me", "/api/users/me/photo"}:
         return None
     if path.startswith("/api/auth/"):
