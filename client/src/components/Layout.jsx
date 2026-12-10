@@ -361,6 +361,12 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
+      name: 'Executive',
+      path: '/executive',
+      icon: Award,
+      executiveAvailable: true,
+    },
+    {
       name: 'Directors',
       path: '/directors',
       icon: Globe,
@@ -420,10 +426,10 @@ export default function Layout() {
   ];
 
   const navItems = isMasterAdmin
-    ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable)
+    ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable || item.executiveAvailable)
     : allNavItems.filter(item => {
       if (item.masterAdminOnly) return false;
-      if (item.chatAvailable) return true;
+      if (item.chatAvailable || item.executiveAvailable) return true;
       const roleAllows = item.roles.includes(user?.role);
       const requiredAction = item.permissionAction || 'list';
       const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, requiredAction));

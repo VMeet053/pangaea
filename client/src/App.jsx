@@ -37,6 +37,7 @@ const AgentDashboard = lazy(() => import('./pages/AgentDashboard'));
 const ClientPortal = lazy(() => import('./pages/ClientPortal'));
 const Tasks = lazy(() => import('./pages/Tasks'));
 const Announcements = lazy(() => import('./pages/Announcements'));
+const Executive = lazy(() => import('./pages/Executive'));
 const HR = lazy(() => import('./pages/HR'));
 const Appointments = lazy(() => import('./pages/Appointments'));
 const Trash = lazy(() => import('./pages/Trash'));
@@ -107,6 +108,7 @@ function App() {
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/announcements" element={<Announcements />} />
+              <Route path="/executive" element={<Executive />} />
               <Route path="/appointments" element={<Appointments />} />
 
               {/* CEO + Director only */}
