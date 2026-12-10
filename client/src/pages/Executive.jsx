@@ -5,8 +5,9 @@ import { useAuth } from '../lib/AuthContext';
 import './Executive.css';
 
 const blankForm = { name: '', title: '', email: '', parentId: '' };
+const branchColors = ['#0b8f83', '#9353cf', '#2781d5', '#df9a18', '#d65d52'];
 
-function ExecutiveNode({ node, nodeById, childrenByParent, canEdit, onAdd, onEdit, onDelete, ancestors = new Set() }) {
+function ExecutiveNode({ node, nodeById, childrenByParent, canEdit, onAdd, onEdit, onDelete, depth = 0, ancestors = new Set() }) {
   if (ancestors.has(node._id)) return null;
   const nextAncestors = new Set(ancestors);
   nextAncestors.add(node._id);
@@ -14,7 +15,7 @@ function ExecutiveNode({ node, nodeById, childrenByParent, canEdit, onAdd, onEdi
   const manager = node.parentId ? nodeById.get(node.parentId) : null;
 
   return (
-    <div className="executive-tree-node">
+    <div className={`executive-tree-node executive-tree-node--level-${depth % branchColors.length}`} style={{ '--branch-color': branchColors[depth % branchColors.length] }}>
       <article className="executive-node-card">
         <div className="executive-node-icon" aria-hidden="true">{node.name?.trim()?.charAt(0)?.toUpperCase() || <Users size={19} />}</div>
         <p className="executive-node-title">{node.title}</p>
@@ -31,7 +32,7 @@ function ExecutiveNode({ node, nodeById, childrenByParent, canEdit, onAdd, onEdi
         </div>}
       </article>
       {children.length > 0 && <div className="executive-node-children">
-        {children.map(child => <ExecutiveNode key={child._id} node={child} nodeById={nodeById} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} ancestors={nextAncestors} />)}
+        {children.map(child => <ExecutiveNode key={child._id} node={child} nodeById={nodeById} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} depth={depth + 1} ancestors={nextAncestors} />)}
       </div>}
     </div>
   );
@@ -119,7 +120,11 @@ export default function Executive() {
     map.forEach(children => children.sort((a, b) => a.name.localeCompare(b.name)));
     return map;
   }, [nodes, nodeIds]);
-  const roots = useMemo(() => nodes.filter(node => !node.parentId || !nodeIds.has(node.parentId)).sort((a, b) => a.name.localeCompare(b.name)), [nodes, nodeIds]);
+  const roots = useMemo(() => nodes.filter(node => !node.parentId || !nodeIds.has(node.parentId)).sort((a, b) => {
+    const aRank = /\bceo\b/i.test(a.title) ? 0 : 1;
+    const bRank = /\bceo\b/i.test(b.title) ? 0 : 1;
+    return aRank - bRank || a.name.localeCompare(b.name);
+  }), [nodes, nodeIds]);
 
   const openAdd = parent => {
     setEditing(null);
