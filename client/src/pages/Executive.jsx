@@ -6,11 +6,12 @@ import './Executive.css';
 
 const blankForm = { name: '', title: '', email: '', parentId: '' };
 
-function ExecutiveNode({ node, childrenByParent, canEdit, onAdd, onEdit, onDelete, ancestors = new Set() }) {
+function ExecutiveNode({ node, nodeById, childrenByParent, canEdit, onAdd, onEdit, onDelete, ancestors = new Set() }) {
   if (ancestors.has(node._id)) return null;
   const nextAncestors = new Set(ancestors);
   nextAncestors.add(node._id);
   const children = childrenByParent.get(node._id) || [];
+  const manager = node.parentId ? nodeById.get(node.parentId) : null;
 
   return (
     <div className="executive-tree-node">
@@ -18,6 +19,10 @@ function ExecutiveNode({ node, childrenByParent, canEdit, onAdd, onEdit, onDelet
         <div className="executive-node-icon" aria-hidden="true">{node.name?.trim()?.charAt(0)?.toUpperCase() || <Users size={19} />}</div>
         <p className="executive-node-title">{node.title}</p>
         <h2 className="executive-node-name">{node.name}</h2>
+        <div className="executive-node-reporting">
+          <span>Reports to</span>
+          <strong>{manager ? `${manager.name} · ${manager.title}` : 'No manager assigned'}</strong>
+        </div>
         {node.email && <a className="executive-node-email" href={`mailto:${node.email}`}><Mail size={14} />{node.email}</a>}
         {canEdit && <div className="executive-node-actions">
           <button type="button" onClick={() => onAdd(node)} title={`Add a report under ${node.name}`} aria-label={`Add a report under ${node.name}`}><Plus size={15} /> Add report</button>
@@ -26,7 +31,7 @@ function ExecutiveNode({ node, childrenByParent, canEdit, onAdd, onEdit, onDelet
         </div>}
       </article>
       {children.length > 0 && <div className="executive-node-children">
-        {children.map(child => <ExecutiveNode key={child._id} node={child} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} ancestors={nextAncestors} />)}
+        {children.map(child => <ExecutiveNode key={child._id} node={child} nodeById={nodeById} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} ancestors={nextAncestors} />)}
       </div>}
     </div>
   );
@@ -102,17 +107,18 @@ export default function Executive() {
 
   useEffect(() => { loadChart(); }, [loadChart]);
 
+  const nodeById = useMemo(() => new Map(nodes.map(node => [node._id, node])), [nodes]);
+  const nodeIds = useMemo(() => new Set(nodeById.keys()), [nodeById]);
   const childrenByParent = useMemo(() => {
     const map = new Map();
     nodes.forEach(node => {
-      if (!node.parentId || !nodes.some(parent => parent._id === node.parentId)) return;
+      if (!node.parentId || !nodeIds.has(node.parentId)) return;
       if (!map.has(node.parentId)) map.set(node.parentId, []);
       map.get(node.parentId).push(node);
     });
     map.forEach(children => children.sort((a, b) => a.name.localeCompare(b.name)));
     return map;
-  }, [nodes]);
-  const nodeIds = useMemo(() => new Set(nodes.map(node => node._id)), [nodes]);
+  }, [nodes, nodeIds]);
   const roots = useMemo(() => nodes.filter(node => !node.parentId || !nodeIds.has(node.parentId)).sort((a, b) => a.name.localeCompare(b.name)), [nodes, nodeIds]);
 
   const openAdd = parent => {
@@ -180,7 +186,7 @@ export default function Executive() {
       <section className="executive-chart-panel" aria-label="Executive organization chart">
         {loading ? <p className="executive-empty" role="status">Loading organization chart…</p>
           : !loadError && roots.length === 0 ? <div className="executive-empty-state"><div className="executive-empty-icon"><GitBranch size={25} /></div><h2>{canEdit ? 'Start the organization chart' : 'Organization chart is being prepared'}</h2><p>{canEdit ? 'Add the top-level executive first, then add each person under their manager.' : 'The organization chart will appear here once it has been set up.'}</p>{canEdit && <button type="button" className="executive-primary-button" onClick={() => openAdd(null)}><Plus size={17} /> Add first executive</button>}</div>
-            : !loadError && <div className="executive-chart-scroll"><div className="executive-chart-forest">{roots.map(node => <ExecutiveNode key={node._id} node={node} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={openAdd} onEdit={openEdit} onDelete={deleteNode} />)}</div></div>}
+          : !loadError && <div className="executive-chart-scroll"><div className="executive-chart-forest">{roots.map(node => <ExecutiveNode key={node._id} node={node} nodeById={nodeById} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={openAdd} onEdit={openEdit} onDelete={deleteNode} />)}</div></div>}
       </section>
 
       {canEdit && <p className="executive-editor-hint">Only the CEO can manage chart entries. Other users can view the reporting tree.</p>}

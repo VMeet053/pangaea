@@ -86,6 +86,9 @@
 .executive-node-icon { display: grid; width: 2.7rem; height: 2.7rem; place-items: center; border: 3px solid #fff; border-radius: 50%; color: #fff; background: #0b6387; font-size: 1.05rem; font-weight: 800; box-shadow: 0 2px 6px rgb(16 42 67 / 16%); }
 .executive-node-title { max-width: 100%; margin: 0.45rem 0 0.15rem; color: #087b75; font-size: 0.73rem; font-weight: 800; letter-spacing: 0.08em; line-height: 1.35; text-transform: uppercase; overflow-wrap: anywhere; }
 .executive-node-name { max-width: 100%; margin: 0; color: #102a43; font-size: 1rem; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.executive-node-reporting { display: grid; justify-items: center; gap: 0.12rem; max-width: 100%; margin-top: 0.6rem; padding: 0.38rem 0.6rem; border: 1px solid #dbe8f0; border-radius: 0.55rem; color: #60778b; background: #f7fafc; line-height: 1.35; }
+.executive-node-reporting span { color: #71869a; font-size: 0.63rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+.executive-node-reporting strong { color: #245269; font-size: 0.72rem; font-weight: 650; overflow-wrap: anywhere; }
 .executive-node-email { display: inline-flex; max-width: 100%; align-items: center; gap: 0.35rem; margin-top: 0.35rem; color: #647b91; font-size: 0.74rem; text-decoration: none; overflow-wrap: anywhere; }
 .executive-node-email svg { flex: 0 0 auto; }
 .executive-node-email:hover { color: #075985; text-decoration: underline; }
