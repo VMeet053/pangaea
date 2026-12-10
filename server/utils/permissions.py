@@ -203,6 +203,10 @@ def required_permissions(request: Request):
     # controlled by the per-module CRM permission matrix.
     if path == "/api/chat" or path.startswith("/api/chat/"):
         return None
+    # Every authenticated CRM user can view the organization chart. Its write
+    # endpoints enforce CEO-only access directly in the executive router.
+    if path == "/api/executives" or path.startswith("/api/executives/"):
+        return None
     if path in {"/api/auth/me", "/api/auth/logout", "/api/users/me", "/api/users/me/photo"}:
         return None
     if path.startswith("/api/auth/"):
