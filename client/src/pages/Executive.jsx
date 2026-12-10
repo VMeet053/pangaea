@@ -77,7 +77,7 @@ function ExecutiveForm({ form, setForm, editing, nodes, onClose, onSubmit, savin
 
 export default function Executive() {
   const { user } = useAuth();
-  const canEdit = user?.role === 'CEO';
+  const canEdit = [user?.role, user?.systemRole].some(role => ['CEO', 'MASTER_ADMIN'].includes(String(role || '').trim().toUpperCase()));
   const [nodes, setNodes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');

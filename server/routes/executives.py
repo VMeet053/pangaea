@@ -20,7 +20,8 @@ class ExecutiveNodePayload(BaseModel):
 
 
 def _require_ceo(user):
-    if user.get("role") != "CEO":
+    roles = {str(user.get("role") or "").strip().upper(), str(user.get("systemRole") or "").strip().upper()}
+    if "CEO" not in roles and "MASTER_ADMIN" not in roles:
         raise HTTPException(status_code=403, detail="Only the CEO can edit the executive chart.")
 
 
