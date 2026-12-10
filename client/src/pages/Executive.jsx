@@ -172,18 +172,11 @@ export default function Executive() {
 
   return (
     <div className="executive-page">
-      <header className="executive-page-header">
-        <div className="executive-page-heading">
-          <div className="executive-page-icon"><GitBranch size={23} /></div>
-          <div><p className="executive-eyebrow">Pangaea Pathways</p><h1>Executive</h1><p className="executive-page-subtitle">Organization structure and reporting lines.</p></div>
-        </div>
-        <div className="executive-page-tools"><span className="executive-count"><Users size={17} />{nodes.length} {nodes.length === 1 ? 'person' : 'people'}</span>{canEdit && <button type="button" className="executive-primary-button" onClick={() => openAdd(null)}><Plus size={17} /> Add executive</button>}</div>
-      </header>
-
       {notice && <p className="executive-notice" role="status">{notice}</p>}
       {loadError && <div className="executive-error" role="alert"><span>{loadError}</span><button type="button" onClick={loadChart}>Retry</button></div>}
 
       <section className="executive-chart-panel" aria-label="Executive organization chart">
+        {canEdit && nodes.length > 0 && <div className="executive-chart-toolbar"><button type="button" className="executive-primary-button" onClick={() => openAdd(null)}><Plus size={17} /> Add executive</button></div>}
         {loading ? <p className="executive-empty" role="status">Loading organization chart…</p>
           : !loadError && roots.length === 0 ? <div className="executive-empty-state"><div className="executive-empty-icon"><GitBranch size={25} /></div><h2>{canEdit ? 'Start the organization chart' : 'Organization chart is being prepared'}</h2><p>{canEdit ? 'Add the top-level executive first, then add each person under their manager.' : 'The organization chart will appear here once it has been set up.'}</p>{canEdit && <button type="button" className="executive-primary-button" onClick={() => openAdd(null)}><Plus size={17} /> Add first executive</button>}</div>
           : !loadError && <div className="executive-chart-scroll"><div className="executive-chart-forest">{roots.map(node => <ExecutiveNode key={node._id} node={node} nodeById={nodeById} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={openAdd} onEdit={openEdit} onDelete={deleteNode} />)}</div></div>}

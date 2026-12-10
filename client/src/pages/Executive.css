@@ -6,30 +6,12 @@
   color: #102a43;
 }
 
-.executive-page-header,
-.executive-page-heading,
-.executive-page-tools,
-.executive-count,
 .executive-node-actions,
 .executive-modal-header,
 .executive-modal-footer {
   display: flex;
   align-items: center;
 }
-
-.executive-page-header {
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.25rem;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid #dbe5ef;
-  border-radius: 1rem;
-  background: #fff;
-  box-shadow: 0 2px 7px rgb(16 42 67 / 5%);
-}
-
-.executive-page-heading { min-width: 0; gap: 1rem; }
-.executive-page-icon,
 .executive-empty-icon {
   display: grid;
   width: 3rem;
@@ -40,7 +22,6 @@
   color: #075985;
   background: #e0f2fe;
 }
-.executive-eyebrow,
 .executive-modal-eyebrow {
   margin: 0 0 0.2rem;
   color: #087b75;
@@ -49,10 +30,6 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
-.executive-page-heading h1 { margin: 0; color: #102a43; font-size: 1.45rem; font-weight: 750; line-height: 1.2; }
-.executive-page-subtitle { margin: 0.35rem 0 0; color: #647b91; font-size: 0.9rem; }
-.executive-page-tools { flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; }
-.executive-count { gap: 0.45rem; padding: 0.55rem 0.85rem; border: 1px solid #dbe5ef; border-radius: 999px; color: #476178; font-size: 0.85rem; font-weight: 650; white-space: nowrap; }
 
 .executive-primary-button,
 .executive-secondary-button,
@@ -79,6 +56,7 @@
 .executive-secondary-button:hover,.executive-node-actions button:hover,.executive-icon-button:hover,.executive-error button:hover { background: #f1f7fb; }
 
 .executive-chart-panel { overflow: hidden; min-height: 330px; border: 1px solid #dbe5ef; border-radius: 1rem; background: #fff; box-shadow: 0 2px 7px rgb(16 42 67 / 5%); }
+.executive-chart-toolbar { display: flex; justify-content: flex-end; padding: 1rem 1.25rem 0; }
 .executive-chart-scroll { overflow: auto; max-width: 100%; min-height: 330px; }
 .executive-chart-forest { display: flex; width: max-content; min-width: 100%; align-items: flex-start; justify-content: center; gap: clamp(1.5rem, 4vw, 4rem); padding: 2.5rem clamp(1.5rem, 4vw, 4rem) 3rem; }
 .executive-tree-node { position: relative; display: flex; min-width: 240px; flex-direction: column; align-items: center; }
@@ -125,9 +103,7 @@
 
 @media (max-width: 700px) {
   .executive-page { padding: 0.85rem; }
-  .executive-page-header { align-items: flex-start; flex-direction: column; padding: 1rem; }
-  .executive-page-tools { width: 100%; justify-content: space-between; }
-  .executive-count { padding: 0.45rem 0.65rem; font-size: 0.78rem; }
+  .executive-chart-toolbar { padding: 0.75rem 0.75rem 0; }
   .executive-chart-panel,.executive-chart-scroll { min-height: 290px; }
   .executive-chart-forest { justify-content: flex-start; padding: 2rem 1rem 2.25rem; }
   .executive-tree-node { min-width: 215px; }
