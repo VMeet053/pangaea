@@ -1,99 +1,190 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Award, Mail, Search, Users } from 'lucide-react';
+import { GitBranch, Mail, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
+import './Executive.css';
 
-const executiveRolePattern = /\b(ceo|chief executive|executive|director)\b/i;
+const blankForm = { name: '', title: '', email: '', parentId: '' };
 
-const displayName = person => String(person?.name || person?.email || 'Unnamed user')
-  .replace(/\s*\([^()]*\)\s*$/, '')
-  .trim();
+function ExecutiveNode({ node, childrenByParent, canEdit, onAdd, onEdit, onDelete, ancestors = new Set() }) {
+  if (ancestors.has(node._id)) return null;
+  const nextAncestors = new Set(ancestors);
+  nextAncestors.add(node._id);
+  const children = childrenByParent.get(node._id) || [];
 
-const displayRole = person => {
-  const role = String(person?.roleName || person?.accessRoleName || person?.role || '').trim();
-  if (role && !/individual access/i.test(role)) return role;
-  return String(person?.baseRole || person?.role || 'Executive').replace(/_/g, ' ');
-};
+  return (
+    <div className="executive-tree-node">
+      <article className="executive-node-card">
+        <div className="executive-node-icon" aria-hidden="true">{node.name?.trim()?.charAt(0)?.toUpperCase() || <Users size={19} />}</div>
+        <p className="executive-node-title">{node.title}</p>
+        <h2 className="executive-node-name">{node.name}</h2>
+        {node.email && <a className="executive-node-email" href={`mailto:${node.email}`}><Mail size={14} />{node.email}</a>}
+        {canEdit && <div className="executive-node-actions">
+          <button type="button" onClick={() => onAdd(node)} title={`Add a report under ${node.name}`} aria-label={`Add a report under ${node.name}`}><Plus size={15} /> Add report</button>
+          <button type="button" onClick={() => onEdit(node)} title={`Edit ${node.name}`} aria-label={`Edit ${node.name}`}><Pencil size={15} /></button>
+          <button type="button" className="danger" onClick={() => onDelete(node)} title={`Delete ${node.name}`} aria-label={`Delete ${node.name}`}><Trash2 size={15} /></button>
+        </div>}
+      </article>
+      {children.length > 0 && <div className="executive-node-children">
+        {children.map(child => <ExecutiveNode key={child._id} node={child} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} ancestors={nextAncestors} />)}
+      </div>}
+    </div>
+  );
+}
+
+function ExecutiveForm({ form, setForm, editing, nodes, onClose, onSubmit, saving, error }) {
+  const blockedParentIds = useMemo(() => {
+    if (!editing?._id) return new Set();
+    const childrenByParent = new Map();
+    nodes.forEach(node => {
+      if (!node.parentId) return;
+      if (!childrenByParent.has(node.parentId)) childrenByParent.set(node.parentId, []);
+      childrenByParent.get(node.parentId).push(node._id);
+    });
+    const descendants = new Set([editing._id]);
+    const pending = [editing._id];
+    while (pending.length) {
+      const parentId = pending.pop();
+      (childrenByParent.get(parentId) || []).forEach(childId => {
+        if (!descendants.has(childId)) { descendants.add(childId); pending.push(childId); }
+      });
+    }
+    return descendants;
+  }, [editing, nodes]);
+
+  return (
+    <div className="executive-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="executive-modal" role="dialog" aria-modal="true" aria-labelledby="executive-form-title">
+        <header className="executive-modal-header">
+          <div><p className="executive-modal-eyebrow">Organization chart</p><h2 id="executive-form-title">{editing ? 'Edit executive' : 'Add executive'}</h2></div>
+          <button type="button" className="executive-icon-button" onClick={onClose} aria-label="Close"><X size={20} /></button>
+        </header>
+        <form onSubmit={onSubmit} className="executive-form">
+          <label>Full name<input required maxLength={120} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} placeholder="Enter name" autoFocus /></label>
+          <label>Role / title<input required maxLength={100} value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} placeholder="e.g. CEO, Director, Manager" /></label>
+          <label>Email <span>(optional)</span><input type="email" maxLength={254} value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} placeholder="name@example.com" /></label>
+          <label>Reports to<select value={form.parentId} onChange={event => setForm({ ...form, parentId: event.target.value })}>
+            <option value="">No manager (top level)</option>
+            {nodes.filter(node => !blockedParentIds.has(node._id)).map(node => <option key={node._id} value={node._id}>{node.name} · {node.title}</option>)}
+          </select></label>
+          {error && <p role="alert" className="executive-form-error">{error}</p>}
+          <footer className="executive-modal-footer"><button type="button" className="executive-secondary-button" onClick={onClose}>Cancel</button><button className="executive-primary-button" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add to chart'}</button></footer>
+        </form>
+      </section>
+    </div>
+  );
+}
 
 export default function Executive() {
   const { user } = useAuth();
-  const [people, setPeople] = useState([]);
-  const [search, setSearch] = useState('');
+  const canEdit = user?.role === 'CEO';
+  const [nodes, setNodes] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState(blankForm);
+  const [editing, setEditing] = useState(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    axios.get('/api/chat/users', { withCredentials: true })
-      .then(response => {
-        if (!active) return;
-        const currentUser = user?._id ? [{ ...user, baseRole: user.role }] : [];
-        const combined = [...(Array.isArray(response.data) ? response.data : []), ...currentUser];
-        const executives = combined.filter(person => executiveRolePattern.test([
-          person.role,
-          person.roleName,
-          person.accessRoleName,
-          person.baseRole,
-          person.name,
-        ].filter(Boolean).join(' ')));
-        const unique = new Map(executives.map(person => [String(person._id || person.email), person]));
-        setPeople(Array.from(unique.values()).sort((left, right) => {
-          const rank = person => /\b(ceo|chief executive)\b/i.test(displayRole(person)) ? 0 : /\bdirector\b/i.test(displayRole(person)) ? 1 : 2;
-          return rank(left) - rank(right) || displayName(left).localeCompare(displayName(right));
-        }));
-      })
-      .catch(err => {
-        if (active) setError(err.response?.data?.detail || 'Could not load the executive directory. Please refresh and try again.');
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [user]);
+  const loadChart = useCallback(async () => {
+    setLoadError('');
+    try {
+      const response = await axios.get('/api/executives', { withCredentials: true });
+      setNodes(Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      setLoadError(error.response?.data?.detail || 'Could not load the executive chart. Please refresh and try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const filteredPeople = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return people;
-    return people.filter(person => `${displayName(person)} ${displayRole(person)} ${person.email || ''}`.toLowerCase().includes(term));
-  }, [people, search]);
+  useEffect(() => { loadChart(); }, [loadChart]);
+
+  const childrenByParent = useMemo(() => {
+    const map = new Map();
+    nodes.forEach(node => {
+      if (!node.parentId || !nodes.some(parent => parent._id === node.parentId)) return;
+      if (!map.has(node.parentId)) map.set(node.parentId, []);
+      map.get(node.parentId).push(node);
+    });
+    map.forEach(children => children.sort((a, b) => a.name.localeCompare(b.name)));
+    return map;
+  }, [nodes]);
+  const nodeIds = useMemo(() => new Set(nodes.map(node => node._id)), [nodes]);
+  const roots = useMemo(() => nodes.filter(node => !node.parentId || !nodeIds.has(node.parentId)).sort((a, b) => a.name.localeCompare(b.name)), [nodes, nodeIds]);
+
+  const openAdd = parent => {
+    setEditing(null);
+    setForm({ ...blankForm, parentId: parent?._id || '' });
+    setFormError('');
+    setNotice('');
+    setIsFormOpen(true);
+  };
+  const openEdit = node => {
+    setEditing(node);
+    setForm({ name: node.name || '', title: node.title || '', email: node.email || '', parentId: node.parentId || '' });
+    setFormError('');
+    setNotice('');
+    setIsFormOpen(true);
+  };
+  const closeForm = () => { if (!saving) { setEditing(null); setFormError(''); setIsFormOpen(false); } };
+
+  const submitForm = async event => {
+    event.preventDefault();
+    setSaving(true);
+    setFormError('');
+    try {
+      const payload = { ...form, name: form.name.trim(), title: form.title.trim(), email: form.email.trim(), parentId: form.parentId || null };
+      if (editing) await axios.put(`/api/executives/${editing._id}`, payload, { withCredentials: true });
+      else await axios.post('/api/executives', payload, { withCredentials: true });
+      setEditing(null);
+      setIsFormOpen(false);
+      setNotice(editing ? 'Executive chart entry updated.' : 'Executive added to the chart.');
+      await loadChart();
+    } catch (error) {
+      setFormError(error.response?.data?.detail || 'Could not save this executive. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteNode = async node => {
+    const directReports = nodes.filter(item => item.parentId === node._id).length;
+    const reportNote = directReports ? ` ${directReports} direct report${directReports === 1 ? '' : 's'} will move to ${node.parentId ? 'the same manager' : 'the top level'}.` : '';
+    if (!window.confirm(`Delete ${node.name} (${node.title}) from the executive chart?${reportNote}`)) return;
+    setNotice('');
+    try {
+      await axios.delete(`/api/executives/${node._id}`, { withCredentials: true });
+      setNotice('Executive removed from the chart.');
+      await loadChart();
+    } catch (error) {
+      setLoadError(error.response?.data?.detail || 'Could not delete this executive. Please try again.');
+    }
+  };
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-sky-100 text-sky-800"><Award size={24} /></div>
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold text-slate-900">Executive</h1>
-            <p className="mt-1 text-sm text-slate-500">Executive leadership and director contacts.</p>
-          </div>
+    <div className="executive-page">
+      <header className="executive-page-header">
+        <div className="executive-page-heading">
+          <div className="executive-page-icon"><GitBranch size={23} /></div>
+          <div><p className="executive-eyebrow">Pangaea Pathways</p><h1>Executive</h1><p className="executive-page-subtitle">Organization structure and reporting lines.</p></div>
         </div>
-        <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-600">
-          <Users size={16} className="text-sky-700" /> {people.length} {people.length === 1 ? 'executive' : 'executives'}
-        </div>
+        <div className="executive-page-tools"><span className="executive-count"><Users size={17} />{nodes.length} {nodes.length === 1 ? 'person' : 'people'}</span>{canEdit && <button type="button" className="executive-primary-button" onClick={() => openAdd(null)}><Plus size={17} /> Add executive</button>}</div>
       </header>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 p-4 sm:p-5">
-          <label className="relative block max-w-md">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name, role, or email" aria-label="Search executives" className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm text-slate-800 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100" />
-          </label>
-        </div>
+      {notice && <p className="executive-notice" role="status">{notice}</p>}
+      {loadError && <div className="executive-error" role="alert"><span>{loadError}</span><button type="button" onClick={loadChart}>Retry</button></div>}
 
-        {error ? <p role="alert" className="m-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>
-          : loading ? <p role="status" className="p-10 text-center text-sm text-slate-500">Loading executive directory…</p>
-            : filteredPeople.length === 0 ? <p className="p-10 text-center text-sm text-slate-500">No executive accounts found.</p>
-              : <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3">
-                {filteredPeople.map(person => (
-                  <article key={person._id || person.email} className="flex min-w-0 items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition hover:border-sky-200 hover:bg-sky-50/50">
-                    <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sky-100 font-bold uppercase text-sky-800">{displayName(person).charAt(0)}</div>
-                    <div className="min-w-0 flex-1">
-                      <h2 className="truncate font-semibold text-slate-900" title={displayName(person)}>{displayName(person)}</h2>
-                      <p className="mt-0.5 text-sm font-medium text-sky-800">{displayRole(person)}</p>
-                      {person.email && <a href={`mailto:${person.email}`} className="mt-2 inline-flex max-w-full items-center gap-1.5 text-xs text-slate-600 hover:text-sky-800"><Mail size={14} className="shrink-0" /><span className="truncate">{person.email}</span></a>}
-                    </div>
-                  </article>
-                ))}
-              </div>}
+      <section className="executive-chart-panel" aria-label="Executive organization chart">
+        {loading ? <p className="executive-empty" role="status">Loading organization chart…</p>
+          : !loadError && roots.length === 0 ? <div className="executive-empty-state"><div className="executive-empty-icon"><GitBranch size={25} /></div><h2>{canEdit ? 'Start the organization chart' : 'Organization chart is being prepared'}</h2><p>{canEdit ? 'Add the top-level executive first, then add each person under their manager.' : 'The organization chart will appear here once it has been set up.'}</p>{canEdit && <button type="button" className="executive-primary-button" onClick={() => openAdd(null)}><Plus size={17} /> Add first executive</button>}</div>
+            : !loadError && <div className="executive-chart-scroll"><div className="executive-chart-forest">{roots.map(node => <ExecutiveNode key={node._id} node={node} childrenByParent={childrenByParent} canEdit={canEdit} onAdd={openAdd} onEdit={openEdit} onDelete={deleteNode} />)}</div></div>}
       </section>
+
+      {canEdit && <p className="executive-editor-hint">Only the CEO can manage chart entries. Other users can view the reporting tree.</p>}
+      {canEdit && isFormOpen && <ExecutiveForm form={form} setForm={setForm} editing={editing} nodes={nodes} onClose={closeForm} onSubmit={submitForm} saving={saving} error={formError} />}
     </div>
   );
 }

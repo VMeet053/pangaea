@@ -50,6 +50,7 @@ from routes.imp_form_signing import router as imp_form_signing_router
 from routes.client_leads import router as client_leads_router
 from routes.desktop_screen_captures import router as desktop_screen_captures_router
 from routes.chat import router as chat_router
+from routes.executives import router as executives_router
 
 _IS_PRODUCTION = os.environ.get("ENV", "development") == "production"
 
@@ -156,6 +157,7 @@ app.include_router(imp_form_signing_router)
 app.include_router(client_leads_router)
 app.include_router(desktop_screen_captures_router)
 app.include_router(chat_router)
+app.include_router(executives_router)
 
 
 @app.middleware("http")
