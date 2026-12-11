@@ -991,7 +991,11 @@ export default function EditLead() {
       clientInfo.email = preferredEmail?.emailAddress?.trim() || '';
 
       try {
-        await axios.patch(`/api/leads/${id}/client-info`, clientInfo);
+        const clientInfoParams = new URLSearchParams();
+        if (['tra', 'skill_assessment', 'admissions'].includes(module)) {
+          clientInfoParams.set('module', module);
+        }
+        await axios.patch(`/api/leads/${id}/client-info${clientInfoParams.size ? `?${clientInfoParams.toString()}` : ''}`, clientInfo);
         navigate(returnPath);
       } catch (err) {
         setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to update client information');

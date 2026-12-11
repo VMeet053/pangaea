@@ -311,8 +311,13 @@ export default function LeadDetail() {
   const [searchParams] = useSearchParams();
   const requestedModule = searchParams.get('module')?.toLowerCase()
     || (location.pathname.startsWith('/skill-assessment/') ? 'skill_assessment' : '');
-  const isTraModuleRoute = location.pathname.startsWith('/tra/') || searchParams.get('workspace')?.toUpperCase() === 'TRA';
-  const editModule = isTraModuleRoute ? 'tra' : requestedModule === 'skill_assessment' ? 'skill_assessment' : 'leads';
+  const isTraModuleRoute = location.pathname.startsWith('/tra/')
+    || searchParams.get('workspace')?.toUpperCase() === 'TRA'
+    || requestedModule === 'tra'
+    || searchParams.get('serviceType')?.toUpperCase() === 'TRA';
+  const editModule = isTraModuleRoute
+    ? 'tra'
+    : ['skill_assessment', 'admissions'].includes(requestedModule) ? requestedModule : 'leads';
   const { user, isCEO, hasPermission } = useAuth();
   const canEditLeads = hasPermission(editModule, 'edit');
   const editModuleQuery = editModule === 'leads' ? '' : `?module=${editModule}`;
@@ -1200,7 +1205,9 @@ export default function LeadDetail() {
   };
 
   const saveClientInfo = async payload => {
-    await axios.patch(`/api/leads/${id}/client-info`, payload);
+    const params = new URLSearchParams();
+    if (editModule !== 'leads') params.set('module', editModule);
+    await axios.patch(`/api/leads/${id}/client-info${params.size ? `?${params.toString()}` : ''}`, payload);
     setLead(previous => ({
       ...previous,
       ...payload,
@@ -1225,7 +1232,12 @@ export default function LeadDetail() {
       setEditingField(null);
     } catch (err) {
       console.error(err);
-      alert('Failed to save update');
+      const detail = err.response?.data?.detail;
+      const message = typeof detail === 'string'
+        ? detail
+        : Array.isArray(detail) ? detail.map(item => item?.msg).filter(Boolean).join(', ')
+          : detail?.message;
+      alert(message || 'Failed to save update');
     }
   };
 
