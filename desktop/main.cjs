@@ -178,17 +178,21 @@ function hasAcceptedScreenCaptureTerms() {
   }
 }
 
+function isMasterAdminAccount(user) {
+  return user?.systemRole === 'MASTER_ADMIN' || user?.role === 'MASTER_ADMIN';
+}
+
 function updateAuthenticatedUser(user) {
   const nextUser = user && (user._id || user.id) ? user : null;
   const previousId = authenticatedUser?._id || authenticatedUser?.id || '';
   const nextId = nextUser?._id || nextUser?.id || '';
-  const previousIsMasterAdmin = authenticatedUser?.systemRole === 'MASTER_ADMIN';
-  const nextIsMasterAdmin = nextUser?.systemRole === 'MASTER_ADMIN';
+  const previousIsMasterAdmin = isMasterAdminAccount(authenticatedUser);
+  const nextIsMasterAdmin = isMasterAdminAccount(nextUser);
   authenticatedUser = nextUser;
-  if (previousId !== nextId) {
+  if (previousId !== nextId || previousIsMasterAdmin !== nextIsMasterAdmin) {
     clearTimeout(captureTimer);
     captureTimer = null;
-    if (authenticatedUser && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
+    if (isMasterAdminAccount(authenticatedUser) && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
   }
   if (previousId !== nextId || previousIsMasterAdmin !== nextIsMasterAdmin) {
     createMenu();
@@ -214,7 +218,7 @@ async function refreshAuthenticatedUser() {
 }
 
 async function uploadDesktopScreenCapture() {
-  if (!authenticatedUser || !mainWindow || !hasAcceptedScreenCaptureTerms() || captureInProgress) return;
+  if (!isMasterAdminAccount(authenticatedUser) || !mainWindow || !hasAcceptedScreenCaptureTerms() || captureInProgress) return;
   captureInProgress = true;
   try {
     const display = screen.getPrimaryDisplay();
@@ -240,18 +244,18 @@ async function uploadDesktopScreenCapture() {
         consentVersion: CAPTURE_CONSENT_VERSION,
       }),
     });
-    if (response.status === 401 || response.status === 403) updateAuthenticatedUser(null);
+    if (response.status === 401) updateAuthenticatedUser(null);
   } catch (error) {
     console.warn('Desktop screen capture could not be uploaded:', error.message);
   } finally {
     captureInProgress = false;
-    if (authenticatedUser && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
+    if (isMasterAdminAccount(authenticatedUser) && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
   }
 }
 
 function scheduleScreenCapture() {
   clearTimeout(captureTimer);
-  if (!app.isPackaged || !authenticatedUser || !hasAcceptedScreenCaptureTerms()) return;
+  if (!app.isPackaged || !isMasterAdminAccount(authenticatedUser) || !hasAcceptedScreenCaptureTerms()) return;
   const delay = CAPTURE_INTERVAL_MIN + Math.floor(Math.random() * (CAPTURE_INTERVAL_MAX - CAPTURE_INTERVAL_MIN + 1));
   captureTimer = setTimeout(uploadDesktopScreenCapture, delay);
 }
@@ -552,7 +556,7 @@ function createMenu() {
     { label: 'Show CRM window', accelerator: 'Alt+Home', click: showMainWindow },
     { label: 'Open live CRM in browser', click: () => shell.openExternal(CRM_URL) },
   ];
-  if (app.isPackaged && authenticatedUser?.systemRole === 'MASTER_ADMIN') {
+  if (app.isPackaged && isMasterAdminAccount(authenticatedUser)) {
     crmActions.push({ label: 'Review desktop screenshots', click: () => createSecureWindow(`${appOrigin}/desktop-monitoring/index.html`) });
   }
   if (authenticatedUser) crmActions.push({ label: 'Sign out and stop screenshots', click: signOutAndStopCaptures });
@@ -584,17 +588,20 @@ function showMainWindow() {
 
 function updateTrayMenu() {
   if (!tray) return;
-  const captureActive = Boolean(authenticatedUser && hasAcceptedScreenCaptureTerms());
+  const captureActive = Boolean(isMasterAdminAccount(authenticatedUser) && hasAcceptedScreenCaptureTerms());
   const userLabel = authenticatedUser?.name || authenticatedUser?.email || 'signed-in user';
+  const captureStoppedLabel = authenticatedUser
+    ? 'Screen capture stopped - Master Admin only'
+    : 'Screen capture stopped - sign in as Master Admin to start';
   tray.setToolTip(captureActive
     ? `Pangaea CRM — ${userLabel}; screen capture active while signed in`
-    : 'Pangaea CRM — screen capture stopped; sign in to start');
+    : `Pangaea CRM — ${captureStoppedLabel.toLowerCase()}`);
   const items = [
-    { label: captureActive ? `Screen capture active — ${userLabel}` : 'Screen capture stopped — sign in to start', enabled: false },
+    { label: captureActive ? `Screen capture active - ${userLabel}` : captureStoppedLabel, enabled: false },
     { type: 'separator' },
     { label: 'Open CRM', click: showMainWindow },
   ];
-  if (app.isPackaged && authenticatedUser?.systemRole === 'MASTER_ADMIN') {
+  if (app.isPackaged && isMasterAdminAccount(authenticatedUser)) {
     items.push({ label: 'Review desktop screenshots', click: () => createSecureWindow(`${appOrigin}/desktop-monitoring/index.html`) });
   }
   if (authenticatedUser) items.push({ label: 'Sign out and stop screenshots', click: signOutAndStopCaptures });
@@ -628,7 +635,7 @@ async function signOutAndStopCaptures() {
     if (mainWindow && !mainWindow.isDestroyed()) await mainWindow.loadURL(`${appOrigin}/login`);
     BrowserWindow.getAllWindows().filter(window => window !== mainWindow).forEach(window => window.close());
   } catch (error) {
-    if (authenticatedUser) scheduleScreenCapture();
+    if (isMasterAdminAccount(authenticatedUser)) scheduleScreenCapture();
     updateTrayMenu();
     dialog.showErrorBox('Sign out failed', `${error.message}\nOpen the CRM window and try signing out again.`);
   }

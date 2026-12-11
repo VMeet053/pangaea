@@ -9,6 +9,8 @@ export const PERMISSION_ACTIONS = [
 
 export const ACCESS_MODULES = [
   { key: 'dashboard', label: 'Dashboard', actions: ['list'] },
+  { key: 'chat', label: 'Chat', actions: ['list'] },
+  { key: 'executive', label: 'Executive', actions: ['list'] },
   { key: 'leads', label: 'Leads', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'immigration', label: 'Immigration Pipeline', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'appointments', label: 'Appointments', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
@@ -67,6 +69,8 @@ export function pagePermission(pathname, search = '') {
   const path = String(pathname || '/').replace(/\/$/, '') || '/';
   const params = new URLSearchParams(search);
   if (path === '/profile' || path === '/access-control') return null;
+  if (path === '/chat') return { module: 'chat', action: 'list' };
+  if (path === '/executive') return { module: 'executive', action: 'list' };
   if (path === '/create-account') return { module: 'team', action: 'entry' };
   if (path === '/' || path === '/dashboard') return { module: 'dashboard', action: 'list' };
   const leadModule = ['leads', 'admissions', 'skill_assessment', 'tra'].includes(params.get('module'))

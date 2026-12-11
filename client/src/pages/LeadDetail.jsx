@@ -320,7 +320,6 @@ export default function LeadDetail() {
   const [lead, setLead] = useState(null);
   const leadDataRequestRef = useRef(0);
   const hasTraService = isTraLead(lead);
-  const manualAgreementFlow = requiresManualAgreementSignatures(lead);
   const relatedLeadRows = lead?.relatedLeads?.length
     ? lead.relatedLeads.map(row => row.id === id
       ? { ...row, ...lead, id: row.id, services: Array.isArray(lead.services) ? lead.services : row.services }
@@ -343,6 +342,17 @@ export default function LeadDetail() {
     ? (activeServiceIndex >= 0 ? lead?.services?.[activeServiceIndex] || selectedRelatedService : lead || selectedRelatedService)
     : selectedRelatedService || lead;
   const activeServiceField = key => activeServiceData?.[key] ?? (activeServiceIndex <= 0 ? lead?.[key] : undefined);
+  const hasServiceRows = Array.isArray(lead?.services) && lead.services.length > 0;
+  const isServiceScopedClientInfo = activeServiceIndex >= 0 && hasServiceRows;
+  const activeClientInfo = activeServiceIndex <= 0
+    ? { ...(lead || {}), ...(activeServiceData?.clientInfo || {}) }
+    : activeServiceData?.clientInfo || {};
+  const activeClientField = key => activeClientInfo?.[key];
+  const manualAgreementFlow = requiresManualAgreementSignatures(activeClientInfo);
+  const clientInfoEditParams = new URLSearchParams();
+  if (editModule !== 'leads') clientInfoEditParams.set('module', editModule);
+  if (isServiceScopedClientInfo) clientInfoEditParams.set('serviceIndex', String(activeServiceIndex));
+  const clientInfoEditQuery = clientInfoEditParams.size ? `?${clientInfoEditParams.toString()}` : '';
   const showTraWorkspace = legacyTraWorkspace && (selectedRelatedService
     ? isRelatedServiceTra(selectedRelatedService)
     : hasTraService);
@@ -456,7 +466,7 @@ export default function LeadDetail() {
     setReminderDraft('');
     setFeeReminderDetails({});
     setReminderRecipient('');
-  }, [id]);
+  }, [id, activeServiceIndex]);
   const addReminderItem = (value) => {
     const item = value.trim();
     if (!item) return;
@@ -713,8 +723,8 @@ export default function LeadDetail() {
   };
 
   const leadEmailOptions = [
-    ...(lead?.emailAddresses || []).map((entry) => entry.emailAddress),
-    lead?.email,
+    ...(activeClientField('emailAddresses') || []).map((entry) => entry.emailAddress),
+    activeClientField('email'),
   ].filter((email, index, all) => email && all.indexOf(email) === index);
 
   const handleSendReminder = async () => {
@@ -1033,18 +1043,24 @@ export default function LeadDetail() {
       }
 
       // Prepopulate secondary applicant edit state
-      let loadedSecondaryApplicants = leadRes.data.secondaryApplicants || [];
-      if (loadedSecondaryApplicants.length === 0 && leadRes.data.secondaryRelationship) {
+      const serviceForClientInfo = activeServiceIndex >= 0
+        ? leadRes.data?.services?.[activeServiceIndex]
+        : leadRes.data;
+      const fetchedClientInfo = activeServiceIndex <= 0
+        ? { ...leadRes.data, ...(serviceForClientInfo?.clientInfo || {}) }
+        : serviceForClientInfo?.clientInfo || {};
+      let loadedSecondaryApplicants = fetchedClientInfo.secondaryApplicants || [];
+      if (loadedSecondaryApplicants.length === 0 && fetchedClientInfo.secondaryRelationship) {
         loadedSecondaryApplicants = [{
-          secondaryRelationship: leadRes.data.secondaryRelationship || '',
-          secondaryFirstName: leadRes.data.secondaryFirstName || '',
-          secondaryLastName: leadRes.data.secondaryLastName || '',
-          secondaryDob: leadRes.data.secondaryDob || '',
-          secondaryPassport: leadRes.data.secondaryPassport || '',
-          secondaryContactCode: leadRes.data.secondaryContactCode || '+91',
-          secondaryContactNumber: leadRes.data.secondaryContactNumber || '',
-          secondaryEmail: leadRes.data.secondaryEmail || '',
-          secondaryAddress: leadRes.data.secondaryAddress || ''
+          secondaryRelationship: fetchedClientInfo.secondaryRelationship || '',
+          secondaryFirstName: fetchedClientInfo.secondaryFirstName || '',
+          secondaryLastName: fetchedClientInfo.secondaryLastName || '',
+          secondaryDob: fetchedClientInfo.secondaryDob || '',
+          secondaryPassport: fetchedClientInfo.secondaryPassport || '',
+          secondaryContactCode: fetchedClientInfo.secondaryContactCode || '+91',
+          secondaryContactNumber: fetchedClientInfo.secondaryContactNumber || '',
+          secondaryEmail: fetchedClientInfo.secondaryEmail || '',
+          secondaryAddress: fetchedClientInfo.secondaryAddress || ''
         }];
       }
       setSecondaryApplicants(loadedSecondaryApplicants);
@@ -1190,22 +1206,36 @@ export default function LeadDetail() {
     setTempValue(currentValue || '');
   };
 
+  const saveClientInfo = async payload => {
+    if (isServiceScopedClientInfo) {
+      await axios.patch(`/api/leads/${id}/services/${activeServiceIndex}/client-info`, payload);
+      setLead(previous => {
+        const services = [...(previous.services || [])];
+        services[activeServiceIndex] = {
+          ...(services[activeServiceIndex] || {}),
+          clientInfo: { ...(services[activeServiceIndex]?.clientInfo || {}), ...payload },
+        };
+        return { ...previous, services };
+      });
+      return;
+    }
+
+    await axios.patch(`/api/leads/${id}`, payload);
+    setLead(previous => ({ ...previous, ...payload }));
+  };
+
   const saveEditField = async (fieldName) => {
     try {
       let patchPayload = { [fieldName]: tempValue };
 
       // Keep fullName synced if editing firstName or lastName
       if (fieldName === 'firstName') {
-        patchPayload.fullName = `${tempValue} ${lead.lastName || ''}`.trim();
+        patchPayload.fullName = `${tempValue} ${activeClientField('lastName') || ''}`.trim();
       } else if (fieldName === 'lastName') {
-        patchPayload.fullName = `${lead.firstName || ''} ${tempValue}`.trim();
+        patchPayload.fullName = `${activeClientField('firstName') || ''} ${tempValue}`.trim();
       }
 
-      await axios.patch(`/api/leads/${id}`, patchPayload);
-      setLead(prev => ({
-        ...prev,
-        ...patchPayload
-      }));
+      await saveClientInfo(patchPayload);
       setEditingField(null);
     } catch (err) {
       console.error(err);
@@ -1270,11 +1300,7 @@ export default function LeadDetail() {
 
     try {
       const payload = { secondaryApplicants: editingSecondaryApplicants };
-      await axios.patch(`/api/leads/${id}`, payload);
-      setLead(prev => ({
-        ...prev,
-        secondaryApplicants: editingSecondaryApplicants
-      }));
+      await saveClientInfo(payload);
       setSecondaryApplicants(editingSecondaryApplicants);
       setEditingSecondary(false);
       alert('Secondary Applicants saved successfully');
@@ -1768,16 +1794,16 @@ export default function LeadDetail() {
 
             <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 sm:grid-cols-2 2xl:grid-cols-4">
               <div className="flex min-w-0 items-start text-slate-700">
-                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{lead.phone || 'No phone'}</span>
+                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{activeClientField('phone') || activeClientField('phoneNumbers')?.find(number => number.isPreferred)?.contactNumber || 'No phone'}</span>
               </div>
               <div className="flex min-w-0 items-start text-slate-700">
-                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{lead.email || 'No email'}</span>
+                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{activeClientField('email') || activeClientField('emailAddresses')?.find(item => item.isPreferred)?.emailAddress || 'No email'}</span>
               </div>
               <div className="flex min-w-0 items-start text-slate-700">
-                <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">DOB: {lead.dateOfBirth || 'N/A'}</span>
+                <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">DOB: {activeClientField('dateOfBirth') || 'N/A'}</span>
               </div>
               <div className="flex min-w-0 items-start text-slate-700 font-bold">
-                <User className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">Gender: {lead.gender || 'N/A'}</span>
+                <User className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">Gender: {activeClientField('gender') || 'N/A'}</span>
               </div>
             </div>
           </div>
@@ -1813,14 +1839,14 @@ export default function LeadDetail() {
 
       {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {canEditLeads && <div className="mb-4 flex justify-end">
-          <button type="button" onClick={() => navigate(`/leads/${id}/edit${editModuleQuery}`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
+          <button type="button" onClick={() => navigate(`/leads/${id}/edit${clientInfoEditQuery}`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
             <Edit2 className="h-4 w-4" /> Edit Lead
           </button>
         </div>}
         <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Mobile</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</p></div>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{lead.email || lead.emailAddresses?.find(item => item.isPreferred)?.emailAddress || '—'}</p></div>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current Visa</p><p className="mt-1 text-sm font-medium text-slate-900">{lead.currentVisaType || lead.visaSubclass || lead.visaSubClass || '—'}</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Mobile</p><p className="mt-1 text-sm font-medium text-slate-900">{activeClientField('phone') || activeClientField('phoneNumbers')?.find(number => number.isPreferred)?.contactNumber || '—'}</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeClientField('email') || activeClientField('emailAddresses')?.find(item => item.isPreferred)?.emailAddress || '—'}</p></div>
+        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current Visa</p><p className="mt-1 text-sm font-medium text-slate-900">{activeClientField('currentVisaType') || activeClientField('visaSubclass') || activeClientField('visaSubClass') || '—'}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Service Fees</p><p className="mt-1 text-sm font-medium text-slate-900">{traFeeTotal ? `${formatTraCurrency(traFeeTotal)} · ${traFeeDue > 0 ? 'Due' : 'Paid'}` : '—'}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeServiceField('traId') || activeServiceField('username') || '-'}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Password</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeServiceField('traPassword') || activeServiceField('password') || '-'}</p></div>
@@ -2015,25 +2041,25 @@ export default function LeadDetail() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {[
-                  { key: 'firstName', label: 'First Name', type: 'text', val: lead.firstName },
-                  { key: 'lastName', label: 'Last Name', type: 'text', val: lead.lastName },
-                  { key: 'dateOfBirth', label: 'Date of Birth', type: 'date', val: lead.dateOfBirth },
+                  { key: 'firstName', label: 'First Name', type: 'text', val: activeClientField('firstName') },
+                  { key: 'lastName', label: 'Last Name', type: 'text', val: activeClientField('lastName') },
+                  { key: 'dateOfBirth', label: 'Date of Birth', type: 'date', val: activeClientField('dateOfBirth') },
                   {
                     key: 'gender',
                     label: 'Gender',
                     type: 'select',
                     options: ['Male', 'Female', 'Other'],
-                    val: lead.gender
+                    val: activeClientField('gender')
                   },
                   {
                     key: 'maritalStatus',
                     label: 'Marital Status',
                     type: 'select',
                     options: ['Never Married', 'Married', 'Divorced', 'Widowed'],
-                    val: lead.maritalStatus
+                    val: activeClientField('maritalStatus')
                   },
-                  { key: 'visaExpiryDate', label: 'Visa Expiry Date', type: 'date', val: lead.visaExpiryDate },
-                  { key: 'passportNumber', label: 'Passport Number', type: 'text', val: lead.passportNumber }
+                  { key: 'visaExpiryDate', label: 'Visa Expiry Date', type: 'date', val: activeClientField('visaExpiryDate') },
+                  { key: 'passportNumber', label: 'Passport Number', type: 'text', val: activeClientField('passportNumber') }
                 ].map(field => {
                   const isEditing = editingField === field.key;
                   return (
@@ -2097,7 +2123,7 @@ export default function LeadDetail() {
                 </div>
                 {canEditLeads && (
                   <button
-                    onClick={() => navigate(`/leads/${id}/edit${editModuleQuery}`)}
+                    onClick={() => navigate(`/leads/${id}/edit${clientInfoEditQuery}`)}
                     className="flex items-center text-xs font-bold text-[#6366F1] bg-indigo-50 hover:bg-indigo-100 py-1.5 px-3 rounded-lg border border-indigo-200 transition"
                   >
                     <Edit2 className="w-3.5 h-3.5 mr-1" /> Edit Info
@@ -2110,9 +2136,9 @@ export default function LeadDetail() {
                 {/* Contact Numbers List */}
                 <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200/60 space-y-3">
                   <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Phone Numbers</h4>
-                  {lead.phoneNumbers && lead.phoneNumbers.length > 0 ? (
+                  {activeClientField('phoneNumbers') && activeClientField('phoneNumbers').length > 0 ? (
                     <div className="space-y-2">
-                      {lead.phoneNumbers.map((pn, i) => (
+                      {activeClientField('phoneNumbers').map((pn, i) => (
                         <div key={i} className={`p-2.5 rounded-lg border flex justify-between items-center bg-white ${pn.isPreferred ? 'border-indigo-250 shadow-sm ring-1 ring-indigo-50' : 'border-slate-150'}`}>
                           <div className="flex items-center space-x-2">
                             <span className="text-[10px] bg-slate-100 text-slate-550 font-bold px-2 py-0.5 rounded uppercase">
@@ -2132,7 +2158,7 @@ export default function LeadDetail() {
                     </div>
                   ) : (
                     <div className="p-2.5 rounded-lg border border-dashed border-slate-200 text-slate-400 text-xs italic bg-white">
-                      {lead.phone || 'No phone numbers provided'}
+                      {activeClientField('phone') || 'No phone numbers provided'}
                     </div>
                   )}
                 </div>
@@ -2140,9 +2166,9 @@ export default function LeadDetail() {
                 {/* Email Addresses List */}
                 <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200/60 space-y-3">
                   <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Email Addresses</h4>
-                  {lead.emailAddresses && lead.emailAddresses.length > 0 ? (
+                  {activeClientField('emailAddresses') && activeClientField('emailAddresses').length > 0 ? (
                     <div className="space-y-2">
-                      {lead.emailAddresses.map((em, i) => (
+                      {activeClientField('emailAddresses').map((em, i) => (
                         <div key={i} className={`p-2.5 rounded-lg border flex justify-between items-center bg-white ${em.isPreferred ? 'border-indigo-255 shadow-sm ring-1 ring-indigo-50' : 'border-slate-150'}`}>
                           <div className="flex items-center space-x-2 overflow-hidden">
                             <span className="text-[10px] bg-slate-100 text-slate-550 font-bold px-2 py-0.5 rounded uppercase shrink-0">
@@ -2162,7 +2188,7 @@ export default function LeadDetail() {
                     </div>
                   ) : (
                     <div className="p-2.5 rounded-lg border border-dashed border-slate-200 text-slate-400 text-xs italic bg-white">
-                      {lead.email || 'No email addresses provided'}
+                      {activeClientField('email') || 'No email addresses provided'}
                     </div>
                   )}
                   <div className="mt-3 border-t border-slate-200 pt-3">
@@ -2259,9 +2285,9 @@ export default function LeadDetail() {
               {/* Physical Addresses Cards Grid */}
               <div className="bg-slate-50/50 p-5 rounded-2xl border border-slate-200/60 mb-6 space-y-4">
                 <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Physical Addresses</h4>
-                {lead.addresses && lead.addresses.length > 0 ? (
+                {activeClientField('addresses') && activeClientField('addresses').length > 0 ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {lead.addresses.map((addr, idx) => (
+                    {activeClientField('addresses').map((addr, idx) => (
                       <div key={idx} className={`p-4 rounded-xl border bg-white shadow-sm flex flex-col justify-between ${addr.isDefault ? 'border-indigo-400 ring-2 ring-indigo-50/50' : 'border-slate-200'}`}>
                         <div>
                           <div className="flex justify-between items-center mb-2.5 border-b border-slate-100 pb-1.5">
@@ -2277,7 +2303,7 @@ export default function LeadDetail() {
 
                           <div className="text-xs text-slate-650 space-y-0.5 font-mono">
                             <p className="font-semibold text-slate-805 font-sans text-sm">
-                              {lead.fullName || 'Applicant Name'}
+                              {activeClientField('fullName') || lead.fullName || 'Applicant Name'}
                             </p>
                             <p>{addr.addressLine1}</p>
                             {addr.addressLine2 && <p>{addr.addressLine2}</p>}
@@ -2294,12 +2320,12 @@ export default function LeadDetail() {
                   </div>
                 ) : (
                   <div className="p-4 rounded-xl border border-dashed border-slate-200 text-slate-400 text-xs italic bg-white">
-                    {lead.addressLine1 ? (
+                    {activeClientField('addressLine1') ? (
                       <div className="text-xs text-slate-650 space-y-0.5 font-mono">
-                        <p>{lead.addressLine1}</p>
-                        {lead.addressLine2 && <p>{lead.addressLine2}</p>}
-                        <p>{[lead.city, lead.state, lead.zipcode].filter(Boolean).join(', ')}</p>
-                        <p className="font-bold uppercase tracking-wide">{lead.country}</p>
+                        <p>{activeClientField('addressLine1')}</p>
+                        {activeClientField('addressLine2') && <p>{activeClientField('addressLine2')}</p>}
+                        <p>{[activeClientField('city'), activeClientField('state'), activeClientField('zipcode')].filter(Boolean).join(', ')}</p>
+                        <p className="font-bold uppercase tracking-wide">{activeClientField('country')}</p>
                       </div>
                     ) : 'No physical addresses provided'}
                   </div>
@@ -2312,32 +2338,32 @@ export default function LeadDetail() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-400 block mb-0.5">Facebook</span>
-                    {lead.facebookLink ? (
-                      <a href={lead.facebookLink} target="_blank" rel="noopener noreferrer" className="text-indigo-655 hover:underline font-semibold break-all">
-                        {lead.facebookLink}
+                    {activeClientField('facebookLink') ? (
+                      <a href={activeClientField('facebookLink')} target="_blank" rel="noopener noreferrer" className="text-indigo-655 hover:underline font-semibold break-all">
+                        {activeClientField('facebookLink')}
                       </a>
                     ) : <span className="text-slate-400 italic">None</span>}
                   </div>
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-400 block mb-0.5">LinkedIn</span>
-                    {lead.linkedinLink ? (
-                      <a href={lead.linkedinLink} target="_blank" rel="noopener noreferrer" className="text-indigo-655 hover:underline font-semibold break-all">
-                        {lead.linkedinLink}
+                    {activeClientField('linkedinLink') ? (
+                      <a href={activeClientField('linkedinLink')} target="_blank" rel="noopener noreferrer" className="text-indigo-655 hover:underline font-semibold break-all">
+                        {activeClientField('linkedinLink')}
                       </a>
                     ) : <span className="text-slate-400 italic">None</span>}
                   </div>
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-400 block mb-0.5">Instagram</span>
-                    {lead.instagramLink ? (
-                      <a href={lead.instagramLink} target="_blank" rel="noopener noreferrer" className="text-indigo-655 hover:underline font-semibold break-all">
-                        {lead.instagramLink}
+                    {activeClientField('instagramLink') ? (
+                      <a href={activeClientField('instagramLink')} target="_blank" rel="noopener noreferrer" className="text-indigo-655 hover:underline font-semibold break-all">
+                        {activeClientField('instagramLink')}
                       </a>
                     ) : <span className="text-slate-400 italic">None</span>}
                   </div>
                   <div className="bg-white p-2.5 rounded-lg border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-400 block mb-0.5">Partner / Source Link</span>
                     <span className="font-semibold text-slate-700">
-                      {lead.travelledCountries || <span className="text-slate-400 italic font-normal">None</span>}
+                      {activeClientField('travelledCountries') || <span className="text-slate-400 italic font-normal">None</span>}
                     </span>
                   </div>
                 </div>

@@ -227,6 +227,7 @@ export default function Layout() {
       name: 'Chat',
       path: '/chat',
       icon: MessageCircle,
+      module: 'chat',
       chatAvailable: true,
     },
     {
@@ -364,6 +365,7 @@ export default function Layout() {
       name: 'Executive',
       path: '/executive',
       icon: Award,
+      module: 'executive',
       executiveAvailable: true,
     },
     {
@@ -426,14 +428,12 @@ export default function Layout() {
   ];
 
   const navItems = isMasterAdmin
-    ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable || item.executiveAvailable)
+    ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable)
     : allNavItems.filter(item => {
       if (item.masterAdminOnly) return false;
-      if (item.chatAvailable || item.executiveAvailable) return true;
-      const roleAllows = item.roles.includes(user?.role);
+      const roleAllows = !item.roles || item.roles.includes(user?.role);
       const requiredAction = item.permissionAction || 'list';
-      const customRoleAllows = Boolean(user?.accessRoleId && item.module && hasPermission(item.module, requiredAction));
-      return customRoleAllows || (roleAllows && (!item.module || hasPermission(item.module, requiredAction)));
+      return roleAllows && (!item.module || hasPermission(item.module, requiredAction));
     });
 
   return (

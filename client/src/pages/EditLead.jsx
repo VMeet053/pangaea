@@ -105,9 +105,18 @@ export default function EditLead() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const module = searchParams.get('module') || 'leads';
-  const returnPath = module === 'tra'
-    ? `/tra/${id}?serviceType=TRA&workspace=TRA`
+  const parsedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
+  const isServiceScoped = Number.isInteger(parsedServiceIndex) && parsedServiceIndex >= 0;
+  const returnBasePath = module === 'tra'
+    ? `/tra/${id}`
     : module === 'skill_assessment' ? `/skill-assessment/${id}` : `/leads/${id}`;
+  const returnParams = new URLSearchParams();
+  if (module === 'tra') {
+    returnParams.set('serviceType', 'TRA');
+    returnParams.set('workspace', 'TRA');
+  }
+  if (isServiceScoped) returnParams.set('serviceIndex', String(parsedServiceIndex));
+  const returnPath = `${returnBasePath}${returnParams.size ? `?${returnParams.toString()}` : ''}`;
   const [branches, setBranches] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [countriesList, setCountriesList] = useState(defaultCountries);
@@ -247,16 +256,24 @@ export default function EditLead() {
         const lead = leadRes.data;
         setLeadCode(lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`);
  
-        // Parse fullName into first/last
-        const nameParts = (lead.fullName || '').split(' ');
+        const clientInfo = isServiceScoped
+          ? (parsedServiceIndex === 0
+            ? { ...lead, ...(lead.services?.[parsedServiceIndex]?.clientInfo || {}) }
+            : lead.services?.[parsedServiceIndex]?.clientInfo || {})
+          : lead;
+
+        // The lead's shared name is retained as the identity label, while
+        // service profile fields stay isolated to the selected service.
+        const fallbackLeadName = (!isServiceScoped || parsedServiceIndex === 0) ? lead.fullName : '';
+        const nameParts = (clientInfo.fullName || fallbackLeadName || '').split(' ');
         const firstName = nameParts[0] || '';
         const lastName = nameParts.slice(1).join(' ') || '';
  
         // Parse phoneNumbers array or fallback
-        let loadedPhoneNumbers = lead.phoneNumbers || [];
+        let loadedPhoneNumbers = clientInfo.phoneNumbers || [];
         if (loadedPhoneNumbers.length === 0) {
           let phoneCode = '+91';
-          let phoneNumber = lead.phone || '';
+          let phoneNumber = clientInfo.phone || '';
           if (phoneNumber.startsWith('+')) {
             const spaceIdx = phoneNumber.indexOf(' ');
             if (spaceIdx > 0) {
@@ -265,7 +282,7 @@ export default function EditLead() {
             }
           }
           loadedPhoneNumbers = [{
-            contactType: lead.contactType || 'Personal',
+            contactType: clientInfo.contactType || 'Personal',
             contactCode: phoneCode,
             contactNumber: phoneNumber,
             isPreferred: true
@@ -273,11 +290,11 @@ export default function EditLead() {
         }
 
         // Parse emailAddresses array or fallback
-        let loadedEmailAddresses = lead.emailAddresses || [];
-        if (loadedEmailAddresses.length === 0 && lead.email) {
+        let loadedEmailAddresses = clientInfo.emailAddresses || [];
+        if (loadedEmailAddresses.length === 0 && clientInfo.email) {
           loadedEmailAddresses = [{
-            emailType: lead.emailType || 'Personal',
-            emailAddress: lead.email,
+            emailType: clientInfo.emailType || 'Personal',
+            emailAddress: clientInfo.email,
             isPreferred: true
           }];
         }
@@ -290,17 +307,17 @@ export default function EditLead() {
         }
 
         // Parse addresses array or fallback
-        let loadedAddresses = lead.addresses || [];
+        let loadedAddresses = clientInfo.addresses || [];
         if (loadedAddresses.length === 0) {
           loadedAddresses = [{
-            addressType: lead.addressType || 'Permanent',
+            addressType: clientInfo.addressType || 'Permanent',
             isDefault: true,
-            addressLine1: lead.addressLine1 || '',
-            addressLine2: lead.addressLine2 || '',
-            country: lead.country || '',
-            state: lead.state || '',
-            city: lead.city || '',
-            zipcode: lead.zipcode || ''
+            addressLine1: clientInfo.addressLine1 || '',
+            addressLine2: clientInfo.addressLine2 || '',
+            country: clientInfo.country || '',
+            state: clientInfo.state || '',
+            city: clientInfo.city || '',
+            zipcode: clientInfo.zipcode || ''
           }];
         }
 
@@ -406,24 +423,68 @@ export default function EditLead() {
             }];
 
         // Parse secondary applicants list with fallback to legacy flat fields
-        let loadedSecondaryApplicants = lead.secondaryApplicants || [];
-        if (loadedSecondaryApplicants.length === 0 && lead.secondaryRelationship) {
+        let loadedSecondaryApplicants = clientInfo.secondaryApplicants || [];
+        if (loadedSecondaryApplicants.length === 0 && clientInfo.secondaryRelationship) {
           loadedSecondaryApplicants = [{
-            secondaryRelationship: lead.secondaryRelationship || '',
-            secondaryFirstName: lead.secondaryFirstName || '',
-            secondaryLastName: lead.secondaryLastName || '',
-            secondaryDob: lead.secondaryDob || '',
-            secondaryPassport: lead.secondaryPassport || '',
-            secondaryContactCode: lead.secondaryContactCode || '+91',
-            secondaryContactNumber: lead.secondaryContactNumber || '',
-            secondaryEmail: lead.secondaryEmail || '',
-            secondaryAddress: lead.secondaryAddress || ''
+            secondaryRelationship: clientInfo.secondaryRelationship || '',
+            secondaryFirstName: clientInfo.secondaryFirstName || '',
+            secondaryLastName: clientInfo.secondaryLastName || '',
+            secondaryDob: clientInfo.secondaryDob || '',
+            secondaryPassport: clientInfo.secondaryPassport || '',
+            secondaryContactCode: clientInfo.secondaryContactCode || '+91',
+            secondaryContactNumber: clientInfo.secondaryContactNumber || '',
+            secondaryEmail: clientInfo.secondaryEmail || '',
+            secondaryAddress: clientInfo.secondaryAddress || ''
           }];
         }
  
         setFormData(prev => ({
           ...prev,
           ...lead,
+          ...(isServiceScoped ? {
+            fullName: clientInfo.fullName || fallbackLeadName,
+            preferredVisa: clientInfo.preferredVisa || '',
+            gender: clientInfo.gender || '',
+            dateOfBirth: clientInfo.dateOfBirth || '',
+            visaExpiryDate: clientInfo.visaExpiryDate || '',
+            maritalStatus: clientInfo.maritalStatus || '',
+            passportNumber: clientInfo.passportNumber || '',
+            countryOfPassport: clientInfo.countryOfPassport || '',
+            passportIssueDate: clientInfo.passportIssueDate || '',
+            passportExpiryDate: clientInfo.passportExpiryDate || '',
+            passportIssuePlace: clientInfo.passportIssuePlace || '',
+            placeOfBirth: clientInfo.placeOfBirth || '',
+            currentVisaType: clientInfo.currentVisaType || '',
+            travelledCountries: clientInfo.travelledCountries || '',
+            visaRejected: clientInfo.visaRejected || 'No',
+            visaRejectedCountries: clientInfo.visaRejectedCountries || [],
+            phone: clientInfo.phone || '',
+            email: clientInfo.email || '',
+            contactType: clientInfo.contactType || 'Personal',
+            contactCode: clientInfo.contactCode || '+91',
+            emailType: clientInfo.emailType || 'Personal',
+            addressType: clientInfo.addressType || 'Permanent',
+            addressLine1: clientInfo.addressLine1 || '',
+            addressLine2: clientInfo.addressLine2 || '',
+            country: clientInfo.country || '',
+            state: clientInfo.state || '',
+            city: clientInfo.city || '',
+            zipcode: clientInfo.zipcode || '',
+            facebookLink: clientInfo.facebookLink || '',
+            twitterLink: clientInfo.twitterLink || '',
+            instagramLink: clientInfo.instagramLink || '',
+            youtubeLink: clientInfo.youtubeLink || '',
+            linkedinLink: clientInfo.linkedinLink || '',
+            secondaryRelationship: clientInfo.secondaryRelationship || '',
+            secondaryFirstName: clientInfo.secondaryFirstName || '',
+            secondaryLastName: clientInfo.secondaryLastName || '',
+            secondaryDob: clientInfo.secondaryDob || '',
+            secondaryPassport: clientInfo.secondaryPassport || '',
+            secondaryContactCode: clientInfo.secondaryContactCode || '+91',
+            secondaryContactNumber: clientInfo.secondaryContactNumber || '',
+            secondaryEmail: clientInfo.secondaryEmail || '',
+            secondaryAddress: clientInfo.secondaryAddress || '',
+          } : {}),
           source: lead.source || loadedServices[0]?.source || 'WEBSITE',
           traId: lead.traId || rootAssessmentService?.traId || '',
           traPassword: lead.traPassword || rootAssessmentService?.traPassword || '',
@@ -466,7 +527,7 @@ export default function EditLead() {
       }
     };
     fetchData();
-  }, [id]);
+  }, [id, parsedServiceIndex]);
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -783,17 +844,17 @@ export default function EditLead() {
 
   const validateTab = (tabIndex) => {
     const newErrors = {};
-    if (tabIndex === 0 && formData.preferredVisa === 'TRA' && !formData.skillsAssessmentBody) {
+    if (!isServiceScoped && tabIndex === 0 && formData.preferredVisa === 'TRA' && !formData.skillsAssessmentBody) {
       newErrors.skillsAssessmentBody = 'Select a skills assessment body';
     }
     if (tabIndex === 0) {
       if (formData.visaRejected === 'Yes' && !formData.visaRejectedCountries?.length) newErrors.visaRejectedCountries = 'Select at least one country';
-      if (!formData.firstName.trim()) {
+      if (!isServiceScoped && !formData.firstName.trim()) {
         newErrors.firstName = 'First Name is required';
-      } else if (!/^[A-Za-z\s]+$/.test(formData.firstName.trim())) {
+      } else if (formData.firstName.trim() && !/^[A-Za-z\s]+$/.test(formData.firstName.trim())) {
         newErrors.firstName = 'First Name must contain only letters';
       }
-      if (!formData.gender) newErrors.gender = 'Gender is required';
+      if (!isServiceScoped && !formData.gender) newErrors.gender = 'Gender is required';
 
       if (formData.passportNumber) {
         if (!/^[A-Z0-9]{3,15}$/i.test(formData.passportNumber.trim())) {
@@ -806,20 +867,22 @@ export default function EditLead() {
         }
       }
     } else if (tabIndex === 1) {
-      if (!formData.phoneNumbers || formData.phoneNumbers.length === 0) {
+      if (!isServiceScoped && (!formData.phoneNumbers || formData.phoneNumbers.length === 0)) {
         newErrors.phoneNumbers = 'At least one contact number is required';
       } else {
         formData.phoneNumbers.forEach((pn, index) => {
+          if (isServiceScoped && !pn.contactNumber?.trim()) return;
           const check = validatePhone(pn.contactCode, pn.contactNumber);
           if (!check.isValid) {
             newErrors[`phoneNumbers_${index}_contactNumber`] = check.error;
           }
         });
       }
-      if (!formData.emailAddresses || formData.emailAddresses.length === 0) {
+      if (!isServiceScoped && (!formData.emailAddresses || formData.emailAddresses.length === 0)) {
         newErrors.emailAddresses = 'At least one email address is required';
       } else {
         formData.emailAddresses.forEach((em, index) => {
+          if (isServiceScoped && !em.emailAddress?.trim()) return;
           if (!em.emailAddress.trim()) {
             newErrors[`emailAddresses_${index}_emailAddress`] = 'Required';
           } else if (!/^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$/.test(em.emailAddress.trim())) {
@@ -846,6 +909,10 @@ export default function EditLead() {
         });
       }
     } else if (tabIndex === 2) {
+      if (isServiceScoped) {
+        setErrors({});
+        return true;
+      }
       if (!formData.branchId) newErrors.branchId = 'Branch is required';
       formData.services.forEach((srv, idx) => {
         if (!srv.serviceType) newErrors['service_' + idx + '_serviceType'] = 'Required';
@@ -906,6 +973,40 @@ export default function EditLead() {
 
     setLoading(true);
     setGlobalError('');
+
+    if (isServiceScoped) {
+      const profileFields = [
+        'gender', 'dateOfBirth', 'visaExpiryDate', 'maritalStatus', 'passportNumber',
+        'countryOfPassport', 'passportIssueDate', 'passportExpiryDate', 'passportIssuePlace', 'preferredVisa',
+        'placeOfBirth', 'currentVisaType', 'travelledCountries', 'visaRejected',
+        'visaRejectedCountries', 'contactType', 'contactCode', 'emailType', 'addressType',
+        'addressLine1', 'addressLine2', 'country', 'state', 'city', 'zipcode', 'phoneNumbers',
+        'emailAddresses', 'addresses', 'facebookLink', 'twitterLink', 'instagramLink',
+        'youtubeLink', 'linkedinLink', 'secondaryApplicants', 'secondaryRelationship',
+        'secondaryFirstName', 'secondaryLastName', 'secondaryDob', 'secondaryPassport',
+        'secondaryContactCode', 'secondaryContactNumber', 'secondaryEmail', 'secondaryAddress',
+      ];
+      const clientInfo = Object.fromEntries(profileFields.map(field => [field, formData[field]]));
+      const preferredPhone = formData.phoneNumbers.find(item => item.isPreferred) || formData.phoneNumbers[0];
+      const preferredEmail = formData.emailAddresses.find(item => item.isPreferred) || formData.emailAddresses[0];
+      clientInfo.firstName = formData.firstName;
+      clientInfo.lastName = formData.lastName;
+      clientInfo.fullName = `${formData.firstName} ${formData.lastName}`.trim();
+      clientInfo.phone = preferredPhone?.contactNumber
+        ? `${preferredPhone.contactCode || '+91'} ${preferredPhone.contactNumber}`.trim()
+        : '';
+      clientInfo.email = preferredEmail?.emailAddress?.trim() || '';
+
+      try {
+        await axios.patch(`/api/leads/${id}/services/${parsedServiceIndex}/client-info`, clientInfo);
+        navigate(returnPath);
+      } catch (err) {
+        setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to update service client information');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     const services = formData.services.map(service => {
       if (service.serviceType !== 'TRA') return { ...service, source: formData.source || service.source || '' };
@@ -973,12 +1074,13 @@ export default function EditLead() {
     }
   };
 
-  const tabs = [
+  const allTabs = [
     { name: 'Personal Info', icon: User },
     { name: 'Contact Info', icon: Phone },
     { name: 'Service Info', icon: Briefcase },
     { name: 'Secondary Applicant', icon: Users },
   ];
+  const tabs = isServiceScoped ? allTabs.slice(0, 2) : allTabs;
 
   const getInputClass = (errorKey) => 
     `mt-1 block w-full rounded-lg border py-2.5 px-3 text-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 bg-white ${
@@ -991,7 +1093,7 @@ export default function EditLead() {
   return (
     <div className="max-w-5xl mx-auto pb-20">
       <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-bold text-sky-900">{leadCode.toUpperCase()}</h2>
+        <h2 className="text-xl font-bold text-sky-900">{isServiceScoped ? 'Edit service Client Info' : leadCode.toUpperCase()}</h2>
         <button onClick={() => navigate(returnPath)} className="text-red-400 hover:text-red-600">
           <X className="w-6 h-6" />
         </button>
@@ -1064,7 +1166,7 @@ export default function EditLead() {
                 <label className={labelClass}>Date of Birth</label>
                 <input type="date" name="dateOfBirth" value={formData.dateOfBirth} onChange={handleChange} className={getInputClass('dateOfBirth')} />
               </div>
-              <div>
+              <div className={isServiceScoped ? 'hidden' : ''}>
                 <label className={labelClass}>Lead Source</label>
                 <select name="source" value={formData.source} onChange={handleChange} className={getInputClass('source')}>
                   <option value="">Select Source</option>
@@ -1101,7 +1203,7 @@ export default function EditLead() {
                 <input type="text" name="passportNumber" value={formData.passportNumber} onChange={handleChange} className={getInputClass('passportNumber')} />
                 {errors.passportNumber && <span className="text-xs text-red-500 mt-1">{errors.passportNumber}</span>}
               </div>
-              <div>
+              <div className={isServiceScoped ? 'hidden' : ''}>
                 <label className={labelClass}>Tags/Label</label>
                 <input type="text" name="tags" placeholder="e.g. VIP, Urgent" value={formData.tags} onChange={handleChange} className={getInputClass('tags')} />
               </div>

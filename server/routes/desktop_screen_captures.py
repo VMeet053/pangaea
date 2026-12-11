@@ -38,7 +38,7 @@ def _require_desktop_client(request: Request):
 
 
 def _require_master_admin(user: dict):
-    if user.get("systemRole") != "MASTER_ADMIN":
+    if user.get("systemRole") != "MASTER_ADMIN" and user.get("role") != "MASTER_ADMIN":
         raise HTTPException(status_code=403, detail="Only Master Admin can view desktop captures.")
 
 
@@ -92,6 +92,11 @@ def _serialize_capture(capture):
 @router.post("/captures")
 def upload_screen_capture(payload: ScreenCapturePayload, request: Request, current_user=Depends(get_current_user)):
     _require_desktop_client(request)
+    if current_user.get("systemRole") != "MASTER_ADMIN" and current_user.get("role") != "MASTER_ADMIN":
+        # Older EXE builds still attempt uploads for every login. Acknowledge
+        # and discard those attempts so they neither create records nor sign
+        # users out of older desktop builds on a permission response.
+        return {"ok": True, "skipped": True}
     if payload.consentVersion not in ACCEPTED_CONSENT_VERSIONS:
         raise HTTPException(status_code=403, detail="The current screen-capture terms have not been accepted.")
     encoded = payload.imageBase64.split(",", 1)[-1].strip()
@@ -153,6 +158,8 @@ def list_screen_capture_dates(
     _require_master_admin(current_user)
     if not ObjectId.is_valid(user_id):
         raise HTTPException(status_code=400, detail="User folder is invalid.")
+    if user_id != str(current_user["_id"]):
+        return {"dates": [], "retentionDays": RETENTION_DAYS, "timezone": "Asia/Kolkata"}
 
     now = datetime.now(timezone.utc)
     _purge_expired(now)
@@ -197,11 +204,15 @@ def list_screen_captures(
     _require_master_admin(current_user)
     now = datetime.now(timezone.utc)
     _purge_expired(now)
-    query = {"capturedAt": {"$gte": now - timedelta(days=RETENTION_DAYS)}}
+    query = {
+        "capturedAt": {"$gte": now - timedelta(days=RETENTION_DAYS)},
+        "userId": current_user["_id"],
+    }
     if user_id:
         if not ObjectId.is_valid(user_id):
             raise HTTPException(status_code=400, detail="User folder is invalid.")
-        query["userId"] = ObjectId(user_id)
+        if user_id != str(current_user["_id"]):
+            query["userId"] = {"$in": []}
     if date_folder:
         if not user_id:
             raise HTTPException(status_code=400, detail="A user folder is required for a date folder.")
@@ -247,17 +258,14 @@ def list_screen_capture_folders(
     _require_master_admin(current_user)
     now = datetime.now(timezone.utc)
     _purge_expired(now)
-    match = {"capturedAt": {"$gte": now - timedelta(days=RETENTION_DAYS)}}
+    current_user_id = current_user["_id"]
     term = search.strip()
     safe_term = re.escape(term) if term else ""
-    if term:
-        match["$or"] = [
-            {"userName": {"$regex": safe_term, "$options": "i"}},
-            {"email": {"$regex": safe_term, "$options": "i"}},
-            {"role": {"$regex": safe_term, "$options": "i"}},
-        ]
     folders = list(db.desktopScreenCaptures.aggregate([
-        {"$match": match},
+        {"$match": {
+            "userId": current_user_id,
+            "capturedAt": {"$gte": now - timedelta(days=RETENTION_DAYS)},
+        }},
         {"$group": {
             "_id": "$userId",
             "userName": {"$last": "$userName"},
@@ -292,18 +300,19 @@ def list_screen_capture_folders(
             "lastCapture": None,
         }
 
-    # Keep recent captures visible if a login was later deactivated or removed;
-    # active logins with no uploads still get an empty folder.
+    # Only the currently signed-in Master Admin's captures are shown. Other
+    # users still have folders, but their counts stay at zero in this gallery.
+    current_id = str(current_user_id)
     for folder in folders:
         user_id = str(folder["_id"])
         existing = folders_by_user.get(user_id)
-        if existing:
+        if existing and user_id == current_id:
             existing["captureCount"] = folder.get("captureCount", 0)
             existing["lastCapture"] = folder.get("lastCapture")
             existing["userName"] = folder.get("userName") or existing["userName"]
             existing["email"] = folder.get("email") or existing["email"]
             existing["role"] = folder.get("role") or existing["role"]
-        else:
+        elif user_id == current_id:
             folders_by_user[user_id] = {
                 "id": user_id,
                 "userName": folder.get("userName") or "Unknown user",
@@ -312,6 +321,16 @@ def list_screen_capture_folders(
                 "captureCount": folder.get("captureCount", 0),
                 "lastCapture": folder.get("lastCapture"),
             }
+
+    if current_id not in folders_by_user:
+        folders_by_user[current_id] = {
+            "id": current_id,
+            "userName": current_user.get("name") or current_user.get("fullName") or current_user.get("email") or "Master Admin",
+            "email": current_user.get("email") or "",
+            "role": "Master Admin",
+            "captureCount": 0,
+            "lastCapture": None,
+        }
 
     visible_folders = sorted(folders_by_user.values(), key=lambda folder: folder["userName"].casefold())
     return {
@@ -328,7 +347,7 @@ def get_screen_capture_image(capture_id: str, request: Request, current_user=Dep
     _require_desktop_client(request)
     _require_master_admin(current_user)
     try:
-        capture = db.desktopScreenCaptures.find_one({"_id": ObjectId(capture_id)})
+        capture = db.desktopScreenCaptures.find_one({"_id": ObjectId(capture_id), "userId": current_user["_id"]})
     except (InvalidId, TypeError, ValueError):
         capture = None
     captured_at = capture.get("capturedAt") if capture else None

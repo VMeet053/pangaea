@@ -2493,6 +2493,17 @@ def update_lead(
 
     update_dict = updates.model_dump(exclude_unset=True)
     _sync_flat_properties(update_dict)
+    if "services" in update_dict:
+        previous_services = lead.get("services") or []
+        for index, service in enumerate(update_dict["services"] or []):
+            previous_service = previous_services[index] if index < len(previous_services) else None
+            if (
+                isinstance(service, dict)
+                and isinstance(previous_service, dict)
+                and "clientInfo" not in service
+                and isinstance(previous_service.get("clientInfo"), dict)
+            ):
+                service["clientInfo"] = previous_service["clientInfo"]
     if "skillsAssessmentBody" in update_dict:
         # Keep legacy flat aliases in sync with the selected primary service.
         # Otherwise an old ACS value can keep qualifying the lead for the
@@ -2562,6 +2573,74 @@ def update_lead(
     from utils.student_pipeline import ensure_student_case
     ensure_student_case(db, {**lead, **update_dict}, current_user["_id"])
     return {"message": "Lead updated successfully"}
+
+
+SERVICE_CLIENT_INFO_FIELDS = {
+    "fullName", "firstName", "lastName", "gender", "dateOfBirth", "visaExpiryDate",
+    "maritalStatus", "passportNumber", "countryOfPassport", "passportIssueDate",
+    "passportExpiryDate", "passportIssuePlace", "placeOfBirth", "preferredVisa",
+    "currentVisaType", "travelledCountries", "visaRejected", "visaRejectedCountries",
+    "phone", "email", "contactType", "contactCode", "emailType", "addressType",
+    "addressLine1", "addressLine2", "country", "state", "city", "zipcode",
+    "phoneNumbers", "emailAddresses", "addresses", "facebookLink", "twitterLink",
+    "instagramLink", "youtubeLink", "linkedinLink", "secondaryApplicants",
+    "secondaryRelationship", "secondaryFirstName", "secondaryLastName", "secondaryDob",
+    "secondaryPassport", "secondaryContactCode", "secondaryContactNumber", "secondaryEmail",
+    "secondaryAddress",
+}
+
+
+@router.patch("/{lead_id}/services/{service_index}/client-info")
+def update_service_client_info(
+    lead_id: str,
+    service_index: int,
+    payload: dict,
+    current_user=Depends(get_current_user),
+):
+    if not ObjectId.is_valid(lead_id):
+        raise HTTPException(status_code=400, detail="Invalid lead ID")
+
+    lead_object_id = ObjectId(lead_id)
+    lead = db.leads.find_one({"_id": lead_object_id})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    if not db.leads.find_one({"_id": lead_object_id, **get_lead_scope_query(current_user)}, {"_id": 1}):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    if current_user["role"] == "DIRECTOR":
+        branch_id = current_user.get("branchId")
+        if branch_id:
+            if str(lead.get("branchId")) != str(branch_id):
+                raise HTTPException(status_code=403, detail="Cannot edit leads outside your branch")
+        else:
+            branch = db.branches.find_one({"_id": lead.get("branchId")})
+            if not branch or branch.get("country") != current_user.get("country"):
+                raise HTTPException(status_code=403, detail="Cannot edit leads outside your country")
+
+    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+        if str(lead.get("branchId")) != str(current_user.get("branchId")):
+            raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
+
+    services = lead.get("services") or []
+    if service_index < 0 or service_index >= len(services):
+        raise HTTPException(status_code=404, detail="Service not found")
+
+    updates = {key: value for key, value in payload.items() if key in SERVICE_CLIENT_INFO_FIELDS}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No client information fields provided")
+
+    service = services[service_index]
+    service_data = service if isinstance(service, dict) else {"serviceType": str(service)}
+    merged_client_info = {
+        **(service_data.get("clientInfo") if isinstance(service_data.get("clientInfo"), dict) else {}),
+        **updates,
+    }
+    updated_service = {**service_data, "clientInfo": merged_client_info}
+    set_fields = {f"services.{service_index}": updated_service}
+    set_fields["updatedAt"] = datetime.now(timezone.utc)
+    db.leads.update_one({"_id": lead_object_id}, {"$set": set_fields})
+    return {"message": "Service client information updated successfully"}
 
 
 # ─── Remove TRA service without deleting the client lead ──────────────────────

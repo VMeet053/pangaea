@@ -2,7 +2,7 @@ PANGAEA PATHWAYS CRM DESKTOP APP — SCREEN CAPTURE NOTICE
 
 Please read this notice before installing. The installer requires you to accept it to continue.
 
-When you sign in to the Pangaea Pathways CRM Desktop App, the app captures a full-screen image of your primary display at a variable interval of 60 to 120 seconds. Closing the CRM window hides it to the system tray; the app remains running and captures continue while you are signed in. The tray icon and its menu show that background capture is active. Captures stop when you sign out or choose “Exit and stop screenshots.” The app does not show a separate notification for each capture.
+When a separate Master Admin account signs in to the Pangaea Pathways CRM Desktop App, the app captures a full-screen image of that account’s primary display at a variable interval of 60 to 120 seconds. Other CRM logins do not capture or upload screenshots. Closing the CRM window hides it to the system tray; the app remains running and Master Admin captures continue while signed in. The tray icon and its menu show when capture is active. Captures stop when the Master Admin signs out or chooses “Exit and stop screenshots.” The app does not show a separate notification for each capture.
 
 Captures are uploaded securely to the Pangaea Pathways CRM server and can be viewed by Master Admin accounts only. Captures are automatically deleted after 7 days. Screens may contain content from other applications, notifications, or personal information visible on your displays. Close or hide sensitive content before signing in.
 

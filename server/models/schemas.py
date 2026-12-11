@@ -217,6 +217,7 @@ class LeadService(BaseModel):
     leadQuality: Optional[str] = None
     source: Optional[str] = None
     comments: Optional[str] = None
+    clientInfo: Optional[dict] = None
     model_config = {"extra": "ignore"}
 
 class LeadContactNumber(BaseModel):
