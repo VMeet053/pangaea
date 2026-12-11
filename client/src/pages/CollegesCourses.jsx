@@ -314,27 +314,14 @@ export default function CollegesCourses() {
   const collegePagination = useClientPagination(filteredSavedColleges, 10, search);
 
   return <div className="mx-auto max-w-7xl space-y-6 pb-10">
-    <header className="relative isolate overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-900 via-slate-800 to-sky-950 px-5 py-6 shadow-sm sm:px-7 sm:py-7">
-      <div aria-hidden="true" className="absolute -right-10 -top-20 -z-10 h-64 w-64 rounded-full bg-sky-400/10 blur-3xl" />
-      <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-start gap-4">
-          <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-sky-200 ring-1 ring-white/15 sm:flex"><GraduationCap size={24} strokeWidth={1.7} /></div>
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-sky-200">Education partners</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">Colleges &amp; Courses</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-300">Keep college campuses, course options and fee details organized in one catalog.</p>
-          </div>
-        </div>
-        <div className="flex w-full shrink-0 gap-2 sm:w-auto">
-          <button type="button" onClick={loadColleges} disabled={loading} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15 disabled:cursor-wait disabled:opacity-60 sm:flex-none">
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />Refresh
-          </button>
-          <button type="button" onClick={() => setAddCollegeOpen(true)} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-300 focus:ring-offset-2 focus:ring-offset-slate-900 sm:flex-none">
-            <Plus size={16} strokeWidth={2.2} />Add college
-          </button>
-        </div>
-      </div>
-    </header>
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" onClick={loadColleges} disabled={loading} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60">
+        <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />Refresh
+      </button>
+      <button type="button" onClick={() => setAddCollegeOpen(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 focus:outline-none focus:ring-2 focus:ring-sky-600 focus:ring-offset-2">
+        <Plus size={16} strokeWidth={2.2} />Add college
+      </button>
+    </div>
 
     <section aria-label="Catalog overview" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <SummaryCard icon={Building2} label="Colleges" value={savedColleges.length} detail="Saved in your catalog" />
