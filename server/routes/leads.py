@@ -1652,8 +1652,10 @@ def get_lead(lead_id: str, current_user=Depends(get_current_user)):
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
 
-    # Verify access scope
-    has_access = db.leads.find_one({"_id": lead["_id"], **get_lead_scope_query(current_user)}, {"_id": 1})
+    # Assigned owners can open their own lead even when its branch differs
+    # from the branch currently selected in their session.
+    is_owner = str(lead.get("ownerId") or "") == str(current_user.get("_id") or "")
+    has_access = is_owner or db.leads.find_one({"_id": lead["_id"], **get_lead_scope_query(current_user)}, {"_id": 1})
 
     if not has_access:
         raise HTTPException(status_code=403, detail="Access denied")
