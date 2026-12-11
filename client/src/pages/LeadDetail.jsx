@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import { getSharedLeadClientInfo } from '../lib/leadClientInfo';
 import {
   Mail, Phone, Briefcase, FileText, Activity, MapPin,
   Edit2, Check, X, Search, Plus, Calendar, User, Users,
@@ -343,15 +344,12 @@ export default function LeadDetail() {
     : selectedRelatedService || lead;
   const activeServiceField = key => activeServiceData?.[key] ?? (activeServiceIndex <= 0 ? lead?.[key] : undefined);
   const hasServiceRows = Array.isArray(lead?.services) && lead.services.length > 0;
-  const isServiceScopedClientInfo = activeServiceIndex >= 0 && hasServiceRows;
-  const activeClientInfo = activeServiceIndex <= 0
-    ? { ...(lead || {}), ...(activeServiceData?.clientInfo || {}) }
-    : activeServiceData?.clientInfo || {};
+  const activeClientInfo = getSharedLeadClientInfo(lead);
   const activeClientField = key => activeClientInfo?.[key];
   const manualAgreementFlow = requiresManualAgreementSignatures(activeClientInfo);
   const clientInfoEditParams = new URLSearchParams();
   if (editModule !== 'leads') clientInfoEditParams.set('module', editModule);
-  if (isServiceScopedClientInfo) clientInfoEditParams.set('serviceIndex', String(activeServiceIndex));
+  if (activeServiceIndex >= 0 && hasServiceRows) clientInfoEditParams.set('serviceIndex', String(activeServiceIndex));
   const clientInfoEditQuery = clientInfoEditParams.size ? `?${clientInfoEditParams.toString()}` : '';
   const showTraWorkspace = legacyTraWorkspace && (selectedRelatedService
     ? isRelatedServiceTra(selectedRelatedService)
@@ -1043,12 +1041,7 @@ export default function LeadDetail() {
       }
 
       // Prepopulate secondary applicant edit state
-      const serviceForClientInfo = activeServiceIndex >= 0
-        ? leadRes.data?.services?.[activeServiceIndex]
-        : leadRes.data;
-      const fetchedClientInfo = activeServiceIndex <= 0
-        ? { ...leadRes.data, ...(serviceForClientInfo?.clientInfo || {}) }
-        : serviceForClientInfo?.clientInfo || {};
+      const fetchedClientInfo = getSharedLeadClientInfo(leadRes.data);
       let loadedSecondaryApplicants = fetchedClientInfo.secondaryApplicants || [];
       if (loadedSecondaryApplicants.length === 0 && fetchedClientInfo.secondaryRelationship) {
         loadedSecondaryApplicants = [{
@@ -1207,21 +1200,14 @@ export default function LeadDetail() {
   };
 
   const saveClientInfo = async payload => {
-    if (isServiceScopedClientInfo) {
-      await axios.patch(`/api/leads/${id}/services/${activeServiceIndex}/client-info`, payload);
-      setLead(previous => {
-        const services = [...(previous.services || [])];
-        services[activeServiceIndex] = {
-          ...(services[activeServiceIndex] || {}),
-          clientInfo: { ...(services[activeServiceIndex]?.clientInfo || {}), ...payload },
-        };
-        return { ...previous, services };
-      });
-      return;
-    }
-
-    await axios.patch(`/api/leads/${id}`, payload);
-    setLead(previous => ({ ...previous, ...payload }));
+    await axios.patch(`/api/leads/${id}/client-info`, payload);
+    setLead(previous => ({
+      ...previous,
+      ...payload,
+      services: (previous?.services || []).map(service => service && typeof service === 'object'
+        ? { ...service, clientInfo: { ...(service.clientInfo || {}), ...payload } }
+        : service),
+    }));
   };
 
   const saveEditField = async (fieldName) => {
@@ -1794,16 +1780,16 @@ export default function LeadDetail() {
 
             <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 sm:grid-cols-2 2xl:grid-cols-4">
               <div className="flex min-w-0 items-start text-slate-700">
-                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{activeClientField('phone') || activeClientField('phoneNumbers')?.find(number => number.isPreferred)?.contactNumber || 'No phone'}</span>
+                <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{activeClientField('phone') || activeClientField('phoneNumbers')?.find(number => number.isPreferred)?.contactNumber || ''}</span>
               </div>
               <div className="flex min-w-0 items-start text-slate-700">
-                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{activeClientField('email') || activeClientField('emailAddresses')?.find(item => item.isPreferred)?.emailAddress || 'No email'}</span>
+                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0 break-all">{activeClientField('email') || activeClientField('emailAddresses')?.find(item => item.isPreferred)?.emailAddress || ''}</span>
               </div>
               <div className="flex min-w-0 items-start text-slate-700">
-                <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">DOB: {activeClientField('dateOfBirth') || 'N/A'}</span>
+                <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">DOB: {activeClientField('dateOfBirth') || ''}</span>
               </div>
               <div className="flex min-w-0 items-start text-slate-700 font-bold">
-                <User className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">Gender: {activeClientField('gender') || 'N/A'}</span>
+                <User className="mt-0.5 h-3.5 w-3.5 shrink-0 mr-2 text-indigo-500" /> <span className="min-w-0">Gender: {activeClientField('gender') || ''}</span>
               </div>
             </div>
           </div>
@@ -2095,7 +2081,7 @@ export default function LeadDetail() {
                         ) : (
                           <>
                             <span className="text-sm font-semibold text-slate-800">
-                              {field.val || <em className="text-slate-400 font-normal">Not provided</em>}
+                              {field.val || ''}
                             </span>
                             {canEditLeads && (
                               <button
@@ -2157,9 +2143,7 @@ export default function LeadDetail() {
                       ))}
                     </div>
                   ) : (
-                    <div className="p-2.5 rounded-lg border border-dashed border-slate-200 text-slate-400 text-xs italic bg-white">
-                      {activeClientField('phone') || 'No phone numbers provided'}
-                    </div>
+                    <div className="p-2.5 rounded-lg border border-dashed border-slate-200 bg-white" />
                   )}
                 </div>
 
@@ -2187,9 +2171,7 @@ export default function LeadDetail() {
                       ))}
                     </div>
                   ) : (
-                    <div className="p-2.5 rounded-lg border border-dashed border-slate-200 text-slate-400 text-xs italic bg-white">
-                      {activeClientField('email') || 'No email addresses provided'}
-                    </div>
+                    <div className="p-2.5 rounded-lg border border-dashed border-slate-200 bg-white" />
                   )}
                   <div className="mt-3 border-t border-slate-200 pt-3">
                     <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Client Reminder Email</p>
@@ -2327,7 +2309,7 @@ export default function LeadDetail() {
                         <p>{[activeClientField('city'), activeClientField('state'), activeClientField('zipcode')].filter(Boolean).join(', ')}</p>
                         <p className="font-bold uppercase tracking-wide">{activeClientField('country')}</p>
                       </div>
-                    ) : 'No physical addresses provided'}
+                    ) : null}
                   </div>
                 )}
               </div>

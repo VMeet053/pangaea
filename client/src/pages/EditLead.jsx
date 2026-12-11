@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import { getSharedLeadClientInfo } from '../lib/leadClientInfo';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
@@ -256,16 +257,8 @@ export default function EditLead() {
         const lead = leadRes.data;
         setLeadCode(lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`);
  
-        const clientInfo = isServiceScoped
-          ? (parsedServiceIndex === 0
-            ? { ...lead, ...(lead.services?.[parsedServiceIndex]?.clientInfo || {}) }
-            : lead.services?.[parsedServiceIndex]?.clientInfo || {})
-          : lead;
-
-        // The lead's shared name is retained as the identity label, while
-        // service profile fields stay isolated to the selected service.
-        const fallbackLeadName = (!isServiceScoped || parsedServiceIndex === 0) ? lead.fullName : '';
-        const nameParts = (clientInfo.fullName || fallbackLeadName || '').split(' ');
+        const clientInfo = getSharedLeadClientInfo(lead);
+        const nameParts = (clientInfo.fullName || '').split(' ');
         const firstName = nameParts[0] || '';
         const lastName = nameParts.slice(1).join(' ') || '';
  
@@ -998,10 +991,10 @@ export default function EditLead() {
       clientInfo.email = preferredEmail?.emailAddress?.trim() || '';
 
       try {
-        await axios.patch(`/api/leads/${id}/services/${parsedServiceIndex}/client-info`, clientInfo);
+        await axios.patch(`/api/leads/${id}/client-info`, clientInfo);
         navigate(returnPath);
       } catch (err) {
-        setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to update service client information');
+        setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to update client information');
       } finally {
         setLoading(false);
       }
@@ -1093,7 +1086,7 @@ export default function EditLead() {
   return (
     <div className="max-w-5xl mx-auto pb-20">
       <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-bold text-sky-900">{isServiceScoped ? 'Edit service Client Info' : leadCode.toUpperCase()}</h2>
+        <h2 className="text-xl font-bold text-sky-900">{isServiceScoped ? 'Edit Client Info' : leadCode.toUpperCase()}</h2>
         <button onClick={() => navigate(returnPath)} className="text-red-400 hover:text-red-600">
           <X className="w-6 h-6" />
         </button>

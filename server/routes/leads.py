@@ -2590,13 +2590,7 @@ SERVICE_CLIENT_INFO_FIELDS = {
 }
 
 
-@router.patch("/{lead_id}/services/{service_index}/client-info")
-def update_service_client_info(
-    lead_id: str,
-    service_index: int,
-    payload: dict,
-    current_user=Depends(get_current_user),
-):
+def _update_shared_lead_client_info(lead_id: str, payload: dict, current_user: dict):
     if not ObjectId.is_valid(lead_id):
         raise HTTPException(status_code=400, detail="Invalid lead ID")
 
@@ -2622,25 +2616,60 @@ def update_service_client_info(
         if str(lead.get("branchId")) != str(current_user.get("branchId")):
             raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
 
-    services = lead.get("services") or []
-    if service_index < 0 or service_index >= len(services):
-        raise HTTPException(status_code=404, detail="Service not found")
-
     updates = {key: value for key, value in payload.items() if key in SERVICE_CLIENT_INFO_FIELDS}
     if not updates:
         raise HTTPException(status_code=400, detail="No client information fields provided")
 
-    service = services[service_index]
-    service_data = service if isinstance(service, dict) else {"serviceType": str(service)}
-    merged_client_info = {
-        **(service_data.get("clientInfo") if isinstance(service_data.get("clientInfo"), dict) else {}),
-        **updates,
-    }
-    updated_service = {**service_data, "clientInfo": merged_client_info}
-    set_fields = {f"services.{service_index}": updated_service}
+    # Fold existing service-level client profiles into a shared lead profile.
+    # The primary service wins legacy conflicts, then populated lead fields,
+    # and finally the submitted changes.
+    merged_profile = {}
+    for service in reversed(lead.get("services") or []):
+        service_profile = service.get("clientInfo") if isinstance(service, dict) else None
+        if isinstance(service_profile, dict):
+            merged_profile.update({
+                key: value for key, value in service_profile.items()
+                if key in SERVICE_CLIENT_INFO_FIELDS
+            })
+    for key in SERVICE_CLIENT_INFO_FIELDS:
+        value = lead.get(key)
+        if value is not None and value != "" and value != [] and value != {}:
+            merged_profile[key] = value
+    merged_profile.update(updates)
+
+    set_fields = dict(merged_profile)
+    updated_services = []
+    for service in lead.get("services") or []:
+        if isinstance(service, dict):
+            existing_profile = service.get("clientInfo") if isinstance(service.get("clientInfo"), dict) else {}
+            updated_services.append({
+                **service,
+                "clientInfo": {**existing_profile, **merged_profile},
+            })
+        else:
+            updated_services.append(service)
+    if updated_services:
+        set_fields["services"] = updated_services
     set_fields["updatedAt"] = datetime.now(timezone.utc)
     db.leads.update_one({"_id": lead_object_id}, {"$set": set_fields})
-    return {"message": "Service client information updated successfully"}
+    return {"message": "Lead client information updated successfully"}
+
+
+@router.patch("/{lead_id}/client-info")
+def update_lead_client_info(lead_id: str, payload: dict, current_user=Depends(get_current_user)):
+    return _update_shared_lead_client_info(lead_id, payload, current_user)
+
+
+@router.patch("/{lead_id}/services/{service_index}/client-info", include_in_schema=False)
+def update_legacy_service_client_info(
+    lead_id: str,
+    service_index: int,
+    payload: dict,
+    current_user=Depends(get_current_user),
+):
+    # Compatibility for older clients; all client information now belongs to
+    # the lead and is therefore shared across its services.
+    return _update_shared_lead_client_info(lead_id, payload, current_user)
 
 
 # ─── Remove TRA service without deleting the client lead ──────────────────────
