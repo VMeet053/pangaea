@@ -331,6 +331,18 @@ def enforce_request_permission(request: Request, user: dict) -> None:
         return
 
     path = request.url.path.rstrip("/") or "/"
+    path_parts = [part for part in path.split("/") if part]
+    if (
+        request.method.upper() == "PATCH"
+        and len(path_parts) == 4
+        and path_parts[:2] == ["api", "leads"]
+        and path_parts[3] == "client-info"
+        and ObjectId.is_valid(path_parts[2])
+    ):
+        lead = db.leads.find_one({"_id": ObjectId(path_parts[2])}, {"ownerId": 1})
+        if lead and str(lead.get("ownerId") or "") == str(user.get("_id") or ""):
+            return
+
     permissions = required_permissions(request)
     if permissions is None:
         return

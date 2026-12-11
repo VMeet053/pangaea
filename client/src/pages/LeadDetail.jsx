@@ -324,6 +324,9 @@ export default function LeadDetail() {
 
 
   const [lead, setLead] = useState(null);
+  const currentUserId = user?._id || user?.id;
+  const isAssignedLeadOwner = Boolean(lead?.ownerId && currentUserId && String(lead.ownerId) === String(currentUserId));
+  const canEditClientInfo = canEditLeads || isCEO || isAssignedLeadOwner;
   const leadDataRequestRef = useRef(0);
   const hasTraService = isTraLead(lead);
   const relatedLeadRows = lead?.relatedLeads?.length
@@ -2095,7 +2098,7 @@ export default function LeadDetail() {
                             <span className="text-sm font-semibold text-slate-800">
                               {field.val || ''}
                             </span>
-                            {canEditLeads && (
+                            {canEditClientInfo && (
                               <button
                                 onClick={() => startEditField(field.key, field.val)}
                                 className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors"
@@ -2119,7 +2122,7 @@ export default function LeadDetail() {
                   <Phone className="w-5 h-5 text-indigo-650" />
                   <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Contact Information</h3>
                 </div>
-                {canEditLeads && (
+                {canEditClientInfo && (
                   <button
                     onClick={() => navigate(`/leads/${id}/edit${clientInfoEditQuery}`)}
                     className="flex items-center text-xs font-bold text-[#6366F1] bg-indigo-50 hover:bg-indigo-100 py-1.5 px-3 rounded-lg border border-indigo-200 transition"
@@ -2371,7 +2374,7 @@ export default function LeadDetail() {
                   <Users className="w-5 h-5 text-indigo-600" />
                   <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Secondary Applicants</h3>
                 </div>
-                {!editingSecondary && canEditLeads && (
+                {!editingSecondary && canEditClientInfo && (
                   <button
                     onClick={handleStartEditSecondary}
                     className="flex items-center text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-white border border-slate-200 hover:bg-slate-50 py-1.5 px-3 rounded-lg shadow-sm"

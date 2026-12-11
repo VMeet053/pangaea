@@ -988,7 +988,7 @@ from models.schemas import LeadCreate, LeadUpdate, LeadTransferRequest, SingleLe
 from utils.lead_codes import format_lead_code
 from utils.email_utils import send_reminder_email
 from utils.tra_activity import get_assessment_service_type, is_tra_assessment_body, is_tra_lead, log_tra_activity, normalize_assessment_body
-from utils.permissions import lead_matches_module
+from utils.permissions import is_master_admin, lead_matches_module
 from utils.trash import archive_record
 from utils.serialization import json_safe as _json_safe
 from utils.financial_year import apply_financial_year
@@ -2599,10 +2599,12 @@ def _update_shared_lead_client_info(lead_id: str, payload: dict, current_user: d
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
 
-    if not db.leads.find_one({"_id": lead_object_id, **get_lead_scope_query(current_user)}, {"_id": 1}):
+    is_assigned_owner = str(lead.get("ownerId") or "") == str(current_user.get("_id") or "")
+    can_cross_branch = is_assigned_owner or is_master_admin(current_user)
+    if not can_cross_branch and not db.leads.find_one({"_id": lead_object_id, **get_lead_scope_query(current_user)}, {"_id": 1}):
         raise HTTPException(status_code=403, detail="Access denied")
 
-    if current_user["role"] == "DIRECTOR":
+    if not can_cross_branch and current_user["role"] == "DIRECTOR":
         branch_id = current_user.get("branchId")
         if branch_id:
             if str(lead.get("branchId")) != str(branch_id):
@@ -2612,7 +2614,7 @@ def _update_shared_lead_client_info(lead_id: str, payload: dict, current_user: d
             if not branch or branch.get("country") != current_user.get("country"):
                 raise HTTPException(status_code=403, detail="Cannot edit leads outside your country")
 
-    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+    if not can_cross_branch and current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
         if str(lead.get("branchId")) != str(current_user.get("branchId")):
             raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
 
