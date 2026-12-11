@@ -518,6 +518,7 @@ class CaseCreate(BaseModel):
     targetCountry: Optional[str] = None
     visaType: Optional[str] = None
     stage: Optional[str] = "CASE_INITIATED"
+    serviceIndex: Optional[int] = None
     model_config = {"extra": "ignore"}
 
 class TaskCreate(BaseModel):
@@ -546,6 +547,7 @@ class InvoiceCreate(BaseModel):
     currency: str = "INR"
     notes: Optional[str] = None
     lines: List[InvoiceLine]
+    serviceIndex: Optional[int] = None
     model_config = {"extra": "ignore"}
 
 class InvoiceUpdate(BaseModel):
@@ -553,6 +555,7 @@ class InvoiceUpdate(BaseModel):
     currency: Optional[str] = None
     notes: Optional[str] = None
     lines: Optional[List[InvoiceLine]] = None
+    serviceIndex: Optional[int] = None
     model_config = {"extra": "ignore"}
 
 class PaymentCreate(BaseModel):

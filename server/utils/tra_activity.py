@@ -43,11 +43,14 @@ def is_tra_lead(lead):
     )
 
 
-def log_tra_activity(lead_id, user_id, body, activity_type="TRA_ACTIVITY"):
-    db.activities.insert_one({
+def log_tra_activity(lead_id, user_id, body, activity_type="TRA_ACTIVITY", service_index=None):
+    activity = {
         "leadId": ObjectId(str(lead_id)),
         "userId": ObjectId(str(user_id)) if user_id else None,
         "type": activity_type,
         "body": body,
         "createdAt": datetime.now(timezone.utc),
-    })
+    }
+    if service_index is not None:
+        activity["serviceIndex"] = service_index
+    db.activities.insert_one(activity)

@@ -212,9 +212,9 @@ async def upload_lead_document(
             doc["serviceIndex"] = service_index
         db.documents.insert_one(doc)
         if category.casefold().startswith("skill assessment - "):
-            db.activities.insert_one({"leadId": ObjectId(lead_id), "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document uploaded: {category} — {file.filename}", "createdAt": datetime.now(timezone.utc)})
+            db.activities.insert_one({"leadId": ObjectId(lead_id), "serviceIndex": service_index, "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document uploaded: {category} - {file.filename}", "createdAt": datetime.now(timezone.utc)})
         elif is_tra_lead(lead) or "TRA" in category.upper():
-            log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD")
+            log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD", service_index)
         return {"message": "Document uploaded"}
 
     safe_filename = f"{int(datetime.now().timestamp())}_{file.filename.replace(' ', '_')}"
@@ -238,9 +238,9 @@ async def upload_lead_document(
         doc["serviceIndex"] = service_index
     db.documents.insert_one(doc)
     if category.casefold().startswith("skill assessment - "):
-        db.activities.insert_one({"leadId": ObjectId(lead_id), "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document uploaded: {category} — {file.filename}", "createdAt": datetime.now(timezone.utc)})
+        db.activities.insert_one({"leadId": ObjectId(lead_id), "serviceIndex": service_index, "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document uploaded: {category} - {file.filename}", "createdAt": datetime.now(timezone.utc)})
     elif is_tra_lead(lead) or "TRA" in category.upper():
-        log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD")
+        log_tra_activity(lead_id, current_user["_id"], f"TRA document uploaded: {category} — {file.filename}", "TRA_DOCUMENT_UPLOAD", service_index)
     return {"message": "Document uploaded"}
 
 @router.get("/lead/{lead_id}")
@@ -290,9 +290,9 @@ def delete_document(doc_id: str, current_user = Depends(get_current_user)):
         _check_lead_access(doc["leadId"], current_user)
     lead = db.leads.find_one({"_id": doc.get("leadId")}, {"_id": 1, "preferredVisa": 1, "serviceType": 1, "visaType": 1, "skillsAssessmentBody": 1, "assessmentBody": 1, "mainAssessment": 1, "services": 1})
     if str(doc.get("category") or "").casefold().startswith("skill assessment - "):
-        db.activities.insert_one({"leadId": doc.get("leadId"), "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document deleted: {doc.get('category') or 'Document'} — {doc.get('originalFileName') or doc.get('name') or 'file'}", "createdAt": datetime.now(timezone.utc)})
+        db.activities.insert_one({"leadId": doc.get("leadId"), "serviceIndex": doc.get("serviceIndex"), "userId": ObjectId(str(current_user["_id"])), "type": "SKILL_ASSESSMENT", "body": f"Skill Assessment document deleted: {doc.get('category') or 'Document'} - {doc.get('originalFileName') or doc.get('name') or 'file'}", "createdAt": datetime.now(timezone.utc)})
     elif is_tra_lead(lead) or "TRA" in str(doc.get("category", "")).upper():
-        log_tra_activity(doc.get("leadId"), current_user["_id"], f"TRA document deleted: {doc.get('category') or 'Document'} — {doc.get('originalFileName') or doc.get('name') or 'file'}", "TRA_DOCUMENT_DELETE")
+        log_tra_activity(doc.get("leadId"), current_user["_id"], f"TRA document deleted: {doc.get('category') or 'Document'} — {doc.get('originalFileName') or doc.get('name') or 'file'}", "TRA_DOCUMENT_DELETE", doc.get("serviceIndex"))
     archive_record(
         "documents", doc, "Documents", "Document", current_user,
         doc.get("originalFileName") or doc.get("name") or str(doc["_id"]),

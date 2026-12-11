@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from bson import ObjectId
 from datetime import datetime, timezone
@@ -8,6 +8,7 @@ from models.schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
 from utils.pdf_gen import generate_invoice_pdf
 from utils.trash import archive_record
 from utils.financial_year import apply_financial_year
+from utils.service_scope import service_scoped_query, validate_service_index
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -65,6 +66,7 @@ def _scoped_lead(lead_id, current_user):
 def create_invoice(invoice: InvoiceCreate, current_user = Depends(get_current_user)):
     inv_number = generate_invoice_number()
     lead = _scoped_lead(invoice.leadId, current_user)
+    service_index = validate_service_index(lead, invoice.serviceIndex)
     issuer_country = _issuer_country_for_lead(lead)
     international = issuer_country.strip().lower() != "india"
     
@@ -100,6 +102,8 @@ def create_invoice(invoice: InvoiceCreate, current_user = Depends(get_current_us
         "totalAmount": total_gross,
         "paidAmount": 0
     }
+    if service_index is not None:
+        inv_dict["serviceIndex"] = service_index
     
     result = db.invoices.insert_one(inv_dict)
     
@@ -118,11 +122,16 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
         invoice = None
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    _scoped_lead(invoice.get("leadId"), current_user)
+    lead = _scoped_lead(invoice.get("leadId"), current_user)
+    if update.serviceIndex is not None:
+        validate_service_index(lead, update.serviceIndex)
+        scoped_invoice = service_scoped_query({"_id": invoice["_id"]}, lead, update.serviceIndex)
+        if not db.invoices.find_one(scoped_invoice, {"_id": 1}):
+            raise HTTPException(status_code=404, detail="Invoice not found for the selected service")
     if invoice.get("status") == "PAID":
         raise HTTPException(status_code=400, detail="A paid invoice cannot be edited")
 
-    changes = update.model_dump(exclude_unset=True, exclude={"lines"})
+    changes = update.model_dump(exclude_unset=True, exclude={"lines", "serviceIndex"})
     changes["updatedAt"] = datetime.now(timezone.utc)
     if update.lines is not None:
         replacement_lines = []
@@ -207,9 +216,10 @@ def get_all_invoices(current_user = Depends(get_current_user)):
     return invs
 
 @router.get("/invoices/lead/{lead_id}")
-def get_lead_invoices(lead_id: str, current_user = Depends(get_current_user)):
-    _scoped_lead(lead_id, current_user)
-    invoice_query = apply_financial_year({"leadId": ObjectId(lead_id)}, current_user, "createdAt")
+def get_lead_invoices(lead_id: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user = Depends(get_current_user)):
+    lead = _scoped_lead(lead_id, current_user)
+    invoice_base_query = service_scoped_query({"leadId": ObjectId(lead_id)}, lead, service_index)
+    invoice_query = apply_financial_year(invoice_base_query, current_user, "createdAt")
     cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
     invs = []
     for inv in cursor:

@@ -1,15 +1,24 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from bson import ObjectId
 from datetime import datetime, timezone
 from utils.db import db
-from middleware.auth import get_current_user
+from middleware.auth import get_current_user, get_lead_scope_query
 from models.schemas import CaseCreate
 from utils.serialization import json_safe
+from utils.service_scope import service_scoped_query, validate_service_index
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
 
 @router.post("")
 def create_case(case: CaseCreate, current_user = Depends(get_current_user)):
+    try:
+        lead_oid = ObjectId(case.leadId)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    lead = db.leads.find_one({"_id": lead_oid, **get_lead_scope_query(current_user)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    service_index = validate_service_index(lead, case.serviceIndex)
     # Seed default checklist based on visaType
     v_type = case.visaType or "Student"
     t_country = case.targetCountry or "Canada"
@@ -51,7 +60,7 @@ def create_case(case: CaseCreate, current_user = Depends(get_current_user)):
     ]
     
     new_case = {
-        "clientId": ObjectId(case.leadId),
+        "clientId": lead_oid,
         "visaTemplateId": ObjectId(t_id),
         "trackingId": f"CASE-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
         "pipelineStage": case.stage or "Intake",
@@ -64,12 +73,14 @@ def create_case(case: CaseCreate, current_user = Depends(get_current_user)):
         "createdAt": datetime.now(timezone.utc),
         "updatedAt": datetime.now(timezone.utc)
     }
+    if service_index is not None:
+        new_case["serviceIndex"] = service_index
     
     result = db.immigration_cases.insert_one(new_case)
     return {"message": "Case created", "id": str(result.inserted_id), "trackingId": new_case["trackingId"]}
 
 @router.get("/lead/{lead_id}")
-def get_cases_for_lead(lead_id: str, current_user = Depends(get_current_user)):
+def get_cases_for_lead(lead_id: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user = Depends(get_current_user)):
     query_id = None
     try:
         query_id = ObjectId(lead_id)
@@ -79,6 +90,12 @@ def get_cases_for_lead(lead_id: str, current_user = Depends(get_current_user)):
     query = {"clientId": lead_id}
     if query_id:
         query = {"$or": [{"clientId": query_id}, {"clientId": lead_id}]}
+
+    lead = db.leads.find_one({"_id": query_id, **get_lead_scope_query(current_user)}) if query_id else None
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    validate_service_index(lead, service_index)
+    query = service_scoped_query(query, lead, service_index)
         
     cases_cursor = db.immigration_cases.find(query).sort("createdAt", -1)
     cases = []

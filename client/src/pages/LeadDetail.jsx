@@ -318,6 +318,7 @@ export default function LeadDetail() {
 
 
   const [lead, setLead] = useState(null);
+  const leadDataRequestRef = useRef(0);
   const hasTraService = isTraLead(lead);
   const manualAgreementFlow = requiresManualAgreementSignatures(lead);
   const relatedLeadRows = lead?.relatedLeads?.length
@@ -336,7 +337,8 @@ export default function LeadDetail() {
     || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === -1)
     || relatedServiceOptions.find(option => option.id === id && option.serviceIndex === 0)
     || relatedServiceOptions.find(option => option.id === id);
-  const activeServiceIndex = selectedRelatedService?.serviceIndex ?? 0;
+  const activeServiceIndex = selectedRelatedService?.serviceIndex
+    ?? (Number.isInteger(requestedServiceIndex) ? requestedServiceIndex : 0);
   const activeServiceData = selectedRelatedService?.id === id
     ? (activeServiceIndex >= 0 ? lead?.services?.[activeServiceIndex] || selectedRelatedService : lead || selectedRelatedService)
     : selectedRelatedService || lead;
@@ -600,7 +602,8 @@ export default function LeadDetail() {
         dueDate: invoiceDueDate,
         currency: invoiceCurrency,
         notes: invoiceNotes,
-        lines: invoiceLines
+        lines: invoiceLines,
+        serviceIndex: activeServiceIndex,
       };
       if (editingInvoice) {
         await axios.put(`/api/finance/invoices/${editingInvoice._id}`, payload);
@@ -619,7 +622,7 @@ export default function LeadDetail() {
       setShowInvoiceModal(false);
 
       // Refresh invoices
-      const invoicesRes = await axios.get(`/api/finance/invoices/lead/${id}`);
+      const invoicesRes = await axios.get(`/api/finance/invoices/lead/${id}`, { params: { serviceIndex: activeServiceIndex } });
       setInvoices(invoicesRes.data);
     } catch (err) {
       console.error(err);
@@ -699,7 +702,7 @@ export default function LeadDetail() {
       setShowPaymentModal(false);
 
       // Refresh invoices
-      const invoicesRes = await axios.get(`/api/finance/invoices/lead/${id}`);
+      const invoicesRes = await axios.get(`/api/finance/invoices/lead/${id}`, { params: { serviceIndex: activeServiceIndex } });
       setInvoices(invoicesRes.data);
     } catch (err) {
       console.error(err);
@@ -902,7 +905,14 @@ export default function LeadDetail() {
   };
 
   useEffect(() => {
+    setCases([]);
+    setActivities([]);
+    setNotes([]);
+    setInvoices([]);
     fetchData();
+  }, [id, editModule, activeServiceIndex]);
+
+  useEffect(() => {
     loadAssignableUsers();
   }, [id, editModule]);
 
@@ -963,19 +973,22 @@ export default function LeadDetail() {
   }, [visaCategory, visaApplicantsCount]);
 
   const fetchData = async () => {
+    const requestId = ++leadDataRequestRef.current;
     setLoadError('');
     try {
+      const serviceParams = { module: editModule, serviceIndex: activeServiceIndex };
       const [leadRes, casesRes, actRes, notesRes, invoicesRes, countriesRes] = await Promise.all([
         axios.get(`/api/leads/${id}`, { params: { module: editModule } }),
-        axios.get(`/api/cases/lead/${id}`).catch(() => ({ data: [] })),
-        axios.get(`/api/activities/lead/${id}`, { params: { module: editModule } }),
-        axios.get(`/api/leads/${id}/notes`, { params: { module: editModule } }),
-        axios.get(`/api/finance/invoices/lead/${id}`).catch(() => ({ data: [] })),
+        axios.get(`/api/cases/lead/${id}`, { params: { serviceIndex: activeServiceIndex } }).catch(() => ({ data: [] })),
+        axios.get(`/api/activities/lead/${id}`, { params: serviceParams }),
+        axios.get(`/api/leads/${id}/notes`, { params: serviceParams }),
+        axios.get(`/api/finance/invoices/lead/${id}`, { params: { serviceIndex: activeServiceIndex } }).catch(() => ({ data: [] })),
         axios.get('/api/meta/countries').catch(err => {
           console.error("Could not fetch countries", err);
           return { data: [] };
         })
       ]);
+      if (requestId !== leadDataRequestRef.current) return;
       const fetchedLead = leadRes.data;
       if (fetchedLead) {
         if (!fetchedLead.firstName || !fetchedLead.lastName) {
@@ -1037,9 +1050,11 @@ export default function LeadDetail() {
       setSecondaryApplicants(loadedSecondaryApplicants);
     } catch (err) {
       console.error(err);
-      setLoadError(err.response?.data?.detail || 'Unable to load the complete lead profile. Please try again.');
+      if (requestId === leadDataRequestRef.current) {
+        setLoadError(err.response?.data?.detail || 'Unable to load the complete lead profile. Please try again.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === leadDataRequestRef.current) setLoading(false);
     }
   };
 
@@ -1136,16 +1151,17 @@ export default function LeadDetail() {
       const payload = {
         clientId: id,
         visaTemplateId: selectedTemplateId || undefined,
-        visaType: caseVisaType,
-        targetCountry: caseTargetCountry,
-        productLine: caseProductLine
+        visaType: activeServiceField('visaCategory') || activeServiceField('serviceType') || caseVisaType,
+        targetCountry: activeServiceField('targetCountry') || caseTargetCountry,
+        productLine: activeServiceField('productLine') || caseProductLine,
+        serviceIndex: activeServiceIndex,
       };
 
       await axios.post('/api/immigration/cases', payload);
       alert('Case created successfully!');
 
       // Reload cases list
-      const casesRes = await axios.get(`/api/cases/lead/${id}`);
+      const casesRes = await axios.get(`/api/cases/lead/${id}`, { params: { serviceIndex: activeServiceIndex } });
       setCases(casesRes.data);
 
       setIsCreateCaseModalOpen(false);
@@ -1521,10 +1537,11 @@ export default function LeadDetail() {
     try {
       const formData = new FormData();
       formData.append('body', body);
+      formData.append('serviceIndex', String(activeServiceIndex));
       await axios.post(`/api/leads/${id}/notes?module=${editModule}`, formData);
       const [notesResponse, activitiesResponse] = await Promise.all([
-        axios.get(`/api/leads/${id}/notes`, { params: { module: editModule } }),
-        axios.get(`/api/activities/lead/${id}`, { params: { module: editModule } }),
+        axios.get(`/api/leads/${id}/notes`, { params: { module: editModule, serviceIndex: activeServiceIndex } }),
+        axios.get(`/api/activities/lead/${id}`, { params: { module: editModule, serviceIndex: activeServiceIndex } }),
       ]);
       setNotes(notesResponse.data || []);
       setActivities(activitiesResponse.data || []);
@@ -1633,6 +1650,7 @@ export default function LeadDetail() {
     setIsSavingNote(true);
     const fd = new FormData();
     fd.append('body', safeBody);
+    fd.append('serviceIndex', String(activeServiceIndex));
     fd.append('sendToClient', sendToClient);
     fd.append('sendToAssigned', sendToAssigned);
     fd.append('sendToStaff', sendToStaff);
@@ -1658,7 +1676,7 @@ export default function LeadDetail() {
       setSelectedFile(null);
       setShowAddNoteModal(false);
       // Refresh
-      const notesRes = await axios.get(`/api/leads/${id}/notes`, { params: { module: editModule } });
+      const notesRes = await axios.get(`/api/leads/${id}/notes`, { params: { module: editModule, serviceIndex: activeServiceIndex } });
       setNotes(notesRes.data);
       alert('Note saved successfully!');
     } catch (err) {
@@ -3996,6 +4014,7 @@ export default function LeadDetail() {
         isOpen={followUpModalOpen}
         onClose={() => setFollowUpModalOpen(false)}
         leadId={id}
+        serviceIndex={activeServiceIndex}
         onSuccess={() => fetchData()}
       />
 

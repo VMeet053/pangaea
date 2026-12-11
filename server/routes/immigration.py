@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
+from utils.service_scope import validate_service_index
 from utils.trash import archive_record
 from pydantic import BaseModel
 from typing import Optional
@@ -22,6 +23,7 @@ class ImmigrationCaseCreate(BaseModel):
     visaType: Optional[str] = None
     targetCountry: Optional[str] = None
     productLine: Optional[str] = None
+    serviceIndex: Optional[int] = None
     model_config = {"extra": "allow"}
 
 def require_roles(required_roles: list):
@@ -81,6 +83,15 @@ def create_immigration_case(
     if not c_id:
         raise HTTPException(status_code=400, detail="client_id or clientId is required")
 
+    try:
+        lead_oid = ObjectId(c_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    lead = db.leads.find_one({"_id": lead_oid, **get_lead_scope_query(current_user)})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    service_index = validate_service_index(lead, payload.serviceIndex if payload else None)
+
     # Generate a random valid ObjectId as template ID if none is valid or provided
     is_valid_oid = t_id and len(t_id) == 24 and all(c in "0123456789abcdefABCDEF" for c in t_id)
     if not is_valid_oid:
@@ -125,7 +136,7 @@ def create_immigration_case(
     ]
         
     new_case = {
-        "clientId": ObjectId(c_id),
+        "clientId": lead_oid,
         "visaTemplateId": ObjectId(t_id),
         "trackingId": f"CASE-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
         "pipelineStage": "Intake",
@@ -138,6 +149,8 @@ def create_immigration_case(
         "createdAt": datetime.now(timezone.utc),
         "updatedAt": datetime.now(timezone.utc)
     }
+    if service_index is not None:
+        new_case["serviceIndex"] = service_index
     
     result = db.immigration_cases.insert_one(new_case)
     return {"message": "Case successfully created", "caseId": str(result.inserted_id), "trackingId": new_case["trackingId"]}

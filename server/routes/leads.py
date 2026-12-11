@@ -976,7 +976,7 @@ import math
 import shutil
 import logging
 from html import escape
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Request
 from fastapi.responses import FileResponse
 from bson import ObjectId
 from datetime import date, datetime, timedelta, timezone
@@ -992,6 +992,7 @@ from utils.permissions import lead_matches_module
 from utils.trash import archive_record
 from utils.serialization import json_safe as _json_safe
 from utils.financial_year import apply_financial_year
+from utils.service_scope import service_scoped_query, validate_service_index
 import io
 from fastapi.responses import StreamingResponse
 from reportlab.lib.pagesizes import A4
@@ -2616,7 +2617,7 @@ def update_service_tra_progress(lead_id: str, service_index: int, payload: dict,
     if service_index == 0:
         update_fields["traProgress"] = requested_progress
     db.leads.update_one({"_id": lead["_id"]}, {"$set": update_fields})
-    log_tra_activity(lead_id, current_user["_id"], f"TRA progress updated for {lead.get('fullName') or 'client'}.", "TRA_CLIENT_UPDATE")
+    log_tra_activity(lead_id, current_user["_id"], f"TRA progress updated for {lead.get('fullName') or 'client'}.", "TRA_CLIENT_UPDATE", service_index)
     return {"message": "TRA service progress updated successfully", "traProgress": requested_progress}
 
 
@@ -2895,7 +2896,7 @@ def transfer_single_lead(
 # ─── File Notes Endpoints ───────────────────────────────────────────────────
 
 @router.get("/{lead_id}/notes")
-def get_lead_notes(lead_id: str, current_user=Depends(get_current_user)):
+def get_lead_notes(lead_id: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user=Depends(get_current_user)):
     # Verify access to the lead
     lead = db.leads.find_one({"_id": ObjectId(lead_id)})
     if not lead:
@@ -2906,7 +2907,8 @@ def get_lead_notes(lead_id: str, current_user=Depends(get_current_user)):
     if not has_access:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    notes_cursor = db.notes.find({"leadId": ObjectId(lead_id)}).sort("createdAt", -1)
+    validate_service_index(lead, service_index)
+    notes_cursor = db.notes.find(service_scoped_query({"leadId": ObjectId(lead_id)}, lead, service_index)).sort("createdAt", -1)
 
     notes = []
     for note in notes_cursor:
@@ -2921,6 +2923,7 @@ def get_lead_notes(lead_id: str, current_user=Depends(get_current_user)):
 async def create_lead_note(
     lead_id: str,
     body: str = Form(...),
+    service_index: int | None = Form(None, alias="serviceIndex"),
     sendToClient: bool = Form(False),
     sendToAssigned: bool = Form(False),
     sendToStaff: bool = Form(False),
@@ -2938,6 +2941,8 @@ async def create_lead_note(
 
     if not has_access:
         raise HTTPException(status_code=403, detail="Access denied")
+
+    service_index = validate_service_index(lead, service_index)
 
     attachment = None
 
@@ -2972,6 +2977,7 @@ async def create_lead_note(
 
     note_doc = {
         "leadId": ObjectId(lead_id),
+        "serviceIndex": service_index,
         "body": body,
         "sendToClient": sendToClient,
         "sendToAssigned": sendToAssigned,
@@ -3019,6 +3025,7 @@ async def create_lead_note(
     # Add activity
     db.activities.insert_one({
         "leadId": ObjectId(lead_id),
+        "serviceIndex": service_index,
         "userId": ObjectId(current_user["_id"]),
         "type": "FILE_NOTE",
         "body": f"Added File Note: {body[:100]}...",
