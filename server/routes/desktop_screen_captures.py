@@ -249,8 +249,8 @@ def list_screen_capture_folders(
     _purge_expired(now)
     match = {"capturedAt": {"$gte": now - timedelta(days=RETENTION_DAYS)}}
     term = search.strip()
+    safe_term = re.escape(term) if term else ""
     if term:
-        safe_term = re.escape(term)
         match["$or"] = [
             {"userName": {"$regex": safe_term, "$options": "i"}},
             {"email": {"$regex": safe_term, "$options": "i"}},
@@ -268,15 +268,57 @@ def list_screen_capture_folders(
         }},
         {"$sort": {"userName": 1}},
     ]))
+    user_query = {"isActive": {"$ne": False}}
+    if term:
+        user_query["$or"] = [
+            {"name": {"$regex": safe_term, "$options": "i"}},
+            {"email": {"$regex": safe_term, "$options": "i"}},
+            {"role": {"$regex": safe_term, "$options": "i"}},
+            {"systemRole": {"$regex": safe_term, "$options": "i"}},
+            {"accessRoleName": {"$regex": safe_term, "$options": "i"}},
+        ]
+    user_projection = {"name": 1, "email": 1, "role": 1, "systemRole": 1, "accessRoleName": 1}
+    folders_by_user = {}
+    for user in db.users.find(user_query, user_projection):
+        stored_role = user.get("systemRole") or user.get("role") or ""
+        role_name = "Master Admin" if stored_role == "MASTER_ADMIN" else user.get("accessRoleName") or user.get("role") or stored_role
+        user_id = str(user["_id"])
+        folders_by_user[user_id] = {
+            "id": user_id,
+            "userName": user.get("name") or user.get("email") or "Unknown user",
+            "email": user.get("email") or "",
+            "role": role_name,
+            "captureCount": 0,
+            "lastCapture": None,
+        }
+
+    # Keep recent captures visible if a login was later deactivated or removed;
+    # active logins with no uploads still get an empty folder.
+    for folder in folders:
+        user_id = str(folder["_id"])
+        existing = folders_by_user.get(user_id)
+        if existing:
+            existing["captureCount"] = folder.get("captureCount", 0)
+            existing["lastCapture"] = folder.get("lastCapture")
+            existing["userName"] = folder.get("userName") or existing["userName"]
+            existing["email"] = folder.get("email") or existing["email"]
+            existing["role"] = folder.get("role") or existing["role"]
+        else:
+            folders_by_user[user_id] = {
+                "id": user_id,
+                "userName": folder.get("userName") or "Unknown user",
+                "email": folder.get("email") or "",
+                "role": folder.get("role") or "",
+                "captureCount": folder.get("captureCount", 0),
+                "lastCapture": folder.get("lastCapture"),
+            }
+
+    visible_folders = sorted(folders_by_user.values(), key=lambda folder: folder["userName"].casefold())
     return {
         "folders": [{
-            "id": str(folder["_id"]),
-            "userName": folder.get("userName") or "Unknown user",
-            "email": folder.get("email") or "",
-            "role": folder.get("role") or "",
-            "captureCount": folder.get("captureCount", 0),
-            "lastCapture": _utc_iso(folder["lastCapture"]),
-        } for folder in folders],
+            **folder,
+            "lastCapture": _utc_iso(folder["lastCapture"]) if folder.get("lastCapture") else None,
+        } for folder in visible_folders],
         "retentionDays": RETENTION_DAYS,
     }
 

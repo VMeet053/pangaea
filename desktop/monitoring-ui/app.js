@@ -51,7 +51,7 @@ function renderFolders(items) {
         <span class="folder-name">${escapeHtml(folder.userName)}</span>
         <span class="folder-email">${escapeHtml(folder.email)}</span>
         <span class="folder-detail">${escapeHtml(folder.role)} · ${folder.captureCount} image${folder.captureCount === 1 ? '' : 's'}</span>
-        <span class="folder-detail">Latest: ${escapeHtml(formatDate(folder.lastCapture))}</span>
+        <span class="folder-detail">${folder.lastCapture ? `Latest: ${escapeHtml(formatDate(folder.lastCapture))}` : 'No screenshots yet'}</span>
       </span>
       <span class="folder-arrow" aria-hidden="true">›</span>
     </button>`).join('');
