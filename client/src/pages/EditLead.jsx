@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
-import { getSharedLeadClientInfo } from '../lib/leadClientInfo';
+import { getServiceLeadClientInfo } from '../lib/leadClientInfo';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
 import { countries as defaultCountries, validatePhone } from '../lib/countries';
 import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceType, isTraAssessmentBody } from '../lib/traOptions';
@@ -257,7 +257,7 @@ export default function EditLead() {
         const lead = leadRes.data;
         setLeadCode(lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`);
  
-        const clientInfo = getSharedLeadClientInfo(lead);
+        const clientInfo = getServiceLeadClientInfo(lead, isServiceScoped ? parsedServiceIndex : -1);
         const nameParts = (clientInfo.fullName || '').split(' ');
         const firstName = nameParts[0] || '';
         const lastName = nameParts.slice(1).join(' ') || '';
@@ -995,7 +995,9 @@ export default function EditLead() {
         if (['tra', 'skill_assessment', 'admissions'].includes(module)) {
           clientInfoParams.set('module', module);
         }
-        await axios.patch(`/api/leads/${id}/client-info${clientInfoParams.size ? `?${clientInfoParams.toString()}` : ''}`, clientInfo);
+        const clientInfoEndpoint = `/api/leads/${id}${isServiceScoped ? `/services/${parsedServiceIndex}` : ''}/client-info`;
+        if (isServiceScoped) clientInfoParams.set('serviceIndex', String(parsedServiceIndex));
+        await axios.patch(`${clientInfoEndpoint}${clientInfoParams.size ? `?${clientInfoParams.toString()}` : ''}`, clientInfo);
         navigate(returnPath);
       } catch (err) {
         setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to update client information');

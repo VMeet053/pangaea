@@ -100,7 +100,16 @@ def lead_matches_module(lead: dict, module: str) -> bool:
     if module == "tra":
         if is_tra_lead(lead):
             return True
-        return any(str(source.get("serviceType") or "").strip().casefold() == "tra" for source in sources)
+        if any(
+            "".join(character for character in str(source.get("serviceType") or source.get("preferredVisa") or "").casefold() if character.isalnum()).startswith("tra")
+            for source in sources
+        ):
+            return True
+        return any(
+            "".join(character for character in str(service or "").casefold() if character.isalnum()).startswith("tra")
+            for service in (lead.get("services") or [])
+            if isinstance(service, str)
+        )
     if module == "skill_assessment":
         for source in sources:
             service_type = "".join(character for character in str(source.get("serviceType") or source.get("preferredVisa") or "").casefold() if character.isalnum())
@@ -332,13 +341,18 @@ def enforce_request_permission(request: Request, user: dict) -> None:
 
     path = request.url.path.rstrip("/") or "/"
     path_parts = [part for part in path.split("/") if part]
-    if (
-        request.method.upper() == "PATCH"
-        and len(path_parts) == 4
+    is_client_info_update = (
+        len(path_parts) == 4
         and path_parts[:2] == ["api", "leads"]
         and path_parts[3] == "client-info"
-        and ObjectId.is_valid(path_parts[2])
-    ):
+    ) or (
+        len(path_parts) == 6
+        and path_parts[:2] == ["api", "leads"]
+        and path_parts[3] == "services"
+        and path_parts[4].isdigit()
+        and path_parts[5] == "client-info"
+    )
+    if request.method.upper() == "PATCH" and is_client_info_update and ObjectId.is_valid(path_parts[2]):
         lead = db.leads.find_one({"_id": ObjectId(path_parts[2])}, {"ownerId": 1})
         if lead and str(lead.get("ownerId") or "") == str(user.get("_id") or ""):
             return

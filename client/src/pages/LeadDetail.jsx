@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
-import { getSharedLeadClientInfo } from '../lib/leadClientInfo';
+import { getServiceLeadClientInfo } from '../lib/leadClientInfo';
 import {
   Mail, Phone, Briefcase, FileText, Activity, MapPin,
   Edit2, Check, X, Search, Plus, Calendar, User, Users,
@@ -352,7 +352,7 @@ export default function LeadDetail() {
     : selectedRelatedService || lead;
   const activeServiceField = key => activeServiceData?.[key] ?? (activeServiceIndex <= 0 ? lead?.[key] : undefined);
   const hasServiceRows = Array.isArray(lead?.services) && lead.services.length > 0;
-  const activeClientInfo = getSharedLeadClientInfo(lead);
+  const activeClientInfo = getServiceLeadClientInfo(lead, hasServiceRows ? activeServiceIndex : -1);
   const activeClientField = key => activeClientInfo?.[key];
   const manualAgreementFlow = requiresManualAgreementSignatures(activeClientInfo);
   const clientInfoEditParams = new URLSearchParams();
@@ -426,7 +426,7 @@ export default function LeadDetail() {
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
-  const [traTab, setTraTab] = useState('Current Stage');
+  const [traTab, setTraTab] = useState('Client Info');
   const [selectedTraStageCode, setSelectedTraStageCode] = useState('PSA');
   const [traQuick, setTraQuick] = useState({ stage: 'PSA', factor: '0', status: 'Pending', date: '' });
   const [traSaving, setTraSaving] = useState('');
@@ -935,7 +935,7 @@ export default function LeadDetail() {
   useEffect(() => {
     let cancelled = false;
     setDocuments([]);
-    setTraTab('Current Stage');
+    setTraTab('Client Info');
     loadServiceDocuments(() => !cancelled)
       .catch(error => {
         if (!cancelled) {
@@ -1049,7 +1049,7 @@ export default function LeadDetail() {
       }
 
       // Prepopulate secondary applicant edit state
-      const fetchedClientInfo = getSharedLeadClientInfo(leadRes.data);
+      const fetchedClientInfo = getServiceLeadClientInfo(leadRes.data, activeServiceIndex);
       let loadedSecondaryApplicants = fetchedClientInfo.secondaryApplicants || [];
       if (loadedSecondaryApplicants.length === 0 && fetchedClientInfo.secondaryRelationship) {
         loadedSecondaryApplicants = [{
@@ -1210,14 +1210,29 @@ export default function LeadDetail() {
   const saveClientInfo = async payload => {
     const params = new URLSearchParams();
     if (editModule !== 'leads') params.set('module', editModule);
-    await axios.patch(`/api/leads/${id}/client-info${params.size ? `?${params.toString()}` : ''}`, payload);
-    setLead(previous => ({
-      ...previous,
-      ...payload,
-      services: (previous?.services || []).map(service => service && typeof service === 'object'
-        ? { ...service, clientInfo: { ...(service.clientInfo || {}), ...payload } }
-        : service),
-    }));
+    const serviceScoped = hasServiceRows && activeServiceIndex >= 0;
+    const endpoint = serviceScoped
+      ? `/api/leads/${id}/services/${activeServiceIndex}/client-info`
+      : `/api/leads/${id}/client-info`;
+    if (serviceScoped) params.set('serviceIndex', String(activeServiceIndex));
+    await axios.patch(`${endpoint}${params.size ? `?${params.toString()}` : ''}`, payload);
+    setLead(previous => {
+      if (!serviceScoped) return { ...previous, ...payload };
+      const services = [...(previous?.services || [])];
+      const service = services[activeServiceIndex];
+      if (typeof service === 'string') {
+        services[activeServiceIndex] = {
+          serviceType: service,
+          clientInfo: { ...payload },
+        };
+      } else if (service && typeof service === 'object') {
+        services[activeServiceIndex] = {
+          ...service,
+          clientInfo: { ...(service.clientInfo || {}), ...payload },
+        };
+      }
+      return { ...previous, services };
+    });
   };
 
   const saveEditField = async (fieldName) => {
@@ -1838,7 +1853,7 @@ export default function LeadDetail() {
         </div>
       </div>
 
-      {showTraWorkspace && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      {showTraWorkspace && traTab !== 'Client Info' && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         {canEditClientInfo && <div className="mb-4 flex justify-end">
           <button type="button" onClick={() => navigate(`/leads/${id}/edit${clientInfoEditQuery}`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
             <Edit2 className="h-4 w-4" /> Edit Lead
@@ -1856,11 +1871,11 @@ export default function LeadDetail() {
       </section>}
 
       {/* ─── Horizontal Tabs Navigation (Pic 2 style) ────────────────────────────── */}
-      {showTraWorkspace ? (
+      {showTraWorkspace && traTab !== 'Client Info' ? (
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-5 pt-2">
           <div className="flex flex-wrap gap-1">
-            {['Current Stage', 'Documents', 'Notes & Follow-up', 'Activity Log'].map(tab => (
+            {['Client Info', 'Current Stage', 'Documents', 'Notes & Follow-up', 'Activity Log'].map(tab => (
               <button key={tab} type="button" onClick={() => setTraTab(tab)} className={`border-b-2 px-4 py-3 text-sm font-medium ${traTab === tab ? 'border-emerald-700 text-emerald-900' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{tab}</button>
             ))}
           </div>
@@ -1976,6 +1991,7 @@ export default function LeadDetail() {
         <div className="min-w-0 overflow-x-auto flex space-x-1">
         {[
           { id: 'client-info', label: 'Client Info', icon: User },
+          ...(showTraWorkspace ? [{ id: 'tra-progress', label: 'TRA Progress', icon: Activity }] : []),
           // { id: 'assessment-info', label: 'Assessment Info', icon: GraduationCap },
           { id: 'process', label: 'Case Pipeline', icon: Activity },
           { id: 'file-notes', label: 'File Notes', icon: FileText },
@@ -1991,7 +2007,7 @@ export default function LeadDetail() {
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => tab.id === 'tra-progress' ? setTraTab('Current Stage') : setActiveTab(tab.id)}
               className={`py-3 px-4 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center space-x-1.5 ${isActive
                 ? 'border-purple-600 text-purple-700 bg-purple-50/20'
                 : 'border-transparent text-slate-550 hover:text-slate-800'
@@ -2027,7 +2043,7 @@ export default function LeadDetail() {
       </>}
 
       {/* ─── TAB CONTENT PANELS ────────────────────────────────────────────────── */}
-      {!showTraWorkspace && <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
+      {(!showTraWorkspace || traTab === 'Client Info') && <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
 
         {/* ================= TAB 1: CLIENT INFO ================= */}
         {activeTab === 'client-info' && (

@@ -50,9 +50,14 @@ const formatServiceLabel = (service, fallback = {}) => {
   return getServiceDisplayName(productLine);
 };
 
-export const isTraLead = lead => isTraAssessmentBody(lead?.skillsAssessmentBody || lead?.assessmentBody)
-  || (Array.isArray(lead?.services) ? lead.services : []).some(service => typeof service === 'object'
-    && isTraAssessmentBody(service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment));
+const isTraServiceType = value => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').startsWith('tra');
+
+export const isTraLead = lead => isTraAssessmentBody(lead?.skillsAssessmentBody || lead?.assessmentBody || lead?.mainAssessment)
+  || isTraServiceType(lead?.serviceType) || isTraServiceType(lead?.preferredVisa)
+  || (Array.isArray(lead?.services) ? lead.services : []).some(service => typeof service === 'string'
+    ? isTraServiceType(service)
+    : typeof service === 'object' && (isTraServiceType(service?.serviceType) || isTraServiceType(service?.preferredVisa)
+      || isTraAssessmentBody(service?.skillsAssessmentBody || service?.assessmentBody || service?.mainAssessment)));
 
 export const getLeadServiceLabel = lead => {
   const services = Array.isArray(lead?.services) ? lead.services.filter(service => service && typeof service === 'object') : [];

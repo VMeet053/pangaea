@@ -1461,6 +1461,7 @@ def _module_candidate_query(module: str):
         tra_bodies = {"$in": ["TRA Trades Recognition Australia", "TRA Trades", "TRA"]}
         return {"$or": [
             {"serviceType": service_type}, {"preferredVisa": service_type},
+            {"services": service_type},
             {"services.serviceType": service_type}, {"services.preferredVisa": service_type},
             {"skillsAssessmentBody": tra_bodies}, {"assessmentBody": tra_bodies}, {"mainAssessment": tra_bodies},
             {"services.skillsAssessmentBody": tra_bodies}, {"services.assessmentBody": tra_bodies}, {"services.mainAssessment": tra_bodies},
@@ -2592,7 +2593,7 @@ SERVICE_CLIENT_INFO_FIELDS = {
 }
 
 
-def _update_shared_lead_client_info(lead_id: str, payload: dict, current_user: dict):
+def _get_editable_client_info_lead(lead_id: str, current_user: dict):
     if not ObjectId.is_valid(lead_id):
         raise HTTPException(status_code=400, detail="Invalid lead ID")
 
@@ -2620,48 +2621,53 @@ def _update_shared_lead_client_info(lead_id: str, payload: dict, current_user: d
         if str(lead.get("branchId")) != str(current_user.get("branchId")):
             raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
 
+    return lead, lead_object_id
+
+
+def _client_info_updates(payload: dict):
     updates = {key: value for key, value in payload.items() if key in SERVICE_CLIENT_INFO_FIELDS}
     if not updates:
         raise HTTPException(status_code=400, detail="No client information fields provided")
+    return updates
 
-    # Fold existing service-level client profiles into a shared lead profile.
-    # The primary service wins legacy conflicts, then populated lead fields,
-    # and finally the submitted changes.
-    merged_profile = {}
-    for service in reversed(lead.get("services") or []):
-        service_profile = service.get("clientInfo") if isinstance(service, dict) else None
-        if isinstance(service_profile, dict):
-            merged_profile.update({
-                key: value for key, value in service_profile.items()
-                if key in SERVICE_CLIENT_INFO_FIELDS
-            })
-    for key in SERVICE_CLIENT_INFO_FIELDS:
-        value = lead.get(key)
-        if value is not None and value != "" and value != [] and value != {}:
-            merged_profile[key] = value
-    merged_profile.update(updates)
 
-    set_fields = dict(merged_profile)
-    updated_services = []
-    for service in lead.get("services") or []:
-        if isinstance(service, dict):
-            existing_profile = service.get("clientInfo") if isinstance(service.get("clientInfo"), dict) else {}
-            updated_services.append({
-                **service,
-                "clientInfo": {**existing_profile, **merged_profile},
-            })
-        else:
-            updated_services.append(service)
-    if updated_services:
-        set_fields["services"] = updated_services
-    set_fields["updatedAt"] = datetime.now(timezone.utc)
-    db.leads.update_one({"_id": lead_object_id}, {"$set": set_fields})
+def _update_lead_client_info(lead_id: str, payload: dict, current_user: dict):
+    _, lead_object_id = _get_editable_client_info_lead(lead_id, current_user)
+    updates = _client_info_updates(payload)
+    updates["updatedAt"] = datetime.now(timezone.utc)
+    db.leads.update_one({"_id": lead_object_id}, {"$set": updates})
     return {"message": "Lead client information updated successfully"}
+
+
+def _update_service_client_info(lead_id: str, service_index: int, payload: dict, current_user: dict):
+    lead, lead_object_id = _get_editable_client_info_lead(lead_id, current_user)
+    services = lead.get("services") if isinstance(lead.get("services"), list) else []
+    if service_index < 0 or service_index >= len(services):
+        raise HTTPException(status_code=404, detail="Service not found")
+
+    updates = _client_info_updates(payload)
+    service = services[service_index]
+    if isinstance(service, str):
+        service = {"serviceType": service}
+        services[service_index] = service
+    if not isinstance(service, dict):
+        raise HTTPException(status_code=404, detail="Service not found")
+    existing_profile = service.get("clientInfo")
+    profile = {**(existing_profile if isinstance(existing_profile, dict) else {}), **updates}
+    service["clientInfo"] = profile
+    db.leads.update_one(
+        {"_id": lead_object_id},
+        {"$set": {
+            "services": services,
+            "updatedAt": datetime.now(timezone.utc),
+        }},
+    )
+    return {"message": "Service client information updated successfully"}
 
 
 @router.patch("/{lead_id}/client-info")
 def update_lead_client_info(lead_id: str, payload: dict, current_user=Depends(get_current_user)):
-    return _update_shared_lead_client_info(lead_id, payload, current_user)
+    return _update_lead_client_info(lead_id, payload, current_user)
 
 
 @router.patch("/{lead_id}/services/{service_index}/client-info", include_in_schema=False)
@@ -2671,9 +2677,7 @@ def update_legacy_service_client_info(
     payload: dict,
     current_user=Depends(get_current_user),
 ):
-    # Compatibility for older clients; all client information now belongs to
-    # the lead and is therefore shared across its services.
-    return _update_shared_lead_client_info(lead_id, payload, current_user)
+    return _update_service_client_info(lead_id, service_index, payload, current_user)
 
 
 # ─── Remove TRA service without deleting the client lead ──────────────────────
