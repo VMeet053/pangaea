@@ -431,7 +431,9 @@ export default function Layout() {
     ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable)
     : allNavItems.filter(item => {
       if (item.masterAdminOnly) return false;
-      const roleAllows = !item.roles || item.roles.includes(user?.role);
+      // A user-specific permission matrix is the authority for assigned roles;
+      // the legacy role list only applies to accounts without custom access.
+      const roleAllows = user?.accessRoleId || !item.roles || item.roles.includes(user?.role);
       const requiredAction = item.permissionAction || 'list';
       return roleAllows && (!item.module || hasPermission(item.module, requiredAction));
     });
