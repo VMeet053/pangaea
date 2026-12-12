@@ -311,9 +311,7 @@ export default function LeadDetail() {
   const [searchParams] = useSearchParams();
   const requestedModule = searchParams.get('module')?.toLowerCase()
     || (location.pathname.startsWith('/skill-assessment/') ? 'skill_assessment' : '');
-  const isTraModuleRoute = location.pathname.startsWith('/tra/')
-    || searchParams.get('workspace')?.toUpperCase() === 'TRA'
-    || requestedModule === 'tra';
+  const isTraModuleRoute = location.pathname.startsWith('/tra/');
   const editModule = isTraModuleRoute
     ? 'tra'
     : ['skill_assessment', 'admissions'].includes(requestedModule) ? requestedModule : 'leads';
