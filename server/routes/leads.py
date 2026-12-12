@@ -2593,7 +2593,7 @@ SERVICE_CLIENT_INFO_FIELDS = {
 }
 
 
-def _get_editable_client_info_lead(lead_id: str, current_user: dict):
+def _get_editable_client_info_lead(lead_id: str, _current_user: dict):
     if not ObjectId.is_valid(lead_id):
         raise HTTPException(status_code=400, detail="Invalid lead ID")
 
@@ -2602,25 +2602,9 @@ def _get_editable_client_info_lead(lead_id: str, current_user: dict):
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
 
-    is_assigned_owner = str(lead.get("ownerId") or "") == str(current_user.get("_id") or "")
-    can_cross_branch = is_assigned_owner or is_master_admin(current_user)
-    if not can_cross_branch and not db.leads.find_one({"_id": lead_object_id, **get_lead_scope_query(current_user)}, {"_id": 1}):
-        raise HTTPException(status_code=403, detail="Access denied")
-
-    if not can_cross_branch and current_user["role"] == "DIRECTOR":
-        branch_id = current_user.get("branchId")
-        if branch_id:
-            if str(lead.get("branchId")) != str(branch_id):
-                raise HTTPException(status_code=403, detail="Cannot edit leads outside your branch")
-        else:
-            branch = db.branches.find_one({"_id": lead.get("branchId")})
-            if not branch or branch.get("country") != current_user.get("country"):
-                raise HTTPException(status_code=403, detail="Cannot edit leads outside your country")
-
-    if not can_cross_branch and current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
-        if str(lead.get("branchId")) != str(current_user.get("branchId")):
-            raise HTTPException(status_code=403, detail="Branch Admins can only edit leads in their own branch")
-
+    # Module edit permission is checked by request middleware. Client Info edits
+    # can apply across branches so authorized editors and the CEO are not
+    # blocked by the lead's branch assignment.
     return lead, lead_object_id
 
 

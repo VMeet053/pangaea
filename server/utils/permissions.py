@@ -354,7 +354,10 @@ def enforce_request_permission(request: Request, user: dict) -> None:
     )
     if request.method.upper() == "PATCH" and is_client_info_update and ObjectId.is_valid(path_parts[2]):
         lead = db.leads.find_one({"_id": ObjectId(path_parts[2])}, {"ownerId": 1})
-        if lead and str(lead.get("ownerId") or "") == str(user.get("_id") or ""):
+        if lead and (
+            str(lead.get("ownerId") or "") == str(user.get("_id") or "")
+            or str(user.get("role") or "").upper() == "CEO"
+        ):
             return
 
     permissions = required_permissions(request)
