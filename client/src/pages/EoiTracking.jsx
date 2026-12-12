@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Activity, AlertTriangle, ArrowRight, BadgeCheck, Bell, CalendarClock, Check, CheckCircle2, ChevronDown, CircleAlert, ClipboardList, FileCheck2, FileText, History, Loader2, Plus, RefreshCw, Save, Search, Settings2, ShieldCheck, Trash2, Upload, UserRound, Users, X } from 'lucide-react';
@@ -42,7 +42,7 @@ function EmptyState({ icon: Icon = FileText, title, children }) {
 }
 
 function EoiModal({ leads, users, initial, onClose, onSave, saving }) {
-  const [form, setForm] = useState(() => ({ leadId: '', eoiNumber: '', submissionDate: '', status: 'Draft', occupation: '', anzscoCode: '', anzscoVersion: '', subclasses: ['189'], statesSelected: '', pathway190: '', pathway491: '', latestSkillSelectUpdateDate: '', assignedTo: '', invitationDate: '', invitationSubclass: '', invitationPoints: '', invitationDeadline: '', ...(initial || {}), statesSelected: Array.isArray(initial?.statesSelected) ? initial.statesSelected.join(', ') : (initial?.statesSelected || ''), pathway190: initial?.pathway190 || initial?.pathways?.['190'] || '', pathway491: initial?.pathway491 || initial?.pathways?.['491'] || '', invitationDate: initial?.invitationDate || initial?.invitation?.invitationDate || '', invitationSubclass: initial?.invitationSubclass || initial?.invitation?.subclass || '', invitationPoints: initial?.invitationPoints ?? initial?.invitation?.invitedPoints ?? '', invitationDeadline: initial?.invitationDeadline || initial?.invitation?.actualDeadline || '' }));
+  const [form, setForm] = useState(() => ({ leadId: '', eoiNumber: '', submissionDate: '', status: 'Draft', occupation: '', anzscoCode: '', anzscoVersion: '', subclasses: ['189'], latestSkillSelectUpdateDate: '', assignedTo: '', ...(initial || {}), statesSelected: Array.isArray(initial?.statesSelected) ? initial.statesSelected.join(', ') : (initial?.statesSelected || ''), pathway190: initial?.pathway190 || initial?.pathways?.['190'] || '', pathway491: initial?.pathway491 || initial?.pathways?.['491'] || '', invitationDate: initial?.invitationDate || initial?.invitation?.invitationDate || '', invitationSubclass: initial?.invitationSubclass || initial?.invitation?.subclass || '', invitationPoints: initial?.invitationPoints ?? initial?.invitation?.invitedPoints ?? '', invitationDeadline: initial?.invitationDeadline || initial?.invitation?.actualDeadline || '' }));
   const set = (key, value) => setForm(current => ({ ...current, [key]: value }));
   const toggleSubclass = value => setForm(current => ({ ...current, subclasses: current.subclasses.includes(value) ? current.subclasses.filter(item => item !== value) : [...current.subclasses, value] }));
   const submit = event => {
