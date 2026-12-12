@@ -159,9 +159,20 @@ function TraLeadsTable({ leads, loading, error, onRetry, navigate, canEdit, canD
     </div>
     <div className="hidden lg:block">
     <div className="overflow-x-auto overflow-y-visible">
-      <table className="w-full min-w-[1180px] border-collapse text-left">
+      <table className="w-full min-w-[1410px] table-fixed border-collapse text-left">
+        <colgroup>
+          <col className="w-[220px]" />
+          <col className="w-[160px]" />
+          <col className="w-[155px]" />
+          <col className="w-[130px]" />
+          <col className="w-[155px]" />
+          <col className="w-[125px]" />
+          <col className="w-[105px]" />
+          <col className="w-[120px]" />
+          <col className="w-[240px]" />
+        </colgroup>
         <thead className="bg-slate-50">
-          <tr>{headers.map(header => <th key={header} className="border-b border-slate-200 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
+          <tr>{headers.map(header => <th key={header} className="whitespace-nowrap border-b border-slate-200 px-3 py-3 text-xs font-semibold uppercase tracking-wider text-slate-600">{header}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {loading ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">Loading TRA clients…</td></tr> : error ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-red-700">Could not load leads: {error} <button type="button" onClick={onRetry} className="ml-2 font-semibold underline">Retry</button></td></tr> : leads.length === 0 ? <tr><td colSpan={headers.length} className="px-5 py-12 text-center text-sm text-slate-500">No TRA clients found.</td></tr> : leads.map(lead => {
@@ -170,15 +181,15 @@ function TraLeadsTable({ leads, loading, error, onRetry, navigate, canEdit, canD
             const expiry = expiryDate && !Number.isNaN(expiryDate.getTime()) ? format(expiryDate, 'dd MMM yyyy') : '';
             const stage = lead.traProgress?.currentStage || lead.stage || lead.currentStage || 'PSA';
             return <tr key={lead._id} className="hover:bg-sky-50/40">
-              <td className="px-5 py-4"><Link to={`/tra/${lead._id}?serviceType=TRA&workspace=TRA`} className="font-medium text-slate-900 hover:text-sky-700">{lead.fullName || 'Unnamed client'}</Link><div className="mt-1 text-xs text-slate-500">{lead.email || ''}</div><div className="text-xs text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div></td>
-              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700"><span title={lead.createdTimeZone || 'UTC'}>{formatLeadCreatedAt(lead.createdAt, lead.createdTimeZone)}</span></td>
-              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '—'}</td>
-              <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']) || '—'}</td>
-              <td className="px-5 py-4 text-sm text-slate-700">{getTraValue(lead, ['courseName', 'course', 'courseTitle', 'programName']) || '—'}</td>
-              <td className="px-5 py-4 text-sm text-slate-700">{visa || '—'}{expiry && <div className="mt-1 text-xs text-slate-500">{expiry}</div>}</td>
-              <td className="px-5 py-4"><span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{stage}</span></td>
-              <td className="whitespace-nowrap px-5 py-4 text-sm text-slate-700">{getTraServiceFee(lead)}</td>
-              <td className="min-w-[250px] px-4 py-4"><div className="flex flex-col items-end gap-2" onClick={event => event.stopPropagation()}>
+              <td className="truncate px-3 py-4"><Link to={`/tra/${lead._id}?serviceType=TRA&workspace=TRA`} className="block truncate font-medium text-slate-900 hover:text-sky-700" title={lead.fullName || 'Unnamed client'}>{lead.fullName || 'Unnamed client'}</Link><div className="mt-1 truncate text-xs text-slate-500" title={lead.email || ''}>{lead.email || ''}</div><div className="truncate text-xs text-slate-500">{lead.programName || lead.serviceName || 'Job Ready Program'}</div></td>
+              <td className="whitespace-nowrap px-3 py-4 text-sm text-slate-700"><span title={lead.createdTimeZone || 'UTC'}>{formatLeadCreatedAt(lead.createdAt, lead.createdTimeZone)}</span></td>
+              <td className="whitespace-nowrap px-3 py-4 text-sm text-slate-700">{lead.phone || lead.phoneNumbers?.find(number => number.isPreferred)?.contactNumber || '-'}</td>
+              <td className="truncate px-3 py-4 text-sm text-slate-700" title={getTraValue(lead, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']) || '-'}>{getTraValue(lead, ['collegeName', 'college', 'institutionName', 'institution', 'providerName']) || '-'}</td>
+              <td className="truncate px-3 py-4 text-sm text-slate-700" title={getTraValue(lead, ['courseName', 'course', 'courseTitle', 'programName']) || '-'}>{getTraValue(lead, ['courseName', 'course', 'courseTitle', 'programName']) || '-'}</td>
+              <td className="truncate px-3 py-4 text-sm text-slate-700" title={visa || '-'}>{visa || '-'}{expiry && <div className="mt-1 truncate text-xs text-slate-500">{expiry}</div>}</td>
+              <td className="whitespace-nowrap px-3 py-4"><span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">{stage}</span></td>
+              <td className="whitespace-nowrap px-3 py-4 text-sm text-slate-700">{getTraServiceFee(lead)}</td>
+              <td className="px-3 py-4"><div className="flex flex-wrap items-center justify-end gap-2" onClick={event => event.stopPropagation()}>
                 <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                   <button type="button" onClick={() => navigate(`/tra/${lead._id}?serviceType=TRA&workspace=TRA`)} className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-sky-200 bg-white px-3 py-2 text-sm font-medium text-sky-700 hover:bg-sky-50">Open</button>
                   {canEdit && <button type="button" onClick={() => navigate(`/leads/${lead._id}/edit?module=tra`)} className="inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Edit</button>}
