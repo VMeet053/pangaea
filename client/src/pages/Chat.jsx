@@ -52,7 +52,7 @@ function PersonAvatar({ person, sizeClassName }) {
   return <span className={`relative flex ${sizeClassName} shrink-0 items-center justify-center overflow-hidden rounded-full bg-sky-100 font-bold uppercase text-sky-800`}>
     {initials}
     {personId && !photoFailed && <img
-      src={`/api/users/${encodeURIComponent(personId)}/photo`}
+      src={`/api/chat/users/${encodeURIComponent(personId)}/photo`}
       alt=""
       aria-hidden="true"
       loading="lazy"

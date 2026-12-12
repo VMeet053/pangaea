@@ -1,3 +1,5 @@
+import base64
+import binascii
 import gridfs
 import hashlib
 import io
@@ -9,7 +11,7 @@ from urllib.parse import quote
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
 
@@ -110,6 +112,40 @@ def list_chat_users(current_user=Depends(get_current_user)):
         {"name": 1, "email": 1, "role": 1, "roleName": 1, "accessRoleName": 1},
     ).sort("name", 1)
     return [_person_summary(person) for person in users]
+
+
+@router.get("/users/{user_id}/photo")
+def get_chat_user_photo(user_id: str, current_user=Depends(get_current_user)):
+    """Serve profile photos only for active teammates visible in Chat."""
+    target_id = _parse_id(user_id, "User")
+    if target_id == _user_id(current_user):
+        raise HTTPException(status_code=404, detail="Chat teammate photo not found.")
+
+    target = db.users.find_one(
+        {"_id": target_id, "isActive": {"$ne": False}},
+        {"profilePhoto": 1},
+    )
+    photo = target.get("profilePhoto") if target else None
+    if not photo:
+        raise HTTPException(status_code=404, detail="Chat teammate photo not found.")
+
+    header, separator, encoded = photo.partition(",")
+    content_types = {
+        "data:image/png;base64": "image/png",
+        "data:image/jpeg;base64": "image/jpeg",
+        "data:image/webp;base64": "image/webp",
+    }
+    content_type = content_types.get(header)
+    if not separator or not content_type:
+        raise HTTPException(status_code=404, detail="Chat teammate photo not found.")
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(status_code=404, detail="Chat teammate photo not found.")
+    if not image:
+        raise HTTPException(status_code=404, detail="Chat teammate photo not found.")
+
+    return Response(content=image, media_type=content_type, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/unread-count")
