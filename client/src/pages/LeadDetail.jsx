@@ -359,9 +359,9 @@ export default function LeadDetail() {
   if (editModule !== 'leads') clientInfoEditParams.set('module', editModule);
   if (activeServiceIndex >= 0 && hasServiceRows) clientInfoEditParams.set('serviceIndex', String(activeServiceIndex));
   const clientInfoEditQuery = clientInfoEditParams.size ? `?${clientInfoEditParams.toString()}` : '';
-  const showTraWorkspace = legacyTraWorkspace && (selectedRelatedService
+  const showTraWorkspace = selectedRelatedService
     ? isRelatedServiceTra(selectedRelatedService)
-    : hasTraService);
+    : legacyTraWorkspace && hasTraService;
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [traDraftProgressState, setTraDraftProgressState] = useState(emptyTraProgress);
   const [cases, setCases] = useState([]);
