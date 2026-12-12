@@ -313,8 +313,7 @@ export default function LeadDetail() {
     || (location.pathname.startsWith('/skill-assessment/') ? 'skill_assessment' : '');
   const isTraModuleRoute = location.pathname.startsWith('/tra/')
     || searchParams.get('workspace')?.toUpperCase() === 'TRA'
-    || requestedModule === 'tra'
-    || searchParams.get('serviceType')?.toUpperCase() === 'TRA';
+    || requestedModule === 'tra';
   const editModule = isTraModuleRoute
     ? 'tra'
     : ['skill_assessment', 'admissions'].includes(requestedModule) ? requestedModule : 'leads';
@@ -359,9 +358,9 @@ export default function LeadDetail() {
   if (editModule !== 'leads') clientInfoEditParams.set('module', editModule);
   if (activeServiceIndex >= 0 && hasServiceRows) clientInfoEditParams.set('serviceIndex', String(activeServiceIndex));
   const clientInfoEditQuery = clientInfoEditParams.size ? `?${clientInfoEditParams.toString()}` : '';
-  const showTraWorkspace = selectedRelatedService
+  const showTraWorkspace = legacyTraWorkspace && (selectedRelatedService
     ? isRelatedServiceTra(selectedRelatedService)
-    : legacyTraWorkspace && hasTraService;
+    : hasTraService);
   const [traSavedProgress, setTraSavedProgress] = useState(null);
   const [traDraftProgressState, setTraDraftProgressState] = useState(emptyTraProgress);
   const [cases, setCases] = useState([]);
