@@ -42,6 +42,26 @@ function formatFileSize(value) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function PersonAvatar({ person, sizeClassName }) {
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const personId = person?._id || person?.id;
+  const initials = displayPersonName(person).charAt(0);
+
+  useEffect(() => setPhotoFailed(false), [personId]);
+
+  return <span className={`relative flex ${sizeClassName} shrink-0 items-center justify-center overflow-hidden rounded-full bg-sky-100 font-bold uppercase text-sky-800`}>
+    {initials}
+    {personId && !photoFailed && <img
+      src={`/api/users/${encodeURIComponent(personId)}/photo`}
+      alt=""
+      aria-hidden="true"
+      loading="lazy"
+      onError={() => setPhotoFailed(true)}
+      className="absolute inset-0 h-full w-full object-cover"
+    />}
+  </span>;
+}
+
 export default function Chat() {
   const { user } = useAuth();
   const [users, setUsers] = useState([]);
@@ -230,7 +250,7 @@ export default function Chat() {
               const selected = conversation?._id === selectedConversationId;
               const preview = conversation?.lastMessage;
               return <button type="button" key={person._id} onClick={() => chooseUser(person)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${selected ? 'bg-sky-50 ring-1 ring-sky-100' : 'hover:bg-slate-50'}`}>
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sm font-bold uppercase text-sky-800">{displayPersonName(person).charAt(0)}</span>
+                <PersonAvatar person={person} sizeClassName="h-11 w-11 text-sm" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-slate-900">{displayPersonName(person)}</span>{preview?.createdAt && <span className="shrink-0 text-[10px] text-slate-400">{formatTime(preview.createdAt)}</span>}</span>
                   <span className="mt-0.5 block truncate text-xs text-slate-500">{preview ? (preview.text || `📎 ${preview.attachment?.fileName || 'Shared file'}`) : displayPersonRole(person)}</span>
@@ -246,7 +266,7 @@ export default function Chat() {
           {partner ? <>
             <header className="flex items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
               <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 md:hidden" aria-label="Back to teammates" onClick={() => setMobileView('list')}><ArrowLeft size={19} /></button>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-100 font-bold uppercase text-sky-800">{displayPersonName(partner).charAt(0)}</span>
+              <PersonAvatar key={partner._id || partner.id} person={partner} sizeClassName="h-10 w-10 text-base" />
               <div className="min-w-0"><h2 className="truncate font-bold text-slate-900">{displayPersonName(partner)}</h2><p className="truncate text-xs text-slate-500">{displayPersonRole(partner)}</p></div>
             </header>
 

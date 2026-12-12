@@ -164,11 +164,15 @@ def get_user_profile_photo(user_id: str, current_user=Depends(get_current_user))
     except (InvalidId, TypeError, ValueError):
         raise HTTPException(status_code=404, detail="User profile photo not found.")
 
-    visible_user_ids = {person["_id"] for person in list_users(current_user)}
-    if user_id not in visible_user_ids:
+    # Chat lists every active CRM teammate, including users outside the
+    # current branch. Their profile photos should be available in that same
+    # authenticated teammate directory.
+    target = db.users.find_one(
+        {"_id": target_id, "isActive": {"$ne": False}},
+        {"profilePhoto": 1},
+    )
+    if not target:
         raise HTTPException(status_code=404, detail="User profile photo not found.")
-
-    target = db.users.find_one({"_id": target_id}, {"profilePhoto": 1})
     photo = target.get("profilePhoto") if target else None
     if not photo:
         raise HTTPException(status_code=404, detail="User profile photo not found.")
