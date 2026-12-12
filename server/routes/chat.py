@@ -6,11 +6,11 @@ import io
 import mimetypes
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
@@ -20,7 +20,10 @@ from utils.db import db
 
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
-MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
+MAX_DIRECT_ATTACHMENT_BYTES = 4 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
+MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+UPLOAD_SESSION_TTL = timedelta(hours=24)
 ALLOWED_EXTENSIONS = {
     ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".txt",
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip",
@@ -34,6 +37,13 @@ class SendMessagePayload(BaseModel):
 
 class StartConversationPayload(BaseModel):
     recipientId: str
+
+
+class StartAttachmentUploadPayload(BaseModel):
+    fileName: str = Field(min_length=1, max_length=255)
+    size: int = Field(gt=0, le=MAX_ATTACHMENT_BYTES)
+    contentType: str = Field(default="", max_length=255)
+    text: str = Field(default="", max_length=5000)
 
 
 def _user_id(user):
@@ -90,6 +100,38 @@ def _require_conversation(conversation_id, user):
     if not conversation:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     return conversation, user_oid
+
+
+def _delete_upload_chunks(upload_id):
+    chunks = db.chatUploadChunks.find({"uploadId": upload_id}, {"gridFsId": 1})
+    for chunk in chunks:
+        try:
+            FILES.delete(chunk["gridFsId"])
+        except gridfs.errors.NoFile:
+            pass
+    db.chatUploadChunks.delete_many({"uploadId": upload_id})
+
+
+def _cleanup_expired_uploads(now=None):
+    now = now or datetime.now(timezone.utc)
+    expired = db.chatUploadSessions.find({"expiresAt": {"$lte": now}}, {"_id": 1})
+    for session in expired:
+        _delete_upload_chunks(session["_id"])
+    db.chatUploadSessions.delete_many({"expiresAt": {"$lte": now}})
+
+
+def _get_upload_session(upload_id, conversation, user_oid):
+    if not ObjectId.is_valid(str(upload_id or "")):
+        raise HTTPException(status_code=404, detail="Upload session not found.")
+    session = db.chatUploadSessions.find_one({
+        "_id": ObjectId(str(upload_id)),
+        "conversationId": conversation["_id"],
+        "userId": user_oid,
+        "expiresAt": {"$gt": datetime.now(timezone.utc)},
+    })
+    if not session:
+        raise HTTPException(status_code=404, detail="Upload session expired or not found.")
+    return session
 
 
 def _person_summary(person):
@@ -227,7 +269,11 @@ def start_conversation(payload: StartConversationPayload, current_user=Depends(g
 
 
 @router.get("/conversations/{conversation_id}/messages")
-def list_messages(conversation_id: str, current_user=Depends(get_current_user)):
+def list_messages(
+    conversation_id: str,
+    before: str = "",
+    current_user=Depends(get_current_user),
+):
     conversation, user_oid = _require_conversation(conversation_id, current_user)
     now = datetime.now(timezone.utc)
     db.chatMessages.update_many(
@@ -237,9 +283,28 @@ def list_messages(conversation_id: str, current_user=Depends(get_current_user)):
             "$set": {f"seenAtByUser.{user_oid}": now},
         },
     )
-    messages = list(db.chatMessages.find({"conversationId": conversation["_id"]}).sort("createdAt", -1).limit(100))
+    query = {"conversationId": conversation["_id"]}
+    if before:
+        anchor_id = _parse_id(before, "Message")
+        anchor = db.chatMessages.find_one(
+            {"_id": anchor_id, "conversationId": conversation["_id"]},
+            {"createdAt": 1},
+        )
+        if not anchor:
+            raise HTTPException(status_code=404, detail="Message not found in this conversation.")
+        query["$or"] = [
+            {"createdAt": {"$lt": anchor["createdAt"]}},
+            {"createdAt": anchor["createdAt"], "_id": {"$lt": anchor_id}},
+        ]
+
+    messages = list(db.chatMessages.find(query).sort([("createdAt", -1), ("_id", -1)]).limit(101))
+    has_more = len(messages) > 100
+    messages = messages[:100]
     messages.reverse()
-    return [_serialize_message(message, conversation["_id"]) for message in messages]
+    return {
+        "messages": [_serialize_message(message, conversation["_id"]) for message in messages],
+        "hasMore": has_more,
+    }
 
 
 def _save_message(conversation, sender, text, attachment=None):
@@ -284,11 +349,11 @@ async def send_attachment(
     extension = os.path.splitext(original_name)[1].lower()
     if extension not in ALLOWED_EXTENSIONS:
         raise HTTPException(status_code=400, detail="This file type cannot be shared in chat.")
-    contents = await file.read(MAX_ATTACHMENT_BYTES + 1)
+    contents = await file.read(MAX_DIRECT_ATTACHMENT_BYTES + 1)
     if not contents:
         raise HTTPException(status_code=400, detail="The selected file is empty.")
-    if len(contents) > MAX_ATTACHMENT_BYTES:
-        raise HTTPException(status_code=413, detail="Chat files must be 4 MB or smaller.")
+    if len(contents) > MAX_DIRECT_ATTACHMENT_BYTES:
+        raise HTTPException(status_code=413, detail="Use the chunked upload for files larger than 4 MB.")
     if len(str(text or "").strip()) > 5000:
         raise HTTPException(status_code=400, detail="Messages can be up to 5,000 characters.")
 
@@ -305,6 +370,123 @@ async def send_attachment(
     except Exception:
         FILES.delete(grid_id)
         raise
+
+
+@router.post("/conversations/{conversation_id}/attachments/uploads")
+def start_attachment_upload(
+    conversation_id: str,
+    payload: StartAttachmentUploadPayload,
+    current_user=Depends(get_current_user),
+):
+    conversation, user_oid = _require_conversation(conversation_id, current_user)
+    original_name = os.path.basename(str(payload.fileName or "shared-file").replace("\\", "/")).replace("\x00", "")
+    extension = os.path.splitext(original_name)[1].lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="This file type cannot be shared in chat.")
+    if len(payload.text.strip()) > 5000:
+        raise HTTPException(status_code=400, detail="Messages can be up to 5,000 characters.")
+
+    now = datetime.now(timezone.utc)
+    _cleanup_expired_uploads(now)
+    upload_id = ObjectId()
+    file_name = re.sub(r"[\r\n\t]", " ", original_name).strip()[:180] or "shared-file"
+    chunk_count = (payload.size + UPLOAD_CHUNK_BYTES - 1) // UPLOAD_CHUNK_BYTES
+    db.chatUploadSessions.insert_one({
+        "_id": upload_id,
+        "conversationId": conversation["_id"],
+        "userId": user_oid,
+        "fileName": file_name,
+        "size": payload.size,
+        "contentType": mimetypes.guess_type(file_name)[0] or payload.contentType or "application/octet-stream",
+        "text": payload.text,
+        "chunkCount": chunk_count,
+        "createdAt": now,
+        "expiresAt": now + UPLOAD_SESSION_TTL,
+    })
+    return {"uploadId": str(upload_id), "chunkSize": UPLOAD_CHUNK_BYTES, "chunkCount": chunk_count}
+
+
+@router.post("/conversations/{conversation_id}/attachments/uploads/{upload_id}/chunks")
+async def upload_attachment_chunk(
+    conversation_id: str,
+    upload_id: str,
+    chunkIndex: int = Form(...),
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_user),
+):
+    conversation, user_oid = _require_conversation(conversation_id, current_user)
+    session = _get_upload_session(upload_id, conversation, user_oid)
+    if chunkIndex < 0 or chunkIndex >= session["chunkCount"]:
+        raise HTTPException(status_code=400, detail="Invalid upload chunk number.")
+
+    contents = await file.read(UPLOAD_CHUNK_BYTES + 1)
+    expected_size = min(UPLOAD_CHUNK_BYTES, session["size"] - chunkIndex * UPLOAD_CHUNK_BYTES)
+    if len(contents) != expected_size:
+        raise HTTPException(status_code=400, detail="The uploaded chunk has an invalid size.")
+
+    grid_id = FILES.put(
+        contents,
+        filename=f"chat-upload-{upload_id}-{chunkIndex}",
+        metadata={"chatUploadId": str(upload_id), "chunkIndex": chunkIndex},
+    )
+    key = {"uploadId": session["_id"], "chunkIndex": chunkIndex}
+    previous = db.chatUploadChunks.find_one(key, {"gridFsId": 1})
+    try:
+        db.chatUploadChunks.update_one(key, {"$set": {"gridFsId": grid_id, "size": len(contents)}}, upsert=True)
+    except Exception:
+        FILES.delete(grid_id)
+        raise
+    if previous:
+        try:
+            FILES.delete(previous["gridFsId"])
+        except gridfs.errors.NoFile:
+            pass
+    return {"chunkIndex": chunkIndex, "received": len(contents)}
+
+
+@router.post("/conversations/{conversation_id}/attachments/uploads/{upload_id}/complete")
+def complete_attachment_upload(
+    conversation_id: str,
+    upload_id: str,
+    current_user=Depends(get_current_user),
+):
+    conversation, user_oid = _require_conversation(conversation_id, current_user)
+    session = _get_upload_session(upload_id, conversation, user_oid)
+    chunks = list(db.chatUploadChunks.find({"uploadId": session["_id"]}).sort("chunkIndex", 1))
+    expected_indexes = list(range(session["chunkCount"]))
+    if [chunk["chunkIndex"] for chunk in chunks] != expected_indexes:
+        raise HTTPException(status_code=409, detail="Some file parts have not finished uploading.")
+    if sum(int(chunk.get("size") or 0) for chunk in chunks) != session["size"]:
+        raise HTTPException(status_code=409, detail="The uploaded file size does not match.")
+
+    contents = bytearray()
+    for chunk in chunks:
+        try:
+            contents.extend(FILES.get(chunk["gridFsId"]).read())
+        except gridfs.errors.NoFile:
+            raise HTTPException(status_code=409, detail="An uploaded file part is missing. Please retry.")
+    if len(contents) != session["size"]:
+        raise HTTPException(status_code=409, detail="The uploaded file could not be assembled.")
+
+    grid_id = FILES.put(
+        bytes(contents),
+        filename=session["fileName"],
+        content_type=session["contentType"],
+        metadata={"conversationId": str(conversation["_id"])},
+    )
+    try:
+        message = _save_message(conversation, current_user, session.get("text") or "", {
+            "gridFsId": grid_id,
+            "fileName": session["fileName"],
+            "size": session["size"],
+            "contentType": session["contentType"],
+        })
+    except Exception:
+        FILES.delete(grid_id)
+        raise
+    _delete_upload_chunks(session["_id"])
+    db.chatUploadSessions.delete_one({"_id": session["_id"]})
+    return message
 
 
 @router.get("/messages/{message_id}/attachment")
@@ -328,3 +510,37 @@ def download_attachment(message_id: str, current_user=Depends(get_current_user))
         "Cache-Control": "private, no-store",
     }
     return StreamingResponse(io.BytesIO(contents), media_type=media_type, headers=headers)
+
+
+@router.get("/messages/{message_id}/attachment/chunk")
+def download_attachment_chunk(
+    message_id: str,
+    offset: int = Query(ge=0),
+    size: int = Query(default=UPLOAD_CHUNK_BYTES, ge=1, le=UPLOAD_CHUNK_BYTES),
+    current_user=Depends(get_current_user),
+):
+    message_oid = _parse_id(message_id, "Message")
+    message = db.chatMessages.find_one({"_id": message_oid, "attachment.gridFsId": {"$exists": True}})
+    if not message:
+        raise HTTPException(status_code=404, detail="Shared file not found.")
+    _require_conversation(str(message["conversationId"]), current_user)
+    attachment = message["attachment"]
+    try:
+        stored_file = FILES.get(attachment["gridFsId"])
+    except gridfs.errors.NoFile:
+        raise HTTPException(status_code=404, detail="Shared file is no longer available.")
+    if offset >= stored_file.length:
+        raise HTTPException(status_code=416, detail="The requested file range is outside this attachment.")
+
+    chunk_length = min(size, stored_file.length - offset)
+    stored_file.seek(offset)
+    contents = stored_file.read(chunk_length)
+    end = offset + len(contents) - 1
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Range": f"bytes {offset}-{end}/{stored_file.length}",
+        "Content-Length": str(len(contents)),
+        "Cache-Control": "private, no-store",
+    }
+    media_type = attachment.get("contentType") or stored_file.content_type or "application/octet-stream"
+    return Response(content=contents, status_code=206, media_type=media_type, headers=headers)

@@ -3,7 +3,8 @@ import axios from 'axios';
 import { ArrowLeft, Download, FileText, MessageCircle, Paperclip, Search, Send, X } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 
-const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const TRANSFER_CHUNK_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip';
 const BASE_ROLE_LABELS = {
   MASTER_ADMIN: 'Master Admin',
@@ -42,6 +43,15 @@ function formatFileSize(value) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function mergeMessages(existing, incoming) {
+  const messagesById = new Map();
+  [...existing, ...incoming].forEach(message => messagesById.set(message._id, message));
+  return [...messagesById.values()].sort((left, right) => (
+    new Date(left.createdAt || 0) - new Date(right.createdAt || 0)
+    || String(left._id).localeCompare(String(right._id))
+  ));
+}
+
 function PersonAvatar({ person, sizeClassName }) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const personId = person?._id || person?.id;
@@ -74,11 +84,18 @@ export default function Chat() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [messagesLoading, setMessagesLoading] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [sending, setSending] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
+  const [downloadingAttachmentUrl, setDownloadingAttachmentUrl] = useState('');
+  const [downloadProgress, setDownloadProgress] = useState(0);
   const [error, setError] = useState('');
   const [mobileView, setMobileView] = useState('list');
   const fileInputRef = useRef(null);
   const bottomRef = useRef(null);
+  const skipNextAutoScrollRef = useRef(false);
+  const hasLoadedOlderMessagesRef = useRef(false);
 
   const loadConversations = useCallback(async () => {
     const response = await axios.get('/api/chat/conversations', { withCredentials: true });
@@ -111,16 +128,22 @@ export default function Chat() {
   useEffect(() => {
     if (!selectedConversationId) {
       setMessages([]);
+      setHasOlderMessages(false);
+      hasLoadedOlderMessagesRef.current = false;
       return undefined;
     }
     let active = true;
     let firstLoad = true;
     setMessages([]);
+    setHasOlderMessages(false);
+    hasLoadedOlderMessagesRef.current = false;
     const loadMessages = async () => {
       try {
         const response = await axios.get(`/api/chat/conversations/${selectedConversationId}/messages`, { withCredentials: true });
         if (active) {
-          setMessages(Array.isArray(response.data) ? response.data : []);
+          const pageMessages = Array.isArray(response.data) ? response.data : response.data?.messages || [];
+          setMessages(current => mergeMessages(current, pageMessages));
+          if (firstLoad || !hasLoadedOlderMessagesRef.current) setHasOlderMessages(Boolean(response.data?.hasMore));
           setError('');
           window.dispatchEvent(new Event('chat:updated'));
         }
@@ -138,6 +161,10 @@ export default function Chat() {
   }, [selectedConversationId]);
 
   useEffect(() => {
+    if (skipNextAutoScrollRef.current) {
+      skipNextAutoScrollRef.current = false;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, selectedConversationId]);
 
@@ -188,15 +215,78 @@ export default function Chat() {
     setError('');
   };
 
+  const loadOlderMessages = async () => {
+    if (!selectedConversationId || !hasOlderMessages || loadingOlderMessages || !messages.length) return;
+    setLoadingOlderMessages(true);
+    setError('');
+    try {
+      const response = await axios.get(`/api/chat/conversations/${selectedConversationId}/messages`, {
+        params: { before: messages[0]._id },
+        withCredentials: true,
+      });
+      const olderMessages = response.data?.messages || [];
+      if (olderMessages.length) {
+        hasLoadedOlderMessagesRef.current = true;
+        skipNextAutoScrollRef.current = true;
+        setMessages(current => mergeMessages(olderMessages, current));
+      }
+      setHasOlderMessages(Boolean(response.data?.hasMore));
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Older chat messages could not be loaded.');
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  };
+
   const handleFileChange = event => {
     const file = event.target.files?.[0] || null;
     if (file && file.size > MAX_ATTACHMENT_BYTES) {
-      setError('Chat files must be 4 MB or smaller.');
+      setError('Chat files must be 50 MB or smaller.');
       event.target.value = '';
       return;
     }
     setError('');
     setSelectedFile(file);
+  };
+
+  const downloadAttachment = async attachment => {
+    if (!attachment?.url || downloadingAttachmentUrl) return;
+    const fileSize = Number(attachment.size || 0);
+    if (fileSize <= 0) {
+      setError('This attachment has no valid file size.');
+      return;
+    }
+
+    setError('');
+    setDownloadingAttachmentUrl(attachment.url);
+    setDownloadProgress(0);
+    try {
+      const chunkUrl = `${attachment.url.replace(/\/attachment$/, '')}/attachment/chunk`;
+      const chunks = [];
+      for (let offset = 0; offset < fileSize; offset += TRANSFER_CHUNK_BYTES) {
+        const response = await axios.get(chunkUrl, {
+          params: { offset, size: TRANSFER_CHUNK_BYTES },
+          responseType: 'blob',
+          withCredentials: true,
+        });
+        chunks.push(response.data);
+        setDownloadProgress(Math.min(100, Math.round(((offset + response.data.size) / fileSize) * 100)));
+      }
+
+      const blob = new Blob(chunks, { type: attachment.contentType || 'application/octet-stream' });
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = attachment.fileName || 'shared-file';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'The shared file could not be downloaded. Please try again.');
+    } finally {
+      setDownloadingAttachmentUrl('');
+    }
   };
 
   const sendMessage = async event => {
@@ -206,10 +296,30 @@ export default function Chat() {
     setError('');
     try {
       if (selectedFile) {
-        const formData = new FormData();
-        formData.append('file', selectedFile);
-        formData.append('text', draft);
-        await axios.post(`/api/chat/conversations/${selectedConversationId}/attachments`, formData, { withCredentials: true });
+        setUploadProgress(0);
+        const uploadResponse = await axios.post(
+          `/api/chat/conversations/${selectedConversationId}/attachments/uploads`,
+          { fileName: selectedFile.name, size: selectedFile.size, contentType: selectedFile.type, text: draft },
+          { withCredentials: true },
+        );
+        const { uploadId, chunkSize = TRANSFER_CHUNK_BYTES, chunkCount } = uploadResponse.data;
+        for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+          const start = chunkIndex * chunkSize;
+          const formData = new FormData();
+          formData.append('chunkIndex', String(chunkIndex));
+          formData.append('file', selectedFile.slice(start, Math.min(start + chunkSize, selectedFile.size)), selectedFile.name);
+          await axios.post(
+            `/api/chat/conversations/${selectedConversationId}/attachments/uploads/${uploadId}/chunks`,
+            formData,
+            { withCredentials: true },
+          );
+          setUploadProgress(Math.round(((chunkIndex + 1) / chunkCount) * 100));
+        }
+        await axios.post(
+          `/api/chat/conversations/${selectedConversationId}/attachments/uploads/${uploadId}/complete`,
+          {},
+          { withCredentials: true },
+        );
       } else {
         await axios.post(`/api/chat/conversations/${selectedConversationId}/messages`, { text: draft }, { withCredentials: true });
       }
@@ -220,11 +330,13 @@ export default function Chat() {
         axios.get(`/api/chat/conversations/${selectedConversationId}/messages`, { withCredentials: true }),
         loadConversations(),
       ]);
-      setMessages(Array.isArray(messageResponse.data) ? messageResponse.data : []);
+      const latestMessages = Array.isArray(messageResponse.data) ? messageResponse.data : messageResponse.data?.messages || [];
+      setMessages(current => mergeMessages(current, latestMessages));
     } catch (err) {
       setError(err.response?.data?.detail || 'Message could not be sent. Please try again.');
     } finally {
       setSending(false);
+      setUploadProgress(null);
     }
   };
 
@@ -259,7 +371,7 @@ export default function Chat() {
               </button>;
             })}
           </div>
-          <div className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400">Chat with any active CRM login · Files up to 4 MB</div>
+          <div className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400">Chat with any active CRM login · Files up to 50 MB</div>
         </aside>
 
         <main className={`${mobileView === 'list' ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-col md:flex`}>
@@ -271,14 +383,15 @@ export default function Chat() {
             </header>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/70 px-3 py-5 sm:px-6">
+              {hasOlderMessages && <div className="flex justify-center"><button type="button" onClick={loadOlderMessages} disabled={loadingOlderMessages} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-sky-800 shadow-sm hover:bg-sky-50 disabled:opacity-60">{loadingOlderMessages ? 'Loading older messages…' : 'Load older messages'}</button></div>}
               {messagesLoading && messages.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Loading messages…</p> : messages.length === 0 ? <div className="flex h-full min-h-48 flex-col items-center justify-center text-center"><span className="rounded-full bg-white p-4 text-sky-700 shadow-sm"><MessageCircle size={26} /></span><p className="mt-3 font-semibold text-slate-700">Start your conversation</p><p className="mt-1 text-sm text-slate-500">Send a message or share a file with {displayPersonName(partner)}.</p></div> : messages.map(message => {
                 const mine = String(message.senderId) === String(user?._id || user?.id);
                 return <div key={message._id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                   <article className={`max-w-[88%] rounded-2xl px-4 py-3 shadow-sm sm:max-w-[75%] ${mine ? 'rounded-br-md bg-sky-800 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-800'}`}>
                     {message.text && <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.text}</p>}
-                    {message.attachment && <a href={message.attachment.url} download className={`mt-2 flex min-w-0 items-center gap-3 rounded-xl border p-3 ${mine ? 'border-sky-600 bg-sky-700 text-white hover:bg-sky-600' : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'}`}>
+                    {message.attachment && <a href={message.attachment.url} onClick={event => { event.preventDefault(); downloadAttachment(message.attachment); }} aria-busy={downloadingAttachmentUrl === message.attachment.url} className={`mt-2 flex min-w-0 items-center gap-3 rounded-xl border p-3 ${mine ? 'border-sky-600 bg-sky-700 text-white hover:bg-sky-600' : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'}`}>
                       <FileText className="h-5 w-5 shrink-0" />
-                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{message.attachment.fileName}</span><span className={`block text-[11px] ${mine ? 'text-sky-100' : 'text-slate-500'}`}>{formatFileSize(message.attachment.size)}</span></span>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{downloadingAttachmentUrl === message.attachment.url ? `Downloading ${downloadProgress}%` : message.attachment.fileName}</span><span className={`block text-[11px] ${mine ? 'text-sky-100' : 'text-slate-500'}`}>{formatFileSize(message.attachment.size)}</span></span>
                       <Download size={17} className="shrink-0" />
                     </a>}
                     <div className={`mt-1 text-right text-[10px] ${mine ? 'text-sky-100' : 'text-slate-400'}`}>
@@ -299,7 +412,7 @@ export default function Chat() {
                 <textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendMessage(event); } }} maxLength={5000} rows={2} placeholder="Write a message…" className="max-h-32 min-h-11 min-w-0 flex-1 resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100" />
                 <button type="submit" disabled={sending || (!draft.trim() && !selectedFile)} className="mb-0.5 inline-flex items-center gap-2 rounded-lg bg-sky-800 px-3 py-2.5 text-sm font-semibold text-white hover:bg-sky-900 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4"><Send size={17} /><span className="hidden sm:inline">{sending ? 'Sending…' : 'Send'}</span></button>
               </div>
-              <p className="mt-1.5 pl-11 text-[10px] text-slate-400">Enter to send · Shift+Enter for a new line · Max file size 4 MB</p>
+              <p className="mt-1.5 pl-11 text-[10px] text-slate-400">Enter to send · Shift+Enter for a new line · PDF, images and other files up to 50 MB</p>
             </form>
           </> : <div className="flex h-full min-h-80 flex-col items-center justify-center px-6 text-center">
             <span className="rounded-full bg-sky-50 p-5 text-sky-700"><MessageCircle size={30} /></span>
