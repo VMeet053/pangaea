@@ -4,7 +4,7 @@ Auth routes: login, Google OAuth, hierarchical account creation, MFA, logout.
 Role hierarchy:
   CEO → creates → DIRECTOR (assigns country)
   DIRECTOR → creates → BRANCH_ADMIN (in own country only)
-  BRANCH_ADMIN → cannot create accounts
+  Other custom roles need explicit Users & Team > Entry permission and stay within their assigned scope.
 """
 from fastapi import APIRouter, Response, Request, HTTPException, Depends, BackgroundTasks
 from bson import ObjectId
@@ -18,6 +18,7 @@ from io import BytesIO
 import qrcode
 
 from utils.db import db
+from utils.permissions import user_has_permission
 from utils.auth_utils import hash_password, verify_password, create_access_token, generate_totp_secret, decode_access_token
 from utils.google_auth import verify_google_token
 from utils.attendance_utils import auto_clock_in_user, auto_clock_out_user
@@ -32,6 +33,30 @@ from utils.rate_limiter import limiter
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
+
+
+def _has_explicit_team_entry(user: dict) -> bool:
+    """Custom access roles may create accounts only when Team > Entry is granted."""
+    return bool(user.get("accessRoleId") and user_has_permission(user, "team", "entry"))
+
+
+def _can_create_accounts(user: dict) -> bool:
+    return user.get("role") in ("CEO", "DIRECTOR") or _has_explicit_team_entry(user)
+
+
+def _can_assign_scoped_branch(user: dict, branch: dict) -> bool:
+    """Keep custom account creators within their assigned branches or country."""
+    if user.get("role") == "CEO":
+        return True
+    if user.get("role") == "DIRECTOR":
+        return str(branch.get("country") or "").strip().casefold() == str(user.get("country") or "").strip().casefold()
+
+    assigned_ids = {str(value) for value in (user.get("assignedBranchIds") or []) if value}
+    if assigned_ids:
+        return str(branch.get("_id")) in assigned_ids
+    assigned_country = str(user.get("country") or "").strip().casefold()
+    branch_country = str(branch.get("country") or "").strip().casefold()
+    return bool(assigned_country and assigned_country == branch_country)
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -188,12 +213,13 @@ def google_create_account(
     current_user=Depends(get_current_user)
 ):
     """
-    Authenticated users create a new account for someone else using their Google account.
-    CEO → creates DIRECTOR, DIRECTOR → creates BRANCH_ADMIN.
+    Authenticated users create an account for someone else using their Google account.
+    CEO and Directors use the role hierarchy; custom roles need explicit team entry permission.
     The NEW user signs in with Google, and their Google credential is sent here.
     """
-    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
-        raise HTTPException(status_code=403, detail="Branch Admins cannot create accounts")
+    custom_team_creator = _has_explicit_team_entry(current_user)
+    if not _can_create_accounts(current_user):
+        raise HTTPException(status_code=403, detail="You need Users & Team entry permission to create accounts")
 
     try:
         google_data = verify_google_token(req.credential)
@@ -213,22 +239,29 @@ def google_create_account(
         branch_id = ObjectId(req.branchId)
 
     elif req.role in ("BRANCH_ADMIN", "ADMIN"):
-        if current_user["role"] != "DIRECTOR":
-            raise HTTPException(status_code=403, detail="Only Directors can create Branch Admin accounts")
+        if current_user["role"] not in ("CEO", "DIRECTOR") and not custom_team_creator:
+            raise HTTPException(status_code=403, detail="You do not have permission to create Branch Admin accounts")
         if not req.branchId:
             raise HTTPException(status_code=400, detail="Branch is required for Branch Admin accounts")
-        # Validate branch belongs to Director's country
+        if not ObjectId.is_valid(req.branchId):
+            raise HTTPException(status_code=400, detail="Invalid branch ID")
         branch = db.branches.find_one({"_id": ObjectId(req.branchId)})
         if not branch:
             raise HTTPException(status_code=404, detail="Branch not found")
-        if branch.get("country") != current_user.get("country"):
+        if current_user["role"] == "DIRECTOR" and branch.get("country") != current_user.get("country"):
             raise HTTPException(status_code=403, detail="Cannot assign admin to branch outside your country")
+        if custom_team_creator and current_user["role"] not in ("CEO", "DIRECTOR") and not _can_assign_scoped_branch(current_user, branch):
+            raise HTTPException(status_code=403, detail="You can only assign accounts to your permitted branches")
         country = current_user.get("country")
+        if current_user["role"] == "CEO":
+            country = branch.get("country")
+        elif current_user["role"] not in ("CEO", "DIRECTOR"):
+            country = branch.get("country")
         branch_id = ObjectId(req.branchId)
 
     elif req.role == "HR":
-        if current_user["role"] not in ("CEO", "DIRECTOR"):
-            raise HTTPException(status_code=403, detail="Only CEO or Directors can create HR accounts")
+        if current_user["role"] not in ("CEO", "DIRECTOR") and not custom_team_creator:
+            raise HTTPException(status_code=403, detail="You do not have permission to create HR accounts")
         
         # Scope assignment
         if current_user["role"] == "CEO":
@@ -242,7 +275,7 @@ def google_create_account(
                     raise HTTPException(status_code=400, detail="Branch country does not match assigned country")
                 if not country:
                     country = branch.get("country")
-        else:
+        elif current_user["role"] == "DIRECTOR":
             # Director is creating: country is auto-assigned
             country = current_user.get("country")
             branch_id = ObjectId(req.branchId) if req.branchId else None
@@ -252,6 +285,18 @@ def google_create_account(
                     raise HTTPException(status_code=404, detail="Branch not found")
                 if branch.get("country") != current_user.get("country"):
                     raise HTTPException(status_code=403, detail="Cannot assign HR to branch outside your country")
+        else:
+            if not req.branchId:
+                raise HTTPException(status_code=400, detail="A branch is required for your account scope")
+            if not ObjectId.is_valid(req.branchId):
+                raise HTTPException(status_code=400, detail="Invalid branch ID")
+            branch = db.branches.find_one({"_id": ObjectId(req.branchId)})
+            if not branch:
+                raise HTTPException(status_code=404, detail="Branch not found")
+            if not _can_assign_scoped_branch(current_user, branch):
+                raise HTTPException(status_code=403, detail="You can only assign accounts to your permitted branches")
+            country = branch.get("country")
+            branch_id = ObjectId(req.branchId)
     else:
         raise HTTPException(status_code=400, detail="Invalid role. Must be DIRECTOR, BRANCH_ADMIN, ADMIN, or HR")
 
@@ -293,11 +338,12 @@ def create_user_by_admin(
 ):
     """
     CEO creates Director, Branch Admin or HR accounts (email/password).
-    Director creates Branch Admin or HR accounts (email/password).
+    Directors and explicitly authorized custom roles can create scoped Branch Admin or HR accounts.
     The new user can later link their Google account on first login.
     """
-    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
-        raise HTTPException(status_code=403, detail="Branch Admins cannot create accounts")
+    custom_team_creator = _has_explicit_team_entry(current_user)
+    if not _can_create_accounts(current_user):
+        raise HTTPException(status_code=403, detail="You need Users & Team entry permission to create accounts")
 
     if data.role == "CEO":
         raise HTTPException(status_code=403, detail="CEO accounts cannot be created via this endpoint")
@@ -314,8 +360,8 @@ def create_user_by_admin(
         branch_id = ObjectId(data.branchId)
 
     elif data.role in ("BRANCH_ADMIN", "ADMIN"):
-        if current_user["role"] not in ("CEO", "DIRECTOR"):
-            raise HTTPException(status_code=403, detail="Only CEO or Directors can create Branch Admin accounts")
+        if current_user["role"] not in ("CEO", "DIRECTOR") and not custom_team_creator:
+            raise HTTPException(status_code=403, detail="You do not have permission to create Branch Admin accounts")
         if not data.branchId:
             raise HTTPException(status_code=400, detail="Branch is required when creating a Branch Admin account")
         if not ObjectId.is_valid(data.branchId):
@@ -325,12 +371,14 @@ def create_user_by_admin(
             raise HTTPException(status_code=404, detail="Branch not found")
         if current_user["role"] == "DIRECTOR" and branch.get("country") != current_user.get("country"):
             raise HTTPException(status_code=403, detail="Cannot assign admin to branch outside your country")
+        if custom_team_creator and current_user["role"] not in ("CEO", "DIRECTOR") and not _can_assign_scoped_branch(current_user, branch):
+            raise HTTPException(status_code=403, detail="You can only assign accounts to your permitted branches")
         country = branch.get("country")
         branch_id = ObjectId(data.branchId)
 
     elif data.role == "HR":
-        if current_user["role"] not in ("CEO", "DIRECTOR"):
-            raise HTTPException(status_code=403, detail="Only CEO or Directors can create HR accounts")
+        if current_user["role"] not in ("CEO", "DIRECTOR") and not custom_team_creator:
+            raise HTTPException(status_code=403, detail="You do not have permission to create HR accounts")
         
         if current_user["role"] == "CEO":
             country = data.country or None
@@ -343,7 +391,7 @@ def create_user_by_admin(
                     raise HTTPException(status_code=400, detail="Branch country does not match assigned country")
                 if not country:
                     country = branch.get("country")
-        else:
+        elif current_user["role"] == "DIRECTOR":
             # Director is creating: country is inherited
             country = current_user.get("country")
             branch_id = ObjectId(data.branchId) if data.branchId else None
@@ -353,6 +401,18 @@ def create_user_by_admin(
                     raise HTTPException(status_code=404, detail="Branch not found")
                 if branch.get("country") != current_user.get("country"):
                     raise HTTPException(status_code=403, detail="Cannot assign HR to branch outside your country")
+        else:
+            if not data.branchId:
+                raise HTTPException(status_code=400, detail="A branch is required for your account scope")
+            if not ObjectId.is_valid(data.branchId):
+                raise HTTPException(status_code=400, detail="Invalid branch ID")
+            branch = db.branches.find_one({"_id": ObjectId(data.branchId)})
+            if not branch:
+                raise HTTPException(status_code=404, detail="Branch not found")
+            if not _can_assign_scoped_branch(current_user, branch):
+                raise HTTPException(status_code=403, detail="You can only assign accounts to your permitted branches")
+            country = branch.get("country")
+            branch_id = ObjectId(data.branchId)
     else:
         raise HTTPException(status_code=400, detail="Invalid role. Must be DIRECTOR, BRANCH_ADMIN, ADMIN, or HR")
 

@@ -25,7 +25,7 @@ const parseErrorDetail = (detail) => {
 };
 
 export default function CreateAccount() {
-  const { user, isCEO, isDirector, createUserByAdmin } = useAuth();
+  const { user, isCEO, isDirector, accessibleBranches, canCreateAccounts, createUserByAdmin } = useAuth();
   const [branches, setBranches] = useState([]);
   const [role, setRole] = useState(isCEO ? 'DIRECTOR' : 'BRANCH_ADMIN');
   const [mode, setMode] = useState('email'); // 'email' | 'google'
@@ -55,14 +55,18 @@ export default function CreateAccount() {
       axios.get('/api/meta/branches', { withCredentials: true }).then(res => {
         setBranches(res.data);
       }).catch(console.error);
+    } else if (canCreateAccounts) {
+      setBranches(accessibleBranches);
+    }
 
+    if (isCEO || isDirector) {
       axios.get('/api/meta/countries').then(res => {
         setCountriesList(res.data || []);
       }).catch(err => {
         console.error("Could not fetch countries", err);
       });
     }
-  }, [isCEO, isDirector]);
+  }, [accessibleBranches, canCreateAccounts, isCEO, isDirector]);
 
   const handleLocationChange = async (field, value) => {
     if (field === 'country') {
@@ -132,10 +136,11 @@ export default function CreateAccount() {
     if (isCEO) {
       if (role === 'DIRECTOR') return !!form.branchId;
       return true;
-    } else {
+    } else if (isDirector) {
       if (role === 'HR') return true;
       return !!form.branchId;
     }
+    return !!form.branchId;
   };
 
 
@@ -143,7 +148,7 @@ export default function CreateAccount() {
     e.preventDefault();
     setError('');
     setSuccess('');
-    if (role !== 'HR' && !form.branchId) {
+    if ((role !== 'HR' || !isCEO) && !form.branchId) {
       setError('Please assign a branch before creating this account.');
       return;
     }
@@ -154,10 +159,10 @@ export default function CreateAccount() {
         email: form.email,
         password: form.password,
         role: role,
-        branchId: (role === 'DIRECTOR' || role !== 'HR') && form.branchId ? form.branchId : undefined,
+        branchId: (role === 'DIRECTOR' || role !== 'HR' || !isCEO) && form.branchId ? form.branchId : undefined,
         country: role === 'DIRECTOR' 
           ? (form.country || branches.find(b => b._id === form.branchId)?.country) 
-          : (isCEO ? (form.country || undefined) : user?.country),
+          : (isCEO ? (form.country || undefined) : (branches.find(b => String(b._id) === String(form.branchId))?.country || user?.country)),
         state: role === 'DIRECTOR' ? form.state : undefined,
         city: role === 'DIRECTOR' ? form.city : undefined,
         area: role === 'DIRECTOR' ? form.area : undefined,
@@ -173,7 +178,7 @@ export default function CreateAccount() {
   };
 
 
-  if (!isCEO && !isDirector) {
+  if (!canCreateAccounts) {
     return (
       <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
         <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
