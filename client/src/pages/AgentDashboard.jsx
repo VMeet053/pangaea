@@ -10,7 +10,11 @@ const KANBAN_STAGES = [
 ];
 
 const AgentDashboard = () => {
-  const { isCEO } = useAuth();
+  const { user, isCEO, hasPermission } = useAuth();
+  const hasIndividualAccess = Boolean(user?.accessRoleId);
+  const canEditImmigration = !hasIndividualAccess || isCEO || hasPermission('immigration', 'edit');
+  const canDeleteImmigration = isCEO || (hasIndividualAccess && hasPermission('immigration', 'delete'));
+  const canSyncImmigration = !hasIndividualAccess || isCEO || hasPermission('immigration', 'entry');
   const [cases, setCases] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -63,20 +67,25 @@ const AgentDashboard = () => {
     }
     // Show saved cases immediately; backfill older leads after the board opens.
     try {
-      const sync = await axios.post('/api/immigration/sync-student-leads');
-      if (sync.data.created > 0) {
-        await loadCases();
-        setLoadError('');
+      if (canSyncImmigration) {
+        try {
+          const sync = await axios.post('/api/immigration/sync-student-leads');
+          if (sync.data.created > 0) {
+            await loadCases();
+            setLoadError('');
+          }
+        } catch (error) {
+          console.error('Failed to sync student leads', error);
+          setLoadError(previous => previous || 'New student leads could not be synced. Please try again.');
+        }
       }
-    } catch (error) {
-      console.error('Failed to sync student leads', error);
-      setLoadError(previous => previous || 'New student leads could not be synced. Please try again.');
     } finally {
       fetchingCases.current = false;
     }
   };
 
   const handleStageChange = async (caseId, newStage, e) => {
+    if (!canEditImmigration) return;
     if (e) e.stopPropagation();
     setMovingCaseId(caseId);
     try {
@@ -95,6 +104,7 @@ const AgentDashboard = () => {
   };
 
   const handleVerifyDocument = async (caseId, documentName, status) => {
+    if (!canEditImmigration) return;
     try {
       const reason = status === 'Rejected' ? rejectionReasons[documentName] : null;
       if (status === 'Rejected' && !reason) {
@@ -119,6 +129,7 @@ const AgentDashboard = () => {
   };
 
   const handleDeleteCase = async (caseId, trackingId) => {
+    if (!canDeleteImmigration) return;
     if (!window.confirm(`Are you sure you want to delete case ${trackingId}? This action cannot be undone.`)) {
       return;
     }
@@ -273,15 +284,15 @@ const AgentDashboard = () => {
                       </div>
                       
                       <div className="relative">
-                        {KANBAN_STAGES.indexOf(caseItem.pipelineStage) < 5 && (
+                        {canEditImmigration && KANBAN_STAGES.indexOf(caseItem.pipelineStage) < 5 && (
                           <button type="button" disabled={movingCaseId === caseItem._id}
                             onClick={e => handleStageChange(caseItem._id, KANBAN_STAGES[KANBAN_STAGES.indexOf(caseItem.pipelineStage) + 1], e)}
                             className="mb-3 w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
                             {movingCaseId === caseItem._id ? 'Moving...' : `Next: ${KANBAN_STAGES[KANBAN_STAGES.indexOf(caseItem.pipelineStage) + 1]}`}
                           </button>
                         )}
-                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5 ml-1">Move to Stage</label>
-                        <div className="relative">
+                        {canEditImmigration && <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5 ml-1">Move to Stage</label>}
+                        {canEditImmigration && <div className="relative">
                           <select 
                             disabled={movingCaseId === caseItem._id}
                             value={caseItem.pipelineStage} 
@@ -292,7 +303,7 @@ const AgentDashboard = () => {
                             {KANBAN_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
                           </select>
                           <ChevronDown className="absolute right-2.5 top-2.5 w-4 h-4 text-blue-500 pointer-events-none" />
-                        </div>
+                        </div>}
                       </div>
   
                       <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100">
@@ -442,7 +453,7 @@ const AgentDashboard = () => {
                       {/* Actions */}
                       <div className="space-y-3 pt-2 border-t border-slate-100">
                         {/* Change Stage Dropdown */}
-                        <div>
+                        {canEditImmigration && <div>
                           <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Revert Stage</label>
                           <div className="relative">
                             <select 
@@ -454,7 +465,7 @@ const AgentDashboard = () => {
                             </select>
                             <ChevronDown className="absolute right-3 top-3.5 w-4 h-4 text-blue-500 pointer-events-none" />
                           </div>
-                        </div>
+                        </div>}
 
                         {/* Open Review Modal & Delete Buttons */}
                         <div className="flex gap-2">
@@ -466,7 +477,7 @@ const AgentDashboard = () => {
                             Manage Documents
                           </button>
                           
-                          {isCEO && (
+                          {canDeleteImmigration && (
                             <button 
                               onClick={() => handleDeleteCase(caseItem._id, caseItem.trackingId)}
                               className="flex items-center justify-center p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl border border-rose-200 transition-colors"
@@ -584,7 +595,7 @@ const AgentDashboard = () => {
                       </div>
 
                       {/* Verification Actions */}
-                      {doc.status === 'Pending Review' && (
+                      {canEditImmigration && doc.status === 'Pending Review' && (
                         <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
                           <button 
                             onClick={() => handleVerifyDocument(selectedCase._id, doc.documentName, 'Approved')}
