@@ -851,6 +851,7 @@ export default function LeadDetail() {
         traId: serviceType === 'TRA' ? serviceTraId : undefined,
         traPassword: serviceType === 'TRA' ? serviceTraPassword : undefined,
         traSecurityQA: serviceType === 'TRA' ? serviceTraSecurityQA.map(({ question, answer }) => ({ question, answer })).filter(item => item.question || item.answer) : undefined,
+        sourceServiceIndex: activeServiceIndex,
         ownerId: assigneeUser,
         comments: drawerComments,
         followupType: followupType || null,

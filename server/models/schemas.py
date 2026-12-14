@@ -457,6 +457,7 @@ class DuplicateLeadRequest(BaseModel):
     traId: Optional[str] = None
     traPassword: Optional[str] = None
     traSecurityQA: Optional[List[dict]] = None
+    sourceServiceIndex: Optional[int] = None
     ownerId: str
     comments: Optional[str] = None
     followupType: Optional[str] = None

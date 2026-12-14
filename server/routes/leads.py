@@ -970,6 +970,7 @@ Leads route — RBAC enforced:
   DELETE /api/leads/:id  → CEO only
 """
 import calendar
+from copy import deepcopy
 import os
 import re
 import math
@@ -3252,6 +3253,43 @@ def check_duplicate_lead(
     return {"serviceExists": service_exists, "relatedLeads": results}
 
 
+def _copy_client_info_to_service(lead: dict, services: list, source_service_index=None) -> dict:
+    """Copy the lead's current client profile into a new service snapshot."""
+    client_info = {
+        field: deepcopy(lead[field])
+        for field in SERVICE_CLIENT_INFO_FIELDS
+        if field in lead
+    }
+
+    def merge_profile(profile: dict, overwrite: bool):
+        for field, value in profile.items():
+            if field not in SERVICE_CLIENT_INFO_FIELDS:
+                continue
+            current_value = client_info.get(field)
+            current_has_value = current_value is not None and current_value != "" and current_value != [] and current_value != {}
+            if overwrite or field not in client_info or not current_has_value:
+                client_info[field] = deepcopy(value)
+
+    # The first service is the default client profile for legacy records.
+    if services and isinstance(services[0], dict) and isinstance(services[0].get("clientInfo"), dict):
+        merge_profile(services[0]["clientInfo"], overwrite=False)
+
+    # Fill any gaps from other service snapshots, then let the selected service
+    # win so users can add a new service from the profile they are viewing.
+    for service in services:
+        profile = service.get("clientInfo") if isinstance(service, dict) else None
+        if isinstance(profile, dict):
+            merge_profile(profile, overwrite=False)
+
+    if isinstance(source_service_index, int) and 0 <= source_service_index < len(services):
+        source_service = services[source_service_index]
+        source_profile = source_service.get("clientInfo") if isinstance(source_service, dict) else None
+        if isinstance(source_profile, dict):
+            merge_profile(source_profile, overwrite=True)
+
+    return client_info
+
+
 @router.post("/{lead_id}/duplicate")
 def duplicate_lead(
     lead_id: str,
@@ -3323,6 +3361,11 @@ def duplicate_lead(
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
     if requested_type in {"TRA", "Skill Assessment"}:
         new_service["skillsAssessmentBody"] = req.skillsAssessmentBody
+    new_service["clientInfo"] = _copy_client_info_to_service(
+        lead,
+        services,
+        req.sourceServiceIndex,
+    )
     if requested_type in {"TRA", "Skill Assessment"}:
         security_qa = req.traSecurityQA or []
         first_security_qa = next((item for item in security_qa if item.get("question") or item.get("answer")), {})
