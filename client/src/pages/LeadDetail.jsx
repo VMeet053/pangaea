@@ -429,7 +429,6 @@ export default function LeadDetail() {
 
   // Navigation tabs
   const [activeTab, setActiveTab] = useState('client-info');
-  const [traTab, setTraTab] = useState('Client Info');
   const [selectedTraStageCode, setSelectedTraStageCode] = useState('PSA');
   const [traQuick, setTraQuick] = useState({ stage: 'PSA', factor: '0', status: 'Pending', date: '' });
   const [traSaving, setTraSaving] = useState('');
@@ -943,7 +942,6 @@ export default function LeadDetail() {
   useEffect(() => {
     let cancelled = false;
     setDocuments([]);
-    setTraTab('Client Info');
     loadServiceDocuments(() => !cancelled)
       .catch(error => {
         if (!cancelled) {
@@ -1791,13 +1789,13 @@ export default function LeadDetail() {
         <button onClick={() => navigate(isTraModuleRoute ? '/tra' : '/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
           <ArrowLeft className="w-4 h-4 mr-2" /> {isTraModuleRoute ? 'TRA / TRA CLIENTS' : 'Lead / LEAD LIST'}
         </button>
-        <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
+        {!isTraModuleRoute && <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
           Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
-        </span>
+        </span>}
       </div>
 
       {/* ─── Top CRM Information Header (Pic 2 style) ──────────────────────────────── */}
-      <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-4 sm:p-6 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-5 xl:gap-6">
+      {!isTraModuleRoute && <div className="bg-[#FAF8F5] rounded-2xl border border-[#F2ECE4] p-4 sm:p-6 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-5 xl:gap-6">
         <div className="flex w-full min-w-0 items-start gap-3 sm:gap-4 xl:w-auto">
           <div className="h-12 w-12 shrink-0 rounded-full bg-indigo-100 flex items-center justify-center border-2 border-indigo-200 text-indigo-700 font-bold text-lg sm:h-16 sm:w-16 sm:text-xl uppercase shadow-inner">
             {lead.firstName ? lead.firstName[0] : (lead.fullName ? lead.fullName[0] : 'L')}
@@ -1859,37 +1857,12 @@ export default function LeadDetail() {
             ))}
           </select>
         </div>
-      </div>
+      </div>}
 
-      {showTraWorkspace && traTab !== 'Client Info' && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        {canEditClientInfo && <div className="mb-4 flex justify-end">
-          <button type="button" onClick={() => navigate(`/leads/${id}/edit${clientInfoEditQuery}`)} className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-3.5 py-2 text-sm font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
-            <Edit2 className="h-4 w-4" /> Edit Lead
-          </button>
-        </div>}
-        <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Mobile</p><p className="mt-1 text-sm font-medium text-slate-900">{activeClientField('phone') || activeClientField('phoneNumbers')?.find(number => number.isPreferred)?.contactNumber || '—'}</p></div>
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeClientField('email') || activeClientField('emailAddresses')?.find(item => item.isPreferred)?.emailAddress || '—'}</p></div>
-        <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current Visa</p><p className="mt-1 text-sm font-medium text-slate-900">{activeClientField('currentVisaType') || activeClientField('visaSubclass') || activeClientField('visaSubClass') || '—'}</p></div>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Service Fees</p><p className="mt-1 text-sm font-medium text-slate-900">{traFeeTotal ? `${formatTraCurrency(traFeeTotal)} · ${traFeeDue > 0 ? 'Due' : 'Paid'}` : '—'}</p></div>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Username</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeServiceField('traId') || activeServiceField('username') || '-'}</p></div>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Password</p><p className="mt-1 break-all text-sm font-medium text-slate-900">{activeServiceField('traPassword') || activeServiceField('password') || '-'}</p></div>
-          <div className="sm:col-span-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Security Q&amp;A</p>{activeServiceField('traSecurityQA')?.some(item => item.question || item.answer) ? <div className="mt-1 space-y-1 text-sm font-medium text-slate-900">{activeServiceField('traSecurityQA').filter(item => item.question || item.answer).map((item, index) => <p key={index}>{item.question || '-'} · {item.answer || '-'}</p>)}</div> : <p className="mt-1 text-sm font-medium text-slate-900">{activeServiceField('traSecurityQuestion') || activeServiceField('traSecurityAnswer') || activeServiceField('securityQuestion') || activeServiceField('securityAnswer') ? `${activeServiceField('traSecurityQuestion') || activeServiceField('securityQuestion') || '-'} · ${activeServiceField('traSecurityAnswer') || activeServiceField('securityAnswer') || '-'}` : '-'}</p>}</div>
-        </div>
-      </section>}
-
-      {/* ─── Horizontal Tabs Navigation (Pic 2 style) ────────────────────────────── */}
-      {showTraWorkspace && traTab !== 'Client Info' ? (
+      {isTraModuleRoute && showTraWorkspace ? (
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 px-5 pt-2">
-          <div className="flex flex-wrap gap-1">
-            {['Client Info', 'Current Stage', 'Documents', 'Notes & Follow-up', 'Activity Log'].map(tab => (
-              <button key={tab} type="button" onClick={() => setTraTab(tab)} className={`border-b-2 px-4 py-3 text-sm font-medium ${traTab === tab ? 'border-emerald-700 text-emerald-900' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{tab}</button>
-            ))}
-          </div>
-        </div>
         {traNotice && <p role="status" className="px-5 pt-3 text-sm text-emerald-800">{traNotice}</p>}
-        {traTab === 'Current Stage' && <div className="grid grid-cols-1 gap-5 p-5 xl:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-5 p-5 xl:grid-cols-[360px_minmax(0,1fr)]">
           <aside className="h-fit rounded-lg border border-slate-200 p-5">
             <h3 className="text-lg font-semibold text-slate-900">TRA Progress</h3>
             <p className="mt-1 text-sm text-slate-500">Finish each step before the next unlocks.</p>
@@ -1966,40 +1939,15 @@ export default function LeadDetail() {
             </form>
             <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">ⓘ {allTraStagesComplete ? 'All TRA assessment stages are complete. You can still review or edit a submitted step.' : selectedTraStageComplete ? `${selectedTraStage.code} is submitted. ${activeTraStage.code} is the current step.` : `Set every ${selectedTraStage.code} factor to Completed or Not Applicable to submit this step and unlock the next one.`}</div>
           </div>
-        </div>}
-        {traTab === 'Documents' && <div className="p-5">
-          <p className="mb-4 text-sm text-slate-600">Upload documents for this TRA file. Passport, qualification, and employment documents are available throughout all assessment steps.</p>
-          <div className="space-y-3">
-            {['Passport', 'Qualification', 'Employment', 'PSA', 'EVR', 'SPR', 'ECF', 'JRWA'].map(shortName => {
-              const matchingDocs = documents.filter(doc => String(doc.category || '').toUpperCase() === `TRA - ${shortName}`);
-              const latestDoc = matchingDocs[0];
-              return <div key={shortName} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 px-5 py-4">
-                <div className="min-w-0"><h3 className="font-medium text-slate-900">{shortName}</h3>{latestDoc ? <a href={`/api/documents/download/${latestDoc._id}`} target="_blank" rel="noreferrer" className="block truncate text-sm text-emerald-800 underline">{latestDoc.originalFileName || latestDoc.name || 'Uploaded'}{matchingDocs.length > 1 ? ` · ${matchingDocs.length} files` : ''}</a> : <p className="text-sm text-slate-500">Required — not uploaded</p>}</div>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50">
-                  <input type="file" className="sr-only" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.xls,.xlsx" disabled={Boolean(traDocumentUploading)} onChange={event => handleUploadTraDoc(event, shortName)} />
-                  {traDocumentUploading === shortName ? 'Uploading…' : latestDoc ? 'Upload another' : '⇧ Upload'}
-                </label>
-              </div>;
-            })}
-          </div>
-          <p className="mt-3 text-xs text-slate-500">Allowed file types: PDF, Word, Excel, JPG, PNG. Maximum size: 10 MB.</p>
-        </div>}
-        {traTab === 'Notes & Follow-up' && <div className="p-5">
-          <h3 className="mb-4 text-lg font-semibold">Notes &amp; Follow-up</h3>
-          <form onSubmit={handleSaveTraNote} className="mb-5 space-y-3">
-            <textarea value={traNoteDraft} onChange={event => setTraNoteDraft(event.target.value)} maxLength={5000} placeholder="Add a note about this TRA file" className="min-h-28 w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700" />
-            <button type="submit" disabled={!traNoteDraft.trim() || traNoteSaving} className="rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">{traNoteSaving ? 'Adding…' : 'Add note'}</button>
-          </form>
-          {notes.length ? <div className="space-y-3">{notes.map(note => <article key={note._id} className="rounded-lg border border-slate-200 p-4"><p className="whitespace-pre-wrap text-sm text-slate-800">{note.body || note.content || ''}</p>{note.attachment?.filename && <a href={`/api/leads/notes/download/${note._id}`} className="mt-2 inline-block text-sm text-emerald-800 underline">{note.attachment.filename}</a>}<p className="mt-2 text-xs text-slate-500">{note.creatorName || ''}{note.createdAt ? ` · ${new Date(note.createdAt).toLocaleString()}` : ''}</p></article>)}</div> : <p className="text-sm text-slate-500">No notes yet.</p>}
-        </div>}
-        {traTab === 'Activity Log' && <div className="p-5"><h3 className="mb-4 text-lg font-semibold">Activity Log</h3>{activities.length ? <div className="space-y-2">{activities.map((activity, index) => <div key={activity._id || `${activity.createdAt}-${index}`} className="rounded-lg border border-slate-200 p-4"><p className="text-sm text-slate-800">{activity.description || activity.body || activity.action || 'Activity recorded'}</p><p className="mt-1 text-xs text-slate-500">{activity.createdAt ? new Date(activity.createdAt).toLocaleString() : ''}{activity.userName ? ` · ${activity.userName}` : ''}</p></div>)}</div> : <p className="text-sm text-slate-500">No activity recorded yet.</p>}</div>}
+        </div>
       </section>
+      ) : isTraModuleRoute ? (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">No TRA process is available for this service.</section>
       ) : <>
       <div className="border-b border-slate-200 flex flex-wrap items-center justify-between gap-x-4">
         <div className="min-w-0 overflow-x-auto flex space-x-1">
         {[
           { id: 'client-info', label: 'Client Info', icon: User },
-          ...(showTraWorkspace ? [{ id: 'tra-progress', label: 'TRA Progress', icon: Activity }] : []),
           // { id: 'assessment-info', label: 'Assessment Info', icon: GraduationCap },
           { id: 'process', label: 'Case Pipeline', icon: Activity },
           { id: 'file-notes', label: 'File Notes', icon: FileText },
@@ -2015,7 +1963,7 @@ export default function LeadDetail() {
           return (
             <button
               key={tab.id}
-              onClick={() => tab.id === 'tra-progress' ? setTraTab('Current Stage') : setActiveTab(tab.id)}
+              onClick={() => setActiveTab(tab.id)}
               className={`py-3 px-4 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center space-x-1.5 ${isActive
                 ? 'border-purple-600 text-purple-700 bg-purple-50/20'
                 : 'border-transparent text-slate-550 hover:text-slate-800'
@@ -2051,7 +1999,7 @@ export default function LeadDetail() {
       </>}
 
       {/* ─── TAB CONTENT PANELS ────────────────────────────────────────────────── */}
-      {(!showTraWorkspace || traTab === 'Client Info') && <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
+      {!isTraModuleRoute && <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 shadow-sm">
 
         {/* ================= TAB 1: CLIENT INFO ================= */}
         {activeTab === 'client-info' && (
