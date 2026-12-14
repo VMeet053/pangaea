@@ -69,6 +69,36 @@ def _serialize(user: dict, include_profile_photo: bool = False) -> dict:
     return user
 
 
+def _enforce_custom_branch_admin_scope(current_user: dict, target: dict, action: str) -> None:
+    """Keep individually permissioned users within their branch when managing team accounts."""
+    role = current_user.get("role")
+    if not current_user.get("accessRoleId") or role in ("CEO", "DIRECTOR"):
+        return
+
+    if target.get("role") not in ("BRANCH_ADMIN", "ADMIN"):
+        raise HTTPException(status_code=403, detail="You can only manage branch admin accounts.")
+
+    assigned_branch_ids = current_user.get("assignedBranchIds") or []
+    if not isinstance(assigned_branch_ids, (list, tuple, set)):
+        assigned_branch_ids = []
+    if current_user.get("branchId"):
+        assigned_branch_ids = [*assigned_branch_ids, current_user["branchId"]]
+    assigned_branch_ids = {str(branch_id) for branch_id in assigned_branch_ids if branch_id}
+
+    target_branch_ids = target.get("branchIds") or []
+    if not isinstance(target_branch_ids, (list, tuple, set)):
+        target_branch_ids = []
+    if target.get("branchId"):
+        target_branch_ids = [*target_branch_ids, target["branchId"]]
+    target_branch_ids = {str(branch_id) for branch_id in target_branch_ids if branch_id}
+
+    if assigned_branch_ids:
+        if not assigned_branch_ids.intersection(target_branch_ids):
+            raise HTTPException(status_code=403, detail=f"Cannot {action} users outside your branch.")
+    elif not current_user.get("country") or target.get("country") != current_user.get("country"):
+        raise HTTPException(status_code=403, detail=f"Cannot {action} users outside your country.")
+
+
 @router.patch("/me")
 def update_my_profile(data: UserProfileUpdate, current_user=Depends(get_current_user)):
     """Allows the current user to update their own profile (name, email, password)."""
@@ -343,7 +373,7 @@ def list_branch_admins(current_user=Depends(get_current_user)):
 @router.patch("/{user_id}/deactivate")
 def deactivate_user(user_id: str, current_user=Depends(get_current_user)):
     """CEO or Director can deactivate a user (soft delete)."""
-    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Prevent self-deactivation
@@ -358,6 +388,8 @@ def deactivate_user(user_id: str, current_user=Depends(get_current_user)):
     target = db.users.find_one({"_id": oid})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+
+    _enforce_custom_branch_admin_scope(current_user, target, "deactivate")
 
     # Director can only deactivate users in their branch
     if current_user["role"] == "DIRECTOR":
@@ -378,7 +410,7 @@ def deactivate_user(user_id: str, current_user=Depends(get_current_user)):
 @router.patch("/{user_id}/activate")
 def activate_user(user_id: str, current_user=Depends(get_current_user)):
     """CEO or Director can reactivate a user."""
-    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     try:
@@ -389,6 +421,8 @@ def activate_user(user_id: str, current_user=Depends(get_current_user)):
     target = db.users.find_one({"_id": oid})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+
+    _enforce_custom_branch_admin_scope(current_user, target, "activate")
 
     if current_user["role"] == "DIRECTOR":
         branch_id = current_user.get("branchId")
@@ -410,7 +444,7 @@ def delete_user(user_id: str, current_user=Depends(get_current_user)):
     CEO → can delete any Director or Branch Admin
     Director → can delete Branch Admins in their own country/branch only
     """
-    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN"):
+    if current_user["role"] in ("BRANCH_ADMIN", "ADMIN") and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Prevent self-deletion
@@ -425,6 +459,8 @@ def delete_user(user_id: str, current_user=Depends(get_current_user)):
     target = db.users.find_one({"_id": oid})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+
+    _enforce_custom_branch_admin_scope(current_user, target, "delete")
 
     # Director restrictions
     if current_user["role"] == "DIRECTOR":

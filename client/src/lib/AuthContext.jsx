@@ -240,7 +240,7 @@ export const AuthProvider = ({ children }) => {
   const canEditLeads = user?.accessRoleId ? hasPermission(user, 'leads', 'edit') : isCEO || isDirector || isBranchAdmin;
   const canCreateAccounts = isCEO || isDirector || Boolean(user?.accessRoleId && hasPermission(user, 'team', 'entry'));
   const canManageDirectors = isCEO;
-  const canManageBranchAdmins = isCEO || isDirector;
+  const canManageBranchAdmins = isCEO || (user?.accessRoleId ? hasPermission(user, 'team', 'list') : isDirector);
 
   return (
     <AuthContext.Provider

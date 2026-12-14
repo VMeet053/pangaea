@@ -6,7 +6,11 @@ import { PaginationControls, useClientPagination } from '../components/ClientPag
 import './ManageBranchAdmins.css';
 
 export default function ManageBranchAdmins() {
-  const { isCEO, isDirector, user } = useAuth();
+  const { isCEO, isDirector, user, hasPermission } = useAuth();
+  const hasIndividualAccess = Boolean(user?.accessRoleId);
+  const canViewBranchAdmins = isCEO || (hasIndividualAccess ? hasPermission('team', 'list') : isDirector);
+  const canEditBranchAdmins = isCEO || (hasIndividualAccess ? hasPermission('team', 'edit') : isDirector);
+  const canDeleteBranchAdmins = isCEO || (hasIndividualAccess ? hasPermission('team', 'delete') : isDirector);
   const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState({ type: '', text: '' });
@@ -75,7 +79,7 @@ export default function ManageBranchAdmins() {
   });
   const adminPagination = useClientPagination(filteredAdmins, 10, JSON.stringify([searchTerm, statusFilter, branchFilter, countryFilter]));
 
-  if (!isCEO && !isDirector) {
+  if (!canViewBranchAdmins) {
     return (
       <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
         <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
@@ -94,7 +98,7 @@ export default function ManageBranchAdmins() {
         <div>
           <h1 className="manage-admins-title">Branch Admins</h1>
           <p className="manage-admins-subtitle">
-            {isDirector ? `Branch admins in ${user?.country}` : 'All branch admins globally'} — {admins.length} total
+            {isCEO ? 'All branch admins globally' : `Branch admins in ${user?.country || 'your assigned branch'}`} — {admins.length} total
           </p>
         </div>
       </div>
@@ -202,14 +206,14 @@ export default function ManageBranchAdmins() {
                 <span className={`manage-admins-status-badge ${admin.isActive !== false ? 'active' : 'inactive'}`}>
                   {admin.isActive !== false ? 'Active' : 'Inactive'}
                 </span>
-                <button
+                {canEditBranchAdmins && <button
                   onClick={() => toggleActive(admin._id, admin.isActive !== false)}
                   title={admin.isActive !== false ? 'Deactivate' : 'Activate'}
                   className="manage-admins-action-btn"
                 >
                   {admin.isActive !== false ? <UserX size={16} /> : <UserCheck size={16} />}
-                </button>
-                {deleteConfirm === admin._id ? (
+                </button>}
+                {canDeleteBranchAdmins && (deleteConfirm === admin._id ? (
                   <div className="manage-admins-delete-confirm">
                     <span>Delete?</span>
                     <button className="manage-admins-confirm-yes" onClick={() => deleteBranchAdmin(admin._id)}>Yes</button>
@@ -223,7 +227,7 @@ export default function ManageBranchAdmins() {
                   >
                     <Trash2 size={16} />
                   </button>
-                )}
+                ))}
               </div>
             </div>
           ))}
