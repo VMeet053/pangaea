@@ -1,1 +1,56 @@
 
+name: Pangaea CRM Auto Deploy
+
+on:
+  push:
+    branches:
+      - master
+
+  workflow_dispatch:
+
+concurrency:
+  group: pangaea-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to AWS EC2
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout latest code
+        uses: actions/checkout@v4
+
+      - name: Build frontend
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy frontend
+        run: |
+          sudo -n rsync -a --delete \
+            client/dist/ /var/www/pangaea-crm/
+          sudo -n chown -R www-data:www-data /var/www/pangaea-crm
+
+      - name: Deploy backend code
+        run: |
+          rsync -a \
+            --exclude='.env*' \
+            --exclude='global-bundle.pem' \
+            --exclude='venv/' \
+            --exclude='actions-runner/' \
+            --exclude='__pycache__/' \
+            --exclude='*.backup' \
+            --exclude='*.backu' \
+            server/ /home/ubuntu/projects/pangaea/server/
+
+      - name: Install backend dependencies
+        run: |
+          /home/ubuntu/projects/pangaea/server/venv/bin/python -m pip install \
+            -r /home/ubuntu/projects/pangaea/server/requirements.txt
+
+      - name: Restart backend
+        run: |
+          sudo -n systemctl restart pangaea-backend.service
+          sudo -n systemctl is-active pangaea-backend.service
