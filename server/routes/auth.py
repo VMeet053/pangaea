@@ -72,22 +72,62 @@ def _serialize_user(user: dict) -> dict:
         "tokenVersion": user.get("tokenVersion", 1),
     }
 
-def _increment_token_version_pipeline():
-    """Atomically advance session version, including legacy users without the field."""
-    return [{"$set": {
-        "tokenVersion": {"$add": [{"$ifNull": ["$tokenVersion", 1]}, 1]}
-    }}]
+def _advance_session_version(user_id, expected_version=None, return_before=False):
+    """Advance a user's session version using DocumentDB-compatible updates."""
+    return_document = ReturnDocument.BEFORE if return_before else ReturnDocument.AFTER
+
+    if expected_version is not None:
+        updated_user = db.users.find_one_and_update(
+            {"_id": user_id, "tokenVersion": expected_version},
+            {"$inc": {"tokenVersion": 1}},
+            return_document=return_document,
+        )
+        if updated_user:
+            return updated_user
+
+        # Older users may not have tokenVersion stored; their sessions default to 1.
+        # Match that legacy state explicitly, without aggregation update pipelines.
+        if expected_version == 1:
+            return db.users.find_one_and_update(
+                {
+                    "_id": user_id,
+                    "$or": [
+                        {"tokenVersion": {"$exists": False}},
+                        {"tokenVersion": None},
+                    ],
+                },
+                {"$set": {"tokenVersion": 2}},
+                return_document=return_document,
+            )
+        return None
+
+    updated_user = db.users.find_one_and_update(
+        {
+            "_id": user_id,
+            "isActive": {"$ne": False},
+            "$or": [
+                {"tokenVersion": {"$exists": False}},
+                {"tokenVersion": None},
+            ],
+        },
+        {"$set": {"tokenVersion": 2}},
+        return_document=return_document,
+    )
+    if updated_user:
+        return updated_user
+
+    return db.users.find_one_and_update(
+        {"_id": user_id, "isActive": {"$ne": False}},
+        {"$inc": {"tokenVersion": 1}},
+        return_document=return_document,
+    )
 
 import os as _os
 _IS_PRODUCTION = _os.environ.get("ENV", "development") == "production"
 
 def create_session(user: dict, response: Response):
     """Revoke older sessions, then create the user's only active session."""
-    user = db.users.find_one_and_update(
-        {"_id": user["_id"], "isActive": {"$ne": False}},
-        _increment_token_version_pipeline(),
-        return_document=ReturnDocument.AFTER,
-    )
+    user = _advance_session_version(user["_id"])
     if not user:
         raise HTTPException(status_code=403, detail="Account has been deactivated")
 
@@ -595,18 +635,10 @@ def logout(request: Request, response: Response):
                 user_oid = ObjectId(payload["sub"])
                 # Only the current session may revoke itself. A stale browser
                 # must not invalidate a newer login from another device.
-                active_session = db.users.find_one_and_update(
-                    {
-                        "_id": user_oid,
-                        "$expr": {
-                            "$eq": [
-                                {"$ifNull": ["$tokenVersion", 1]},
-                                payload.get("tokenVersion", 1),
-                            ]
-                        },
-                    },
-                    _increment_token_version_pipeline(),
-                    return_document=ReturnDocument.BEFORE,
+                active_session = _advance_session_version(
+                    user_oid,
+                    expected_version=payload.get("tokenVersion", 1),
+                    return_before=True,
                 )
                 if active_session:
                     try:
