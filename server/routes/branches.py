@@ -47,6 +47,38 @@ def _can_transfer_to_branch(current_user: dict, branch: dict) -> bool:
     return True
 
 
+def _ensure_custom_branch_scope(current_user: dict, branch: dict = None, country: str = None) -> None:
+    """Limit custom branch permissions to branches/countries assigned to the login."""
+    if not current_user.get("accessRoleId") or current_user.get("role") in ("CEO", "MASTER_ADMIN"):
+        return
+
+    assigned_ids = current_user.get("assignedBranchIds") or []
+    if not isinstance(assigned_ids, (list, tuple, set)):
+        assigned_ids = []
+    if current_user.get("branchId"):
+        assigned_ids = [*assigned_ids, current_user["branchId"]]
+    assigned_ids = {str(value) for value in assigned_ids if value}
+
+    if branch is not None:
+        if assigned_ids and str(branch.get("_id") or "") in assigned_ids:
+            return
+        user_country = str(current_user.get("country") or "").strip().casefold()
+        branch_country = str(branch.get("country") or "").strip().casefold()
+        if not assigned_ids and user_country and branch_country == user_country:
+            return
+        raise HTTPException(status_code=403, detail="You can only manage branches in your assigned scope.")
+
+    allowed_countries = {str(current_user.get("country") or "").strip().casefold()} - {""}
+    for branch_id in assigned_ids:
+        if ObjectId.is_valid(branch_id):
+            assigned_branch = db.branches.find_one({"_id": ObjectId(branch_id)}, {"country": 1})
+            if assigned_branch and assigned_branch.get("country"):
+                allowed_countries.add(str(assigned_branch["country"]).strip().casefold())
+    requested_country = str(country or "").strip().casefold()
+    if not requested_country or requested_country not in allowed_countries:
+        raise HTTPException(status_code=403, detail="You can only create branches in your assigned country.")
+
+
 @router.get("")
 def get_branches(scope: str = "", current_user=Depends(get_current_user)):
     """Returns branches scoped to the user's role."""
@@ -128,6 +160,8 @@ def create_branch(branch: BranchCreate, current_user=Depends(get_current_user)):
     if not branch.country:
         raise HTTPException(status_code=400, detail="Country is required when creating a branch")
 
+    _ensure_custom_branch_scope(current_user, country=branch.country)
+
     # Directors can only create branches in their own country
     if current_user["role"] == "DIRECTOR":
         if branch.country != current_user.get("country"):
@@ -161,6 +195,7 @@ def get_branch(branch_id: str, current_user=Depends(get_current_user)):
     branch = db.branches.find_one({"_id": ObjectId(branch_id)})
     if not branch:
         raise HTTPException(status_code=404, detail="Branch not found")
+    _ensure_custom_branch_scope(current_user, branch=branch)
     return _serialize_branch(branch)
 
 
@@ -178,6 +213,8 @@ def delete_branch(branch_id: str, current_user=Depends(get_current_user)):
     branch = db.branches.find_one({"_id": oid})
     if not branch:
         raise HTTPException(status_code=404, detail="Branch not found")
+
+    _ensure_custom_branch_scope(current_user, branch=branch)
 
     # Safety check: do not delete if users are assigned to this branch
     assigned_users = db.users.count_documents({"$or": [
@@ -206,9 +243,11 @@ def update_branch(branch_id: str, branch: BranchCreate, current_user=Depends(get
     existing = db.branches.find_one({"_id": oid})
     if not existing:
         raise HTTPException(status_code=404, detail="Branch not found")
+    _ensure_custom_branch_scope(current_user, branch=existing)
     doc = {key: value.strip() if isinstance(value, str) else value for key, value in branch.model_dump().items()}
     if not all(doc.get(key) for key in ("name", "country", "city")):
         raise HTTPException(status_code=400, detail="Branch name, country, and city are required")
+    _ensure_custom_branch_scope(current_user, country=doc["country"])
     if current_user["role"] == "DIRECTOR" and (
         existing.get("country") != current_user.get("country") or doc["country"] != current_user.get("country")
     ):

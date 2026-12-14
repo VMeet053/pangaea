@@ -675,7 +675,7 @@ export default function Leads() {
                 {/* QUICK TRANSFER */}
                 <div className="min-[960px]:col-span-1" onClick={(e) => e.stopPropagation()}>
                   <div className="min-[960px]:hidden text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Transfer</div>
-                  {isCEO || isDirector || canEditModule ? (
+                  {canEditModule ? (
                     <button
                       onClick={() => openQuickTransfer(lead)}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-700 transition-colors hover:bg-sky-100"

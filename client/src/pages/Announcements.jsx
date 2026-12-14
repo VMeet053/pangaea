@@ -25,7 +25,8 @@ function announceRefresh() {
 }
 
 export default function Announcements() {
-  const { user, isCEO } = useAuth();
+  const { user, isCEO, hasPermission } = useAuth();
+  const canCreateAnnouncements = isCEO || Boolean(user?.accessRoleId && hasPermission('announcements', 'entry'));
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -104,7 +105,7 @@ export default function Announcements() {
             {isCEO ? 'Share updates with a selected team role.' : `Updates shared with ${ROLE_LABELS[user?.role] || 'your role'}.`}
           </p>
         </div>
-        {isCEO && (
+        {canCreateAnnouncements && (
           <button
             type="button"
             onClick={() => { setFormOpen(open => !open); setActionError(''); }}
@@ -119,7 +120,7 @@ export default function Announcements() {
       {successMessage && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{successMessage}</div>}
       {actionError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{actionError}</div>}
 
-      {formOpen && isCEO && (
+      {formOpen && canCreateAnnouncements && (
         <form onSubmit={handleCreate} className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-5 flex items-center gap-2">
             <div className="rounded-lg bg-sky-50 p-2 text-sky-700"><Send size={17} /></div>

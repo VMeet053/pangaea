@@ -5,7 +5,8 @@ import { ArrowRightLeft, Users, Building2, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function LeadTransfer() {
-  const { isCEO, isDirector } = useAuth();
+  const { user, isCEO, isDirector, hasPermission } = useAuth();
+  const canTransferLeads = isCEO || (user?.accessRoleId ? hasPermission('leads', 'edit') : isDirector);
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [branches, setBranches] = useState([]);
@@ -22,7 +23,7 @@ export default function LeadTransfer() {
 
   useEffect(() => {
     // Only fetch if CEO or Director
-    if (isCEO || isDirector) {
+    if (canTransferLeads) {
       Promise.all([
         axios.get('/api/users').catch(err => {
           console.error("Could not fetch users", err);
@@ -40,9 +41,9 @@ export default function LeadTransfer() {
         setMessage({ type: 'error', text: 'Failed to load initial data.' });
       });
     }
-  }, [isCEO, isDirector]);
+  }, [canTransferLeads]);
 
-  if (!isCEO && !isDirector) {
+  if (!canTransferLeads) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-slate-500">
         <AlertCircle className="w-16 h-16 mb-4 text-red-500" />

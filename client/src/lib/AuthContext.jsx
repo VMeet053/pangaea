@@ -238,8 +238,8 @@ export const AuthProvider = ({ children }) => {
   const isHR = user?.role === 'HR';
   const isBranchAdmin = user?.role === 'BRANCH_ADMIN' || user?.role === 'ADMIN';
   const canEditLeads = user?.accessRoleId ? hasPermission(user, 'leads', 'edit') : isCEO || isDirector || isBranchAdmin;
-  const canCreateAccounts = isCEO || isDirector || Boolean(user?.accessRoleId && hasPermission(user, 'team', 'entry'));
-  const canManageDirectors = isCEO;
+  const canCreateAccounts = isCEO || (user?.accessRoleId ? hasPermission(user, 'team', 'entry') : isDirector);
+  const canManageDirectors = isCEO || Boolean(user?.accessRoleId && hasPermission(user, 'team', 'list'));
   const canManageBranchAdmins = isCEO || (user?.accessRoleId ? hasPermission(user, 'team', 'list') : isDirector);
 
   return (

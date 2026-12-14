@@ -19,8 +19,14 @@ const getRelativeDayLabel = date => {
 };
 
 export default function Appointments() {
-  const { user, isCEO } = useAuth();
-  const isManager = ['CEO', 'DIRECTOR', 'HR', 'BRANCH_ADMIN', 'ADMIN'].includes(user?.role);
+  const { user, isCEO, hasPermission } = useAuth();
+  const hasIndividualAccess = Boolean(user?.accessRoleId);
+  const canCreateAppointments = hasIndividualAccess ? hasPermission('appointments', 'entry') : true;
+  const canEditAppointments = hasIndividualAccess ? hasPermission('appointments', 'edit') : true;
+  const canDeleteAppointments = isCEO || (hasIndividualAccess && hasPermission('appointments', 'delete'));
+  const isManager = hasIndividualAccess
+    ? canCreateAppointments || canEditAppointments
+    : ['CEO', 'DIRECTOR', 'HR', 'BRANCH_ADMIN', 'ADMIN'].includes(user?.role);
 
 
   // States
@@ -129,6 +135,7 @@ export default function Appointments() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isEditMode ? !canEditAppointments : !canCreateAppointments) return;
     setSubmitting(true);
     try {
       if (isEditMode) {
@@ -289,13 +296,13 @@ export default function Appointments() {
             </button>
           </div>
 
-          <button
+          {canCreateAppointments && <button
             onClick={() => handleOpenCreateModal()}
             className="flex items-center gap-2 bg-gradient-to-r from-sky-600 to-sky-700 hover:from-sky-500 hover:to-sky-600 text-white px-4 py-2.5 rounded-xl text-sm font-extrabold shadow-sm shadow-sky-500/10 hover:shadow-md transition-all active:scale-[0.98]"
           >
             <Plus className="w-4.5 h-4.5" />
             New Appointment
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -456,13 +463,13 @@ export default function Appointments() {
                       </span>
                     </div>
                     
-                    <button
+                    {canCreateAppointments && <button
                       onClick={() => handleOpenCreateModal(dayStr)}
                       className="mt-0 md:mt-3 flex items-center gap-1 text-[10px] font-black text-sky-600 hover:text-sky-700 bg-sky-50 hover:bg-sky-100/70 border border-sky-100 px-2 py-1.5 rounded-lg transition-colors"
                     >
                       <PlusCircle className="w-3.5 h-3.5" />
                       Add Appt
-                    </button>
+                    </button>}
                   </div>
 
                   {/* Right Column: Appointments List (Stacked as rows) */}
@@ -533,14 +540,14 @@ export default function Appointments() {
 
                               {/* Controls */}
                               <div className="flex items-center gap-1.5">
-                                <button
+                                {canEditAppointments && <button
                                   onClick={() => handleUpdateStatus(appt._id, 'COMPLETED')}
                                   className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl transition-colors"
                                   title="Mark Completed"
                                 >
                                   <Check className="w-4 h-4" />
-                                </button>
-                                {appt.status === 'SCHEDULED' && (
+                                </button>}
+                                {canEditAppointments && appt.status === 'SCHEDULED' && (
                                   <button
                                     onClick={() => handleUpdateStatus(appt._id, 'NO_SHOW')}
                                     className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-705 rounded-xl text-rose-700 transition-colors"
@@ -549,14 +556,14 @@ export default function Appointments() {
                                     <HelpCircle className="w-4 h-4" />
                                   </button>
                                 )}
-                                <button
+                                {canEditAppointments && <button
                                   onClick={() => handleOpenEditModal(appt)}
                                   className="p-2 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl transition-colors"
                                   title="Edit Details"
                                 >
                                   <Edit className="w-4 h-4" />
-                                </button>
-                                {isCEO && (
+                                </button>}
+                                {canDeleteAppointments && (
                                   <button
                                     onClick={() => handleDelete(appt._id)}
                                     className="p-2 bg-rose-50/50 hover:bg-rose-100 text-rose-700 rounded-xl transition-colors"
@@ -666,7 +673,7 @@ export default function Appointments() {
                         
                         <td className="py-4 px-5 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {appt.status === 'SCHEDULED' && (
+                            {canEditAppointments && appt.status === 'SCHEDULED' && (
                               <>
                                 <button
                                   onClick={() => handleUpdateStatus(appt._id, 'COMPLETED')}
@@ -686,15 +693,15 @@ export default function Appointments() {
                               </>
                             )}
 
-                            <button
+                            {canEditAppointments && <button
                               onClick={() => handleOpenEditModal(appt)}
                               className="p-2 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl transition-colors"
                               title="Edit"
                             >
                               <Edit className="w-4 h-4" />
-                            </button>
+                            </button>}
                             
-                            {isCEO && (
+                            {canDeleteAppointments && (
                               <button
                                 onClick={() => handleDelete(appt._id)}
                                 className="p-2 bg-rose-50/50 hover:bg-rose-100 text-rose-700 rounded-xl transition-colors"
@@ -853,7 +860,7 @@ export default function Appointments() {
               </div>
 
               {/* Status control for Edit mode */}
-              {isEditMode && (
+              {isEditMode && canEditAppointments && (
                 <div>
                   <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">Status</label>
                   <select

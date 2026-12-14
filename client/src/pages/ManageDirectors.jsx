@@ -6,7 +6,11 @@ import { PaginationControls, useClientPagination } from '../components/ClientPag
 import './ManageDirectors.css';
 
 export default function ManageDirectors() {
-  const { isCEO } = useAuth();
+  const { user, isCEO, hasPermission } = useAuth();
+  const hasIndividualAccess = Boolean(user?.accessRoleId);
+  const canViewDirectors = isCEO || (hasIndividualAccess && hasPermission('team', 'list'));
+  const canEditDirectors = isCEO || (hasIndividualAccess && hasPermission('team', 'edit'));
+  const canDeleteDirectors = isCEO || (hasIndividualAccess && hasPermission('team', 'delete'));
   const [directors, setDirectors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState({ type: '', text: '' });
@@ -72,7 +76,7 @@ export default function ManageDirectors() {
   });
   const directorPagination = useClientPagination(filteredDirectors, 10, JSON.stringify([searchTerm, statusFilter, countryFilter]));
 
-  if (!isCEO) {
+  if (!canViewDirectors) {
     return (
       <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
         <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
@@ -98,7 +102,7 @@ export default function ManageDirectors() {
         </div>
         <div>
           <h1 className="manage-directors-title">Directors</h1>
-          <p className="manage-directors-subtitle">All directors across countries — {directors.length} total</p>
+          <p className="manage-directors-subtitle">{isCEO ? 'All directors across countries' : `Directors in ${user?.country || 'your assigned branch'}`} - {directors.length} total</p>
         </div>
       </div>
 
@@ -193,14 +197,14 @@ export default function ManageDirectors() {
                     <span className={`manage-directors-status-badge ${d.isActive !== false ? 'active' : 'inactive'}`}>
                       {d.isActive !== false ? 'Active' : 'Inactive'}
                     </span>
-                    <button
+                    {canEditDirectors && <button
                       onClick={() => toggleActive(d._id, d.isActive !== false)}
                       title={d.isActive !== false ? 'Deactivate' : 'Activate'}
                       className="manage-directors-action-btn"
                     >
                       {d.isActive !== false ? <UserX size={16} /> : <UserCheck size={16} />}
-                    </button>
-                    {deleteConfirm === d._id ? (
+                    </button>}
+                    {canDeleteDirectors && (deleteConfirm === d._id ? (
                       <div className="manage-directors-delete-confirm">
                         <span>Delete?</span>
                         <button className="manage-directors-confirm-yes" onClick={() => deleteDirector(d._id)}>Yes</button>
@@ -214,7 +218,7 @@ export default function ManageDirectors() {
                       >
                         <Trash2 size={16} />
                       </button>
-                    )}
+                    ))}
                   </div>
                 </div>
               ))}

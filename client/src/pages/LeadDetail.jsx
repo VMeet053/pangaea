@@ -317,6 +317,12 @@ export default function LeadDetail() {
     : ['skill_assessment', 'admissions'].includes(requestedModule) ? requestedModule : 'leads';
   const { user, isCEO, hasPermission } = useAuth();
   const canEditLeads = hasPermission(editModule, 'edit');
+  const hasIndividualAccess = Boolean(user?.accessRoleId);
+  const canCreateInvoices = isCEO || (hasIndividualAccess && hasPermission('finance', 'entry'));
+  const canEditInvoices = isCEO || (hasIndividualAccess && hasPermission('finance', 'edit'));
+  const canRecordPayments = isCEO || (hasIndividualAccess && hasPermission('finance', 'payment'));
+  const canDeleteInvoices = isCEO || Boolean(user?.accessRoleId && hasPermission('finance', 'delete'));
+  const canDeleteDocuments = isCEO || Boolean(user?.accessRoleId && (hasPermission('documents', 'delete') || hasPermission(editModule, 'delete')));
   const editModuleQuery = editModule === 'leads' ? '' : `?module=${editModule}`;
 
 
@@ -599,6 +605,7 @@ export default function LeadDetail() {
 
   const handleSaveInvoice = async (e) => {
     e.preventDefault();
+    if (editingInvoice ? !canEditInvoices : !canCreateInvoices) return;
     if (invoiceLines.some(l => !l.description.trim() || l.quantity <= 0 || l.unitExGst < 0 || !Number.isFinite(l.gstRatePct) || l.gstRatePct < 0 || l.gstRatePct > 100)) {
       alert('Please fill all line items with valid details.');
       return;
@@ -646,6 +653,7 @@ export default function LeadDetail() {
   };
 
   const openEditInvoice = (invoice) => {
+    if (!canEditInvoices) return;
     setEditingInvoice(invoice);
     setInvoiceDueDate(invoice.dueDate || '');
     setInvoiceCurrency(invoice.currency || 'INR');
@@ -655,7 +663,7 @@ export default function LeadDetail() {
   };
 
   const handleDeleteInvoice = async (invoice) => {
-    if (!isCEO || !window.confirm(`Move invoice ${invoice.number} to Trash?`)) return;
+    if (!canDeleteInvoices || !window.confirm(`Move invoice ${invoice.number} to Trash?`)) return;
     try {
       await axios.delete(`/api/finance/invoices/${invoice._id}`);
       setInvoices((current) => current.filter((item) => item._id !== invoice._id));
@@ -681,6 +689,7 @@ export default function LeadDetail() {
   };
 
   const openPaymentModal = (invoice) => {
+    if (!canRecordPayments) return;
     setActiveInvoiceForPayment(invoice);
     const remaining = invoice.totalAmount - (invoice.paidAmount || 0);
     setPaymentAmount(remaining.toFixed(2));
@@ -691,6 +700,7 @@ export default function LeadDetail() {
 
   const handleSavePayment = async (e) => {
     e.preventDefault();
+    if (!canRecordPayments) return;
     const amount = Number(paymentAmount);
     if (!amount || amount <= 0) {
       alert('Please enter a valid amount.');
@@ -2972,7 +2982,7 @@ export default function LeadDetail() {
                                   )}
                                 </div>
                               )}
-                              {isCEO && (
+                              {canDeleteDocuments && (
                                 <button
                                   onClick={() => handleDeleteDoc(doc._id)}
                                   type="button"
@@ -3003,13 +3013,13 @@ export default function LeadDetail() {
               <span className="text-sm font-bold text-purple-800 flex items-center">
                 <DollarSign className="w-4 h-4 mr-1.5 text-purple-650" /> Invoice
               </span>
-              <button
+              {canCreateInvoices && <button
                 onClick={() => { setEditingInvoice(null); setShowInvoiceModal(true); }}
                 className="w-8 h-8 flex items-center justify-center bg-purple-600 hover:bg-purple-700 text-white rounded-md shadow transition-all font-bold text-lg"
                 title="Create Invoice"
               >
                 +
-              </button>
+              </button>}
             </div>
 
             {/* Financial Summary Cards */}
@@ -3070,12 +3080,12 @@ export default function LeadDetail() {
             {invoices.length === 0 ? (
               <div className="bg-slate-50/50 p-6 rounded-xl border border-slate-100 flex flex-col items-center justify-center py-12">
                 <p className="text-sm font-semibold text-slate-500">No account ledger records or invoices exist for this lead.</p>
-                <button
+                {canCreateInvoices && <button
                   onClick={() => { setEditingInvoice(null); setShowInvoiceModal(true); }}
                   className="mt-4 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 text-xs font-bold shadow-sm"
                 >
                   + Create First Invoice
-                </button>
+                </button>}
               </div>
             ) : (
               <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
@@ -3171,7 +3181,7 @@ export default function LeadDetail() {
                                     >
                                       <Download className="w-3.5 h-3.5 mr-2 text-slate-500" /> Download PDF
                                     </button>
-                                    {inv.status !== 'PAID' && (
+                                    {canEditInvoices && inv.status !== 'PAID' && (
                                       <button
                                         onClick={() => { openEditInvoice(inv); setOpenDropdownId(null); }}
                                         className="w-full flex items-center px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors text-left"
@@ -3179,7 +3189,7 @@ export default function LeadDetail() {
                                         <Edit2 className="w-3.5 h-3.5 mr-2 text-indigo-600" /> Edit Invoice
                                       </button>
                                     )}
-                                    {inv.status !== 'PAID' && inv.status !== 'VOID' && (
+                                    {canRecordPayments && inv.status !== 'PAID' && inv.status !== 'VOID' && (
                                       <button
                                         onClick={() => {
                                           openPaymentModal(inv);
@@ -3190,7 +3200,7 @@ export default function LeadDetail() {
                                         <DollarSign className="w-3.5 h-3.5 mr-2 text-emerald-600" /> Record Payment
                                       </button>
                                     )}
-                                    {isCEO && (!inv.paidAmount || inv.paidAmount === 0) && (
+                                    {canDeleteInvoices && (!inv.paidAmount || inv.paidAmount === 0) && (
                                       <button
                                         onClick={() => { handleDeleteInvoice(inv); setOpenDropdownId(null); }}
                                         className="w-full flex items-center px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors text-left"

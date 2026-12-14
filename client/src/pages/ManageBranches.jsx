@@ -11,7 +11,13 @@ const COUNTRIES_FALLBACK = [
 ];
 
 export default function ManageBranches() {
-  const { isCEO, isDirector, user } = useAuth();
+  const { isCEO, isDirector, user, hasPermission } = useAuth();
+  const hasIndividualAccess = Boolean(user?.accessRoleId);
+  const countryIsFixed = isDirector || Boolean(hasIndividualAccess && user?.country);
+  const canViewBranches = isCEO || (hasIndividualAccess ? hasPermission('branches', 'list') : isDirector);
+  const canAddBranches = isCEO || (hasIndividualAccess ? hasPermission('branches', 'entry') : isDirector);
+  const canEditBranches = isCEO || (hasIndividualAccess ? hasPermission('branches', 'edit') : isDirector);
+  const canDeleteBranches = isCEO || (hasIndividualAccess && hasPermission('branches', 'delete'));
 
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -25,7 +31,7 @@ export default function ManageBranches() {
   const [deletingId, setDeletingId] = useState(null);
   const openForm = (branch = null) => {
     setEditingId(branch?._id || null);
-    setForm({ name: branch?.name || '', country: branch?.country || (isDirector ? user?.country : '') || '', state: branch?.state || '', city: branch?.city || '', area: branch?.area || '' });
+    setForm({ name: branch?.name || '', country: branch?.country || (countryIsFixed ? user?.country : '') || '', state: branch?.state || '', city: branch?.city || '', area: branch?.area || '' });
     setStatesList(branch?.state ? [branch.state] : []);
     setCitiesList([]);
     setLoadingStates(false);
@@ -103,7 +109,8 @@ export default function ManageBranches() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const country = isDirector ? user?.country : form.country;
+    const country = countryIsFixed ? user?.country : form.country;
+    if (editingId ? !canEditBranches : !canAddBranches) return;
     if (!form.name.trim() || !country || !form.city.trim()) {
       setActionMsg({ type: 'error', text: 'Branch name, country, and city are all required.' });
       return;
@@ -167,12 +174,12 @@ export default function ManageBranches() {
   });
   const branchPagination = useClientPagination(filtered, 10, JSON.stringify([searchTerm, countryFilter]));
 
-  if (!isCEO && !isDirector) {
+  if (!canViewBranches) {
     return (
       <div style={{ textAlign: 'center', padding: '4rem', color: '#64748b' }}>
         <AlertCircle size={48} style={{ margin: '0 auto 1rem', color: '#ef4444' }} />
         <h2>Access Denied</h2>
-        <p>Only CEOs and Directors can manage branches.</p>
+        <p>You don't have permission to view branches.</p>
       </div>
     );
   }
@@ -188,17 +195,17 @@ export default function ManageBranches() {
           <div>
             <h1 className="mb-title">Manage Branches</h1>
             <p className="mb-subtitle">
-              {isCEO ? 'All branches globally' : `Branches in ${user?.country}`} — {branches.length} total
+              {isCEO ? 'All branches globally' : `Branches in ${user?.country || 'your assigned area'}`} - {branches.length} total
             </p>
           </div>
         </div>
-        <button
+        {(canAddBranches || (showForm && canEditBranches)) && <button
           className="mb-add-btn"
           disabled={submitting} onClick={() => showForm ? setShowForm(false) : openForm()}
         >
           {showForm ? <X size={16} /> : <Plus size={16} />}
           {showForm ? 'Cancel' : 'Add Branch'}
-        </button>
+        </button>}
       </div>
 
       {/* Alert */}
@@ -233,7 +240,7 @@ export default function ManageBranches() {
               {/* Country */}
               <div className="mb-field">
                 <label className="mb-label"><Globe size={13} /> Country <span style={{ color: 'red' }}>*</span></label>
-                {isDirector ? (
+                {countryIsFixed ? (
                   <div className="mb-auto-field">🌍 {user?.country} <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>(auto-assigned)</span></div>
                 ) : (
                   <select
@@ -257,7 +264,7 @@ export default function ManageBranches() {
                   className="mb-input"
                   value={form.state}
                   onChange={e => handleStateChange(e.target.value)}
-                  disabled={!form.country && !isDirector || loadingStates}
+                  disabled={!form.country && !countryIsFixed || loadingStates}
                 >
                   <option value="">{loadingStates ? 'Loading...' : '— Select State —'}</option>
                   {form.state && !statesList.includes(form.state) && <option value={form.state}>{form.state}</option>}{statesList.map(s => <option key={s} value={s}>{s}</option>)}
@@ -359,8 +366,8 @@ export default function ManageBranches() {
                 </div>
               </div>
               <div className="mb-card-right">
-                <button className="mb-delete-btn mb-edit-btn" disabled={submitting || !!deletingId} onClick={() => openForm(branch)}><Pencil size={15} /> Edit</button>
-                {isCEO && (deleteConfirm === branch._id ? (
+                {canEditBranches && <button className="mb-delete-btn mb-edit-btn" disabled={submitting || !!deletingId} onClick={() => openForm(branch)}><Pencil size={15} /> Edit</button>}
+                {canDeleteBranches && (deleteConfirm === branch._id ? (
                   <div className="mb-delete-confirm">
                     <span>Delete?</span>
                     <button className="mb-confirm-yes" disabled={!!deletingId || submitting} onClick={() => handleDelete(branch._id)}>{deletingId === branch._id ? 'Deleting...' : 'Yes, delete'}</button>

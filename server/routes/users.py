@@ -69,14 +69,14 @@ def _serialize(user: dict, include_profile_photo: bool = False) -> dict:
     return user
 
 
-def _enforce_custom_branch_admin_scope(current_user: dict, target: dict, action: str) -> None:
-    """Keep individually permissioned users within their branch when managing team accounts."""
+def _enforce_custom_user_scope(current_user: dict, target: dict, action: str) -> None:
+    """Keep individually permissioned user management within the login's assigned scope."""
     role = current_user.get("role")
-    if not current_user.get("accessRoleId") or role in ("CEO", "DIRECTOR"):
+    if not current_user.get("accessRoleId") or role == "CEO":
         return
 
-    if target.get("role") not in ("BRANCH_ADMIN", "ADMIN"):
-        raise HTTPException(status_code=403, detail="You can only manage branch admin accounts.")
+    if target.get("role") in ("CEO", "MASTER_ADMIN") or target.get("systemRole") in ("CEO", "MASTER_ADMIN"):
+        raise HTTPException(status_code=403, detail="You cannot manage CEO or Master Admin accounts.")
 
     assigned_branch_ids = current_user.get("assignedBranchIds") or []
     if not isinstance(assigned_branch_ids, (list, tuple, set)):
@@ -389,10 +389,10 @@ def deactivate_user(user_id: str, current_user=Depends(get_current_user)):
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    _enforce_custom_branch_admin_scope(current_user, target, "deactivate")
+    _enforce_custom_user_scope(current_user, target, "deactivate")
 
     # Director can only deactivate users in their branch
-    if current_user["role"] == "DIRECTOR":
+    if current_user["role"] == "DIRECTOR" and not current_user.get("accessRoleId"):
         branch_id = current_user.get("branchId")
         if branch_id:
             if str(target.get("branchId")) != str(branch_id):
@@ -422,9 +422,9 @@ def activate_user(user_id: str, current_user=Depends(get_current_user)):
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    _enforce_custom_branch_admin_scope(current_user, target, "activate")
+    _enforce_custom_user_scope(current_user, target, "activate")
 
-    if current_user["role"] == "DIRECTOR":
+    if current_user["role"] == "DIRECTOR" and not current_user.get("accessRoleId"):
         branch_id = current_user.get("branchId")
         if branch_id:
             if str(target.get("branchId")) != str(branch_id):
@@ -460,10 +460,10 @@ def delete_user(user_id: str, current_user=Depends(get_current_user)):
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    _enforce_custom_branch_admin_scope(current_user, target, "delete")
+    _enforce_custom_user_scope(current_user, target, "delete")
 
     # Director restrictions
-    if current_user["role"] == "DIRECTOR":
+    if current_user["role"] == "DIRECTOR" and not current_user.get("accessRoleId"):
         if target["role"] not in ("BRANCH_ADMIN", "ADMIN"):
             raise HTTPException(status_code=403, detail="Directors can only delete Branch Admins")
         branch_id = current_user.get("branchId")
