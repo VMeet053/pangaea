@@ -47,3 +47,7 @@ scratch/
 
 config.bat
 node_modules
+
+# Production environment and certificates
+server/.env*
+server/global-bundle.pem

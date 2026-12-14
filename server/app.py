@@ -520,7 +520,7 @@ def get_health():
     else:
         try:
             ping = db.command("ping")
-            health["ping"] = ping
+            health["ping"] = {"ok": ping.get("ok", 0)}
         except Exception as err:
             health["ok"] = False
             health["ping_error"] = f"{type(err).__name__}: {err}"
