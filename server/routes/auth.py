@@ -60,7 +60,7 @@ def create_session(user: dict, response: Response):
     """Revoke older sessions, then create the user's only active session."""
     user = db.users.find_one_and_update(
         {"_id": user["_id"], "isActive": {"$ne": False}},
-        {"$inc": {"tokenVersion": 1}},
+        _increment_token_version_pipeline(),
         return_document=ReturnDocument.AFTER,
     )
     if not user:
