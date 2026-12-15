@@ -7,6 +7,7 @@ import { PaginationControls, useClientPagination } from '../components/ClientPag
 const SOURCE_LABELS = {
   login: { label: 'Auto (Login)', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
   google_login: { label: 'Auto (Google)', color: 'bg-sky-100 text-sky-700 border-sky-200' },
+  session_restore: { label: 'Auto (Session)', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
   mfa_login: { label: 'Auto (MFA)', color: 'bg-purple-100 text-purple-700 border-purple-200' },
   manual: { label: 'Manual', color: 'bg-amber-100 text-amber-700 border-amber-200' },
   logout: { label: 'Auto (Logout)', color: 'bg-rose-100 text-rose-700 border-rose-200' },
@@ -39,6 +40,7 @@ export default function Attendance() {
   const [attendance, setAttendance] = useState(null);
   const [leaves, setLeaves] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [attendanceError, setAttendanceError] = useState('');
   const [actionLoading, setActionLoading] = useState(null);
   const [elapsed, setElapsed] = useState('');
   const [now, setNow] = useState(Date.now());
@@ -71,7 +73,7 @@ export default function Attendance() {
   useEffect(() => {
     if (attendance?.checkInAt && !attendance?.checkOutAt) {
       const tick = () => {
-        const diff = Date.now() - new Date(attendance.checkInAt).getTime();
+        const diff = Math.max(0, Date.now() - new Date(attendance.checkInAt).getTime());
         const h = Math.floor(diff / 3600000);
         const m = Math.floor((diff % 3600000) / 60000);
         const s = Math.floor((diff % 60000) / 1000);
@@ -86,18 +88,14 @@ export default function Attendance() {
   }, [attendance]);
 
   const fetchHRData = async () => {
-    try {
-      const [attRes, leaveRes] = await Promise.all([
-        axios.get('/api/hr/attendance/me'),
-        axios.get('/api/hr/leave/me')
-      ]);
-      setAttendance(attRes.data);
-      setLeaves(leaveRes.data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+    await Promise.allSettled([
+      axios.get('/api/hr/attendance/me').then(res => {
+        setAttendance(res.data);
+        setAttendanceError('');
+      }).catch(() => setAttendanceError('Could not load your attendance. Please retry.')),
+      axios.get('/api/hr/leave/me').then(res => setLeaves(res.data)).catch(err => console.error(err)),
+    ]);
+    setLoading(false);
   };
 
   const handleClockIn = async () => {
@@ -172,7 +170,9 @@ export default function Attendance() {
           <div className="bg-sky-50 rounded-lg p-6 text-center border border-sky-100">
             <p className="text-sm text-slate-500 mb-2">Today is {format(new Date(), 'EEEE, MMMM do')}</p>
 
-            {!attendance || !attendance.checkInAt ? (
+            {attendanceError ? (
+              <div role="alert" className="text-sm text-red-700">{attendanceError} <button type="button" className="underline" onClick={fetchHRData}>Retry</button></div>
+            ) : !attendance || !attendance.checkInAt ? (
               <button
                 onClick={handleClockIn}
                 disabled={!!actionLoading}
@@ -192,7 +192,7 @@ export default function Attendance() {
               <div className="space-y-4">
                 <div className="flex items-center justify-center flex-wrap gap-x-3 gap-y-1 text-green-600 font-medium">
                   <CheckCircle className="w-5 h-5 mr-1" />
-                  Clocked In at {new Date(attendance.checkInAt).toLocaleTimeString()}
+                  Clock started at {new Date(attendance.checkInAt).toLocaleTimeString()}
                   {attendance.autoSource && sourceBadge(attendance.autoSource)}
                 </div>
 
@@ -201,7 +201,8 @@ export default function Attendance() {
                     {elapsed && (
                       <div className="bg-emerald-50 border border-emerald-100 rounded-lg py-2 px-3 inline-flex items-center gap-2 text-emerald-700">
                         <Clock className="w-4 h-4 animate-pulse" />
-                        <span className="font-mono font-bold tracking-wider text-sm">{elapsed}</span>
+                        <span className="text-sm font-semibold">Working time</span>
+                        <span className="font-mono font-bold tracking-wider text-lg" role="timer" aria-label="Working time">{elapsed}</span>
                         <span className="text-[11px] uppercase font-bold tracking-wider text-emerald-600 opacity-80">{activeBreak ? 'On Break' : 'Working'}</span>
                       </div>
                     )}

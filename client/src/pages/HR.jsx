@@ -9,8 +9,8 @@ import { format, differenceInMinutes, parseISO } from 'date-fns';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
 export default function HR() {
-  const { user, resourceCache } = useAuth();
-  const cacheKey = JSON.stringify(['hr', user?._id, user?.role, user?.branchId, user?.country]);
+  const { user, resourceCache, activeBranchId, financialYear } = useAuth();
+  const cacheKey = JSON.stringify(['hr', user?._id, user?.role, activeBranchId, financialYear]);
   const cached = resourceCache.get(cacheKey);
   
   const [activeTab, setActiveTab] = useState('attendance'); // 'attendance' or 'leave'
@@ -34,7 +34,9 @@ export default function HR() {
 
   useEffect(() => {
     fetchHRData();
-  }, []);
+    const refresh = setInterval(fetchHRData, 30000);
+    return () => clearInterval(refresh);
+  }, [cacheKey]);
 
   useEffect(() => {
     const previous = resourceCache.get(cacheKey) || {};
@@ -109,8 +111,11 @@ export default function HR() {
   };
 
   // Metrics calculations
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const clockedInToday = attendanceRecords.filter(r => r.workDate === todayStr).length;
+  const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  const todayStr = `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+  const clockedInToday = attendanceRecords.filter(r => r.workDate === todayStr && r.checkInAt).length;
   const pendingLeavesCount = leaveRequests.filter(l => l.status === 'PENDING').length;
   const pendingAttendanceCount = attendanceRecords.filter(r => r.approvalStatus === 'PENDING').length;
 

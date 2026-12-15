@@ -220,7 +220,7 @@ async def start_daily_attendance_clock_out():
     """Keep the 6 PM automatic clock-out active while the API is running.
     Disabled on Vercel (serverless) because persistent background tasks are not supported.
     """
-    if os.environ.get("VERCEL") or os.environ.get("ENV") == "production":
+    if os.environ.get("VERCEL"):
         # Vercel serverless does not support persistent background tasks
         print("[ATTENDANCE] Skipping background clock-out loop (serverless environment).")
         return
@@ -228,7 +228,7 @@ async def start_daily_attendance_clock_out():
     async def attendance_clock_out_loop():
         while True:
             try:
-                closed_count = auto_clock_out_all_open_attendance()
+                closed_count = await asyncio.to_thread(auto_clock_out_all_open_attendance)
                 if closed_count:
                     print(f"[ATTENDANCE] Auto clocked out {closed_count} user(s) at 6 PM.")
             except Exception as exc:

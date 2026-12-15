@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from utils.db import db
 from middleware.auth import get_current_user
 from models.schemas import LeaveRequestCreate
-from utils.attendance_utils import BUSINESS_TIMEZONE, auto_clock_in_user, auto_clock_out_user, complete_expired_breaks
+from utils.attendance_utils import BUSINESS_TIMEZONE, as_utc, auto_clock_in_user, auto_clock_out_user, complete_expired_breaks, finish_break
 from utils.financial_year import apply_financial_year
 
 router = APIRouter(prefix="/api/hr", tags=["hr"])
@@ -32,28 +32,33 @@ def start_break(current_user=Depends(get_current_user)):
 @router.post("/attendance/break-stop")
 def stop_break(current_user=Depends(get_current_user)):
     now = datetime.now(timezone.utc)
-    result = db.attendanceRecords.update_one(
+    record = db.attendanceRecords.find_one(
         {"userId": ObjectId(current_user["_id"]),
          "workDate": now.astimezone(BUSINESS_TIMEZONE).strftime("%Y-%m-%d"),
          "checkInAt": {"$ne": None}, "checkOutAt": None,
          "breaks": {"$elemMatch": {"endAt": None}}},
-        [{"$set": {"breaks": {"$map": {
-            "input": "$breaks", "as": "pause",
-            "in": {"$mergeObjects": ["$$pause", {
-                "endAt": {"$ifNull": ["$$pause.endAt", {"$min": [now, {"$add": ["$$pause.startAt", 1800000]}]}]}
-            }]},
-        }}}}],
     )
-    if not result.modified_count:
-        raise HTTPException(status_code=400, detail="No active break to stop")
-    return {"message": "Break stopped"}
+    if record:
+        for index, pause in reversed(list(enumerate(record.get("breaks") or []))):
+            start = pause.get("startAt")
+            if isinstance(start, datetime) and not pause.get("endAt"):
+                if finish_break(record["_id"], index, start, now, require_open=True):
+                    return {"message": "Break stopped"}
+    raise HTTPException(status_code=400, detail="No active break to stop")
 
 
 def serialize_breaks(record):
     for pause in record.get("breaks", []):
         for key in ("startAt", "endAt"):
             if pause.get(key):
-                pause[key] = pause[key].replace(tzinfo=timezone.utc).isoformat()
+                if isinstance(pause[key], datetime):
+                    pause[key] = as_utc(pause[key]).isoformat()
+
+
+def serialize_attendance_times(record):
+    for key in ("checkInAt", "checkOutAt", "createdAt"):
+        if isinstance(record.get(key), datetime):
+            record[key] = as_utc(record[key]).isoformat()
 
 
 def _active_branch_user_ids(current_user):
@@ -87,6 +92,8 @@ def clock_out(current_user=Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="Not clocked in")
     if not ok and "Already clocked out" in msg:
         raise HTTPException(status_code=400, detail="Already clocked out today")
+    if not ok:
+        raise HTTPException(status_code=409, detail=msg)
     return {"message": "Clocked out"}
 
 
@@ -99,12 +106,7 @@ def get_my_attendance(current_user = Depends(get_current_user)):
         serialize_breaks(record)
         record["_id"] = str(record["_id"])
         record["userId"] = str(record["userId"])
-        if record.get("checkInAt"):
-            record["checkInAt"] = record["checkInAt"].replace(tzinfo=timezone.utc).isoformat()
-        if record.get("checkOutAt"):
-            record["checkOutAt"] = record["checkOutAt"].replace(tzinfo=timezone.utc).isoformat()
-        if record.get("createdAt"):
-            record["createdAt"] = record["createdAt"].replace(tzinfo=timezone.utc).isoformat()
+        serialize_attendance_times(record)
     return record
 
 @router.post("/leave")
@@ -183,10 +185,7 @@ def list_attendance(current_user: dict = Depends(get_current_user)):
         r["_id"] = str(r["_id"])
         r["userId"] = str(r["userId"])
         r["userName"] = users_map.get(r["userId"], "Unknown")
-        if r.get("checkInAt"):
-            r["checkInAt"] = r["checkInAt"].replace(tzinfo=timezone.utc).isoformat()
-        if r.get("checkOutAt"):
-            r["checkOutAt"] = r["checkOutAt"].replace(tzinfo=timezone.utc).isoformat()
+        serialize_attendance_times(r)
     return records
 
 @router.get("/leave")
