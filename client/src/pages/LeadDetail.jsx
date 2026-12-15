@@ -3498,7 +3498,8 @@ export default function LeadDetail() {
                       {act.body || act.subject || `${act.type || 'Activity'} recorded`}
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      {act.createdAt ? new Date(act.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Date unavailable'}
+                      {act.createdAt ? new Date(act.createdAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Date unavailable'}
+                      <span className="font-medium"> · By {act.userName || 'Unknown user'}</span>
                     </p>
                     </div>
                 ))

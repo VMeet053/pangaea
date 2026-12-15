@@ -49,7 +49,14 @@ def get_activities(lead_id: str, service_index: int | None = Query(None, alias="
             "foreignField": "_id",
             "as": "user"
         }},
+        {"$lookup": {
+            "from": "users",
+            "localField": "performedBy",
+            "foreignField": "_id",
+            "as": "performedByUser"
+        }},
         {"$unwind": {"path": "$user", "preserveNullAndEmptyArrays": True}},
+        {"$unwind": {"path": "$performedByUser", "preserveNullAndEmptyArrays": True}},
         {"$sort": {"createdAt": -1}}
     ])
     
@@ -61,6 +68,9 @@ def get_activities(lead_id: str, service_index: int | None = Query(None, alias="
         if a.get("user"):
             a["userName"] = a["user"].get("name")
             del a["user"]
+        if not a.get("userName") and a.get("performedByUser"):
+            a["userName"] = a["performedByUser"].get("name")
+        a.pop("performedByUser", None)
         acts.append(a)
     # Transfer audit entries also contain performedBy, sourceUserId,
     # destinationUserId and destinationBranchId. Encode all BSON IDs,
