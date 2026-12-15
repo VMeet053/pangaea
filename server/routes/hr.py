@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from bson import ObjectId
 from datetime import datetime, timezone
 from utils.db import db
@@ -65,9 +65,10 @@ def _active_branch_user_ids(current_user):
 
 
 @router.post("/attendance/clock-in")
-def clock_in(current_user=Depends(get_current_user)):
+def clock_in(source: str = Query("manual"), current_user=Depends(get_current_user)):
     user_oid = ObjectId(current_user["_id"])
-    ok, msg = auto_clock_in_user(user_oid, source="manual")
+    source = source if source in {"manual", "login", "google_login", "mfa_login", "session_restore"} else "manual"
+    ok, msg = auto_clock_in_user(user_oid, source=source)
     if not ok and "Already clocked in" in msg:
         raise HTTPException(status_code=400, detail="Already clocked in today")
     return {"message": "Clocked in"}

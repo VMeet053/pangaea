@@ -61,6 +61,17 @@ export const AuthProvider = ({ children }) => {
     checkAuth();
   }, []);
 
+  const ensureAttendanceClockIn = async () => {
+    try {
+      await axios.post('/api/hr/attendance/clock-in?source=session_restore', {}, { withCredentials: true });
+    } catch (error) {
+      const detail = error.response?.data?.detail || '';
+      if (!String(detail).toLowerCase().includes('already clocked in')) {
+        console.error('Automatic attendance clock-in failed:', error);
+      }
+    }
+  };
+
   const checkAuth = async () => {
     try {
       const [res, branchResponse] = await Promise.all([
@@ -70,6 +81,11 @@ export const AuthProvider = ({ children }) => {
       const authenticatedUser = res.data;
       const branches = (Array.isArray(branchResponse?.data) ? branchResponse.data : [])
         .filter(branch => branch?._id && !branch.isDeleted);
+
+      // The API login flow also clocks in server-side. This idempotent call
+      // covers restored sessions and ensures the attendance page sees the
+      // record immediately after authentication completes.
+      await ensureAttendanceClockIn();
 
       const key = activeBranchStorageKey(authenticatedUser._id || authenticatedUser.id);
       const yearKey = financialYearStorageKey(authenticatedUser._id || authenticatedUser.id);
