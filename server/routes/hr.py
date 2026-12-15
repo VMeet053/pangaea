@@ -69,8 +69,13 @@ def clock_in(source: str = Query("manual"), current_user=Depends(get_current_use
     user_oid = ObjectId(current_user["_id"])
     source = source if source in {"manual", "login", "google_login", "mfa_login", "session_restore"} else "manual"
     ok, msg = auto_clock_in_user(user_oid, source=source)
-    if not ok and "Already clocked in" in msg:
-        raise HTTPException(status_code=400, detail="Already clocked in today")
+    if not ok:
+        # Automatic requests may repeat after login or session restoration.
+        if source != "manual":
+            return {"message": msg}
+        if "Already clocked in" in msg:
+            raise HTTPException(status_code=400, detail="Already clocked in today")
+        raise HTTPException(status_code=400, detail=msg)
     return {"message": "Clocked in"}
 
 
