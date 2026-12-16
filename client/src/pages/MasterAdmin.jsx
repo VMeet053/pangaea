@@ -109,7 +109,7 @@ export default function MasterAdmin() {
   const selectedRole = availableRoles.find(role => role._id === accountForm.roleId);
   const editingBuiltinRole = roles.some(role => role._id === editingRoleId && role.isBuiltin);
   const selectedRoleUser = users.find(person => person._id === selectedRoleUserId);
-  const usersForIndividualAccess = users.filter(person => person.role !== 'CEO' && person.role !== 'MASTER_ADMIN' && person.systemRole !== 'MASTER_ADMIN');
+  const usersForIndividualAccess = users.filter(person => person.role !== 'MASTER_ADMIN' && person.systemRole !== 'MASTER_ADMIN');
   const needsBranch = !accountForm.masterAdmin && accountForm.roleId !== FULL_ACCESS_ROLE_ID && Boolean(selectedRole);
   const canCreateMasterAdmin = user?.systemRole === 'MASTER_ADMIN';
   const canManageMasterAdmins = user?.systemRole === 'MASTER_ADMIN';
@@ -153,10 +153,14 @@ export default function MasterAdmin() {
     const permissions = person.permissions && typeof person.permissions === 'object'
       ? person.permissions
       : assignedRole?.permissions || {};
+    const individualPermissions = { ...emptyPermissions(), ...permissions };
+    if (person.role === 'CEO' || person.systemRole === 'CEO') {
+      individualPermissions.executive = { ...individualPermissions.executive, entry: true };
+    }
     setRoleForm({
       name: '',
       baseRole: person.role || assignedRole?.baseRole || 'BRANCH_ADMIN',
-      permissions: { ...emptyPermissions(), ...permissions },
+      permissions: individualPermissions,
     });
     setActiveTab('roles');
     setNotice(`Loaded access for ${person.name || person.email}. Saving applies only to this user's login.`);

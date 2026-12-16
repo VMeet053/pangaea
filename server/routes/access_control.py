@@ -429,7 +429,7 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
     if target_id == current_user["_id"]:
         raise HTTPException(status_code=400, detail="Manage your own account from Profile.")
 
-    if target.get("role") == "CEO":
+    if target.get("role") == "CEO" or target.get("systemRole") == "CEO":
         raise HTTPException(status_code=403, detail="The CEO account is managed separately.")
 
     updates = {"updatedAt": datetime.now(timezone.utc)}
@@ -486,13 +486,20 @@ def update_user_permissions(user_id: str, payload: AccessUserPermissions, curren
         raise HTTPException(status_code=404, detail="User not found.")
     if target_id == current_user["_id"]:
         raise HTTPException(status_code=400, detail="Manage your own account from Profile.")
-    if target.get("role") in {"CEO", "MASTER_ADMIN"} or target.get("systemRole") == "MASTER_ADMIN":
+    if target.get("role") == "MASTER_ADMIN" or target.get("systemRole") == "MASTER_ADMIN":
         raise HTTPException(status_code=403, detail="This account's access is managed separately.")
+
+    permissions = normalize_permissions(payload.permissions)
+    if target.get("role") == "CEO":
+        db.users.update_one({"_id": target_id}, {"$set": {
+            "permissions": permissions,
+            "updatedAt": datetime.now(timezone.utc),
+        }})
+        return {"message": "Individual permissions saved for this user.", "userId": str(target_id)}
 
     base_role = target.get("role")
     if base_role not in BASE_ROLES:
         raise HTTPException(status_code=400, detail="This user does not have a supported account role.")
-    permissions = normalize_permissions(payload.permissions)
     now = datetime.now(timezone.utc)
     existing_role = None
     current_role_id = target.get("accessRoleId")

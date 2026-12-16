@@ -11,7 +11,7 @@ ACTION_KEYS = ("entry", "edit", "delete", "list", "reminder", "payment")
 MODULE_ACTIONS = {
     "dashboard": ("list",),
     "chat": ("list",),
-    "executive": ("list",),
+    "executive": ("entry", "list"),
     "leads": ACTION_KEYS,
     "immigration": ("entry", "edit", "delete", "list"),
     "appointments": ("entry", "edit", "delete", "list", "reminder"),

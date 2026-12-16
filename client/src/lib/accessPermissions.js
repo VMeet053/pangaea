@@ -10,7 +10,7 @@ export const PERMISSION_ACTIONS = [
 export const ACCESS_MODULES = [
   { key: 'dashboard', label: 'Dashboard', actions: ['list'] },
   { key: 'chat', label: 'Chat', actions: ['list'] },
-  { key: 'executive', label: 'Executive', actions: ['list'] },
+  { key: 'executive', label: 'Executive', actions: ['entry', 'list'] },
   { key: 'leads', label: 'Leads', actions: PERMISSION_ACTIONS.map(action => action.key) },
   { key: 'immigration', label: 'Immigration Pipeline', actions: ['entry', 'edit', 'delete', 'list'] },
   { key: 'appointments', label: 'Appointments', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
