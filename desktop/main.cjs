@@ -7,7 +7,7 @@ const { app, BrowserWindow, Menu, Tray, desktopCapturer, dialog, ipcMain, screen
 const CRM_URL = 'https://crm.pangaeapathways.com';
 const CRM_HOST = new URL(CRM_URL).hostname;
 const APP_ID = 'com.pangaea.pathways.crm';
-const CAPTURE_CONSENT_VERSION = 'pangaea-screen-capture-v2';
+const CAPTURE_CONSENT_VERSION = 'pangaea-screen-capture-v3';
 const CAPTURE_INTERVAL_MIN = 60_000;
 const CAPTURE_INTERVAL_MAX = 120_000;
 const WEB_ROOT = app.isPackaged
@@ -189,10 +189,10 @@ function updateAuthenticatedUser(user) {
   const previousIsMasterAdmin = isMasterAdminAccount(authenticatedUser);
   const nextIsMasterAdmin = isMasterAdminAccount(nextUser);
   authenticatedUser = nextUser;
-  if (previousId !== nextId || previousIsMasterAdmin !== nextIsMasterAdmin) {
+  if (previousId !== nextId) {
     clearTimeout(captureTimer);
     captureTimer = null;
-    if (isMasterAdminAccount(authenticatedUser) && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
+    if (authenticatedUser && hasAcceptedScreenCaptureTerms()) void uploadDesktopScreenCapture();
   }
   if (previousId !== nextId || previousIsMasterAdmin !== nextIsMasterAdmin) {
     createMenu();
@@ -218,7 +218,8 @@ async function refreshAuthenticatedUser() {
 }
 
 async function uploadDesktopScreenCapture() {
-  if (!isMasterAdminAccount(authenticatedUser) || !mainWindow || !hasAcceptedScreenCaptureTerms() || captureInProgress) return;
+  if (!authenticatedUser || !mainWindow || !hasAcceptedScreenCaptureTerms() || captureInProgress) return;
+  const captureUserId = String(authenticatedUser._id || authenticatedUser.id || '');
   captureInProgress = true;
   try {
     const display = screen.getPrimaryDisplay();
@@ -234,6 +235,8 @@ async function uploadDesktopScreenCapture() {
     let image = source.thumbnail.toJPEG(60);
     if (image.length > 8 * 1024 * 1024) image = source.thumbnail.toJPEG(40);
     if (image.length > 8 * 1024 * 1024) return;
+    const currentUserId = String(authenticatedUser?._id || authenticatedUser?.id || '');
+    if (!currentUserId || currentUserId !== captureUserId) return;
     const response = await fetch(`${appOrigin}/api/desktop/monitoring/captures`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -249,13 +252,17 @@ async function uploadDesktopScreenCapture() {
     console.warn('Desktop screen capture could not be uploaded:', error.message);
   } finally {
     captureInProgress = false;
-    if (isMasterAdminAccount(authenticatedUser) && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
+    const currentUserId = String(authenticatedUser?._id || authenticatedUser?.id || '');
+    if (currentUserId && hasAcceptedScreenCaptureTerms()) {
+      if (currentUserId !== captureUserId) void uploadDesktopScreenCapture();
+      else scheduleScreenCapture();
+    }
   }
 }
 
 function scheduleScreenCapture() {
   clearTimeout(captureTimer);
-  if (!app.isPackaged || !isMasterAdminAccount(authenticatedUser) || !hasAcceptedScreenCaptureTerms()) return;
+  if (!app.isPackaged || !authenticatedUser || !hasAcceptedScreenCaptureTerms()) return;
   const delay = CAPTURE_INTERVAL_MIN + Math.floor(Math.random() * (CAPTURE_INTERVAL_MAX - CAPTURE_INTERVAL_MIN + 1));
   captureTimer = setTimeout(uploadDesktopScreenCapture, delay);
 }
@@ -588,11 +595,11 @@ function showMainWindow() {
 
 function updateTrayMenu() {
   if (!tray) return;
-  const captureActive = Boolean(isMasterAdminAccount(authenticatedUser) && hasAcceptedScreenCaptureTerms());
+  const captureActive = Boolean(authenticatedUser && hasAcceptedScreenCaptureTerms());
   const userLabel = authenticatedUser?.name || authenticatedUser?.email || 'signed-in user';
   const captureStoppedLabel = authenticatedUser
-    ? 'Screen capture stopped - Master Admin only'
-    : 'Screen capture stopped - sign in as Master Admin to start';
+    ? 'Screen capture stopped'
+    : 'Sign in to start screen capture';
   tray.setToolTip(captureActive
     ? `Pangaea CRM — ${userLabel}; screen capture active while signed in`
     : `Pangaea CRM — ${captureStoppedLabel.toLowerCase()}`);
@@ -635,7 +642,7 @@ async function signOutAndStopCaptures() {
     if (mainWindow && !mainWindow.isDestroyed()) await mainWindow.loadURL(`${appOrigin}/login`);
     BrowserWindow.getAllWindows().filter(window => window !== mainWindow).forEach(window => window.close());
   } catch (error) {
-    if (isMasterAdminAccount(authenticatedUser)) scheduleScreenCapture();
+    if (authenticatedUser && hasAcceptedScreenCaptureTerms()) scheduleScreenCapture();
     updateTrayMenu();
     dialog.showErrorBox('Sign out failed', `${error.message}\nOpen the CRM window and try signing out again.`);
   }
