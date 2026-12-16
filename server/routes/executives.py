@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from middleware.auth import get_current_user
 from utils.db import db
+from utils.permissions import user_has_permission
 
 
 router = APIRouter(prefix="/api/executives", tags=["executives"])
@@ -21,8 +22,8 @@ class ExecutiveNodePayload(BaseModel):
 
 def _require_ceo(user):
     roles = {str(user.get("role") or "").strip().upper(), str(user.get("systemRole") or "").strip().upper()}
-    if "CEO" not in roles and "MASTER_ADMIN" not in roles:
-        raise HTTPException(status_code=403, detail="Only the CEO can edit the executive chart.")
+    if "CEO" not in roles and "MASTER_ADMIN" not in roles and not user_has_permission(user, "executive", "entry"):
+        raise HTTPException(status_code=403, detail="Executive Entry permission is required to edit the chart.")
 
 
 def _node_id(value):
