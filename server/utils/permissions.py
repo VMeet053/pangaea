@@ -80,9 +80,9 @@ def user_has_permission(user: dict, module: str, action: str) -> bool:
     if is_master_admin(user):
         return True
     permissions = user.get("permissions")
-    # Legacy users without an assigned access role retain role-based access.
+    # Legacy users without an assigned role or explicit individual override keep role-based access.
     if not isinstance(permissions, dict):
-        return not user.get("accessRoleId")
+        return not user.get("accessRoleId") and not user.get("individualPermissions")
     module_permissions = permissions.get(module, {})
     if isinstance(module_permissions, (list, tuple, set)):
         return action in module_permissions
@@ -336,7 +336,7 @@ def required_permissions(request: Request):
 
 def enforce_request_permission(request: Request, user: dict) -> None:
     """Check access-managed users against the API module and action."""
-    if not user.get("accessRoleId") or is_master_admin(user):
+    if (not user.get("accessRoleId") and not user.get("individualPermissions")) or is_master_admin(user):
         return
 
     path = request.url.path.rstrip("/") or "/"

@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 def _has_explicit_team_entry(user: dict) -> bool:
     """Custom access roles may create accounts only when Team > Entry is granted."""
-    return bool(user.get("accessRoleId") and user_has_permission(user, "team", "entry"))
+    return bool((user.get("accessRoleId") or user.get("individualPermissions")) and user_has_permission(user, "team", "entry"))
 
 
 def _can_create_accounts(user: dict) -> bool:

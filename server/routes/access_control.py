@@ -286,11 +286,14 @@ def update_access_role(role_id: str, payload: AccessRolePayload, current_user=De
         "permissions": permissions,
         "updatedAt": now,
     }})
-    db.users.update_many({"accessRoleId": role["_id"]}, {"$set": {
+    assigned_users = {"accessRoleId": role["_id"]}
+    db.users.update_many(assigned_users, {"$set": {
         "role": payload.baseRole,
         "accessRoleName": payload.name,
-        "permissions": permissions,
         "updatedAt": now,
+    }})
+    db.users.update_many({**assigned_users, "individualPermissions": {"$ne": True}}, {"$set": {
+        "permissions": permissions,
     }})
     return _serialize_role({**role, "name": payload.name, "baseRole": payload.baseRole, "permissions": permissions, "updatedAt": now})
 
@@ -321,7 +324,12 @@ def list_access_users(current_user=Depends(get_current_user)):
             "name": user.get("name", ""),
             "email": user.get("email", ""),
             "role": user.get("role", ""),
-            "roleName": "Master Admin" if user.get("role") == "MASTER_ADMIN" else user.get("accessRoleName") or user.get("role", ""),
+            "systemRole": user.get("systemRole"),
+            "roleName": (
+                "Master Admin" if user.get("role") == "MASTER_ADMIN" or user.get("systemRole") == "MASTER_ADMIN"
+                else "CEO" if user.get("role") == "CEO" or user.get("systemRole") == "CEO"
+                else user.get("accessRoleName") or user.get("role", "")
+            ),
             "accessRoleId": str(user["accessRoleId"]) if user.get("accessRoleId") else "",
             "isActive": user.get("isActive", True),
             "country": user.get("country"),
@@ -436,7 +444,7 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
     unset = {}
     if payload.masterAdmin:
         updates.update({"role": "MASTER_ADMIN", "systemRole": "MASTER_ADMIN", "branchId": None, "branchIds": [], "country": None})
-        for field in ("accessRoleId", "accessRoleName", "permissions"):
+        for field in ("accessRoleId", "accessRoleName", "permissions", "individualPermissions"):
             unset[field] = ""
     elif payload.roleId:
         role = _role_document(payload.roleId)
@@ -460,6 +468,7 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
             "country": country,
         })
         unset["systemRole"] = ""
+        unset["individualPermissions"] = ""
 
     if payload.isActive is not None:
         updates["isActive"] = payload.isActive
@@ -490,56 +499,24 @@ def update_user_permissions(user_id: str, payload: AccessUserPermissions, curren
         raise HTTPException(status_code=403, detail="This account's access is managed separately.")
 
     permissions = normalize_permissions(payload.permissions)
-    if target.get("role") == "CEO":
-        db.users.update_one({"_id": target_id}, {"$set": {
-            "permissions": permissions,
-            "updatedAt": datetime.now(timezone.utc),
-        }})
-        return {"message": "Individual permissions saved for this user.", "userId": str(target_id)}
+    now = datetime.now(timezone.utc)
+    if target.get("role") == "CEO" or target.get("systemRole") == "CEO":
+        db.users.update_one({"_id": target_id}, {
+            "$set": {"permissions": permissions, "updatedAt": now},
+            "$unset": {"accessRoleId": "", "accessRoleName": "", "individualPermissions": ""},
+        })
+        return {"message": "CEO permissions saved. The CEO role is unchanged.", "userId": str(target_id)}
 
     base_role = target.get("role")
     if base_role not in BASE_ROLES:
         raise HTTPException(status_code=400, detail="This user does not have a supported account role.")
-    now = datetime.now(timezone.utc)
-    existing_role = None
-    current_role_id = target.get("accessRoleId")
-    if isinstance(current_role_id, ObjectId):
-        existing_role = db.accessRoles.find_one({"_id": current_role_id})
-
-    current_role_users = db.users.count_documents({"accessRoleId": current_role_id}) if current_role_id else 0
-    role_is_individual = bool(
-        existing_role
-        and (
-            existing_role.get("ownerUserId") == target_id
-            or (current_role_users <= 1 and "individual access" in str(existing_role.get("name", "")).casefold())
-        )
-    )
-    if role_is_individual:
-        role_id = existing_role["_id"]
-        role_name = existing_role.get("name") or f"{target.get('name') or target.get('email', 'User')} - Individual access"
-        db.accessRoles.update_one({"_id": role_id}, {"$set": {
-            "baseRole": base_role,
-            "permissions": permissions,
-            "ownerUserId": target_id,
-            "updatedAt": now,
-        }})
-    else:
-        user_label = str(target.get("name") or target.get("email") or "User").strip()
-        suffix = f" - Individual access ({str(target_id)[-6:]})"
-        role_name = f"{user_label[:max(2, 60 - len(suffix))]}{suffix}"
-        role_id = db.accessRoles.insert_one({
-            "name": role_name,
-            "baseRole": base_role,
-            "permissions": permissions,
-            "ownerUserId": target_id,
-            "createdAt": now,
-            "updatedAt": now,
-        }).inserted_id
-
     db.users.update_one({"_id": target_id}, {"$set": {
-        "accessRoleId": role_id,
-        "accessRoleName": role_name,
         "permissions": permissions,
+        "individualPermissions": True,
         "updatedAt": now,
     }})
-    return {"message": "Individual permissions saved for this user.", "userId": str(target_id), "accessRoleId": str(role_id)}
+    return {
+        "message": "User permissions saved. The assigned role is unchanged.",
+        "userId": str(target_id),
+        "accessRoleId": str(target.get("accessRoleId")) if target.get("accessRoleId") else "",
+    }

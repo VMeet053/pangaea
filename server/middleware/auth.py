@@ -111,7 +111,7 @@ def get_current_user(request: Request):
 # ─── Role-Checking Dependencies ───────────────────────────────────────────────
 
 def has_access_role(user: dict) -> bool:
-    return bool(user.get("accessRoleId"))
+    return bool(user.get("accessRoleId") or user.get("individualPermissions"))
 
 
 def require_ceo(current_user=Depends(get_current_user)):
