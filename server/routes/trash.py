@@ -101,6 +101,20 @@ def _permanently_delete_trash_items(items):
     failures = 0
     for item in items:
         try:
+            # Older Trash entries may have left their lead in the live
+            # collection. Keep that record recoverable, but mark it deleted
+            # before purging the Trash item so it cannot block a new lead.
+            if item.get("originalCollection") == "leads" and item.get("originalId") is not None:
+                original_id = item["originalId"]
+                possible_ids = [original_id, str(original_id)]
+                try:
+                    possible_ids.append(ObjectId(str(original_id)))
+                except (InvalidId, TypeError, ValueError):
+                    pass
+                db.leads.update_many(
+                    {"_id": {"$in": possible_ids}},
+                    {"$set": {"isDeleted": True, "deletedAt": datetime.now(timezone.utc)}},
+                )
             _delete_archived_document_file(item)
             result = db.trash.delete_one({"_id": item["_id"]})
             deleted_count += result.deleted_count
