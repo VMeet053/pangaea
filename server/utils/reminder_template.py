@@ -27,30 +27,7 @@ def pending_documents_email(client_name, items):
 </td></tr></table></body></html>'''
 
 
-def visitor_visa_checklist_email(client_name, items):
-    grouped_items = {}
-    for value in items:
-        category, separator, item = value.partition('::')
-        if not separator:
-            category, item = 'Additional Documents', category
-        grouped_items.setdefault(category, []).append(item)
-
-    sections = []
-    text_sections = []
-    for category, category_items in grouped_items.items():
-        rows = ''.join(
-            '<tr><td style="padding:9px 14px;border-bottom:1px solid #dce6ef;font-size:14px;line-height:1.6;color:#173b63;word-break:break-word">'
-            + escape(item) + '</td></tr>'
-            for item in category_items
-        )
-        sections.append(
-            '<h3 style="margin:24px 0 8px;font-size:16px;line-height:1.5;color:#134779">'
-            + escape(category)
-            + '</h3><table width="100%" cellpadding="0" cellspacing="0" style="width:100%;border:1px solid #d4e2ef;background-color:#f7faff;border-collapse:collapse"><tbody>'
-            + rows + '</tbody></table>'
-        )
-        text_sections.append(category + '\n' + '\n'.join('- ' + item for item in category_items))
-
+def visitor_visa_checklist_email(client_name):
     html_content = f'''<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;padding:0;background-color:#eef4f9;font-family:Arial,Helvetica,sans-serif;color:#173b63">
@@ -60,8 +37,8 @@ def visitor_visa_checklist_email(client_name, items):
 <tr><td style="padding:0;font-size:0;line-height:0"><img src="{ASSET_BASE}/header.png" width="680" alt="Pangaea Pathways - Australian Visitor Visa Subclass 600 Document Checklist" style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>
 <tr><td style="padding:28px 7% 0">
 <h2 style="margin:0 0 12px;font-size:19px;line-height:1.5;color:#134779">Dear {escape(client_name)},</h2>
-<p style="margin:0 0 18px;font-size:14px;line-height:1.8">Please review the selected documents for your Australian Visitor Visa (Subclass 600) application. Items are grouped by checklist section for easy reference.</p>
-{''.join(sections)}
+<p style="margin:0 0 18px;font-size:14px;line-height:1.8">Please find attached the complete document checklist for your Australian Visitor Visa (Subclass 600) application.</p>
+<p style="margin:0 0 18px;font-size:14px;line-height:1.8"><strong>Attachment:</strong> 600 Visitor Visa Checklist.pdf</p>
 </td></tr>
 <tr><td style="padding:26px 7% 24px;font-size:14px;line-height:1.7">Please contact us if you need assistance.<br><br>Regards,<br><strong>Pangaea Pathways</strong></td></tr>
 <tr><td style="padding:0;font-size:0;line-height:0;background-color:#103b65"><img src="{ASSET_BASE}/footer.png" width="680" alt="Pangaea Pathways - Education and Migration Consultancy. This email is confidential." style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>
@@ -69,9 +46,9 @@ def visitor_visa_checklist_email(client_name, items):
 </td></tr></table></body></html>'''
     text_content = (
         f"Dear {client_name},\n\n"
-        "Please review the selected documents for your Australian Visitor Visa (Subclass 600) application.\n\n"
-        + '\n\n'.join(text_sections)
-        + "\n\nPlease contact us if you need assistance.\n\nRegards,\nPangaea Pathways"
+        "Please find attached the complete document checklist for your Australian Visitor Visa (Subclass 600) application.\n\n"
+        "Attachment: 600 Visitor Visa Checklist.pdf\n\n"
+        "Please contact us if you need assistance.\n\nRegards,\nPangaea Pathways"
     )
     return html_content, text_content
 

@@ -35,69 +35,6 @@ const format = (date, formatStr) => {
 const noteFontFamilies = ['Arial', 'Calibri', 'Georgia', 'Times New Roman', 'Verdana', 'Trebuchet MS', 'Courier New'];
 const noteAllowedTags = new Set(['a', 'b', 'blockquote', 'br', 'div', 'em', 'font', 'h1', 'h2', 'h3', 'i', 'li', 'ol', 'p', 'pre', 'span', 'strike', 'strong', 'u', 'ul']);
 const noteAllowedStyles = ['font-family', 'font-size', 'font-style', 'font-weight', 'text-align', 'text-decoration', 'color', 'background-color'];
-const VISITOR_VISA_CHECKLIST = [
-  { category: 'Visa Applicant Documents', items: [
-    'Passport - all pages (HD colour scan)',
-    'Passport-size photo - taken within the last 6 months',
-    'National identity - Aadhaar Card',
-    'Cover letter - purpose or reason for visit',
-    'Contact number - all applicants and sponsors',
-    'Email address - all applicants and sponsors',
-    'Health insurance - recommended after visa grant; Visitor cover',
-  ] },
-  { category: 'Economic Circumstances - Employed', items: [
-    'Payslips - 80,000-90,000 Rupees per month',
-    'Bank statement - transaction history showing salary payment',
-    'Income Tax Return (ITR) - at least the last 2 years',
-    'Provident Fund (PF) statements',
-    'Reference letter - including start date and role',
-    'Leave letter - covering the dates of visit',
-  ] },
-  { category: 'Economic Circumstances - Self Employed', items: [
-    'Self declaration - on 100 Rupee stamp paper',
-    'CA letter or accountant letter - stating annual income',
-  ] },
-  { category: 'Economic Circumstances - Business Owner', items: [
-    'GST registration',
-    'Income tax return',
-    'Balance sheet and profit and loss statement',
-    'Lease agreement for business premises',
-    'Electricity bill',
-    'Photos of the business',
-  ] },
-  { category: 'Education Documents', items: [
-    'Reference letter from school or college',
-    'Leave approval',
-    'Fee slips',
-    'Evidence of enrolment',
-  ] },
-  { category: 'Financial Assets (Movable or Immovable)', items: [
-    'Fixed deposit',
-    'Provident Fund (PF / PPF)',
-    'Property papers - land or house',
-    'Investments',
-    'Jewellery',
-    'Savings',
-    'Vehicles',
-  ] },
-  { category: 'Family Ties', items: [
-    'Passport or national ID of a family member staying in the home country (not travelling)',
-  ] },
-  { category: 'Reason to Visit', items: [
-    'Occasion details',
-    'Bookings - flights, accommodation, tours, etc.',
-    'Invitation card, if applicable',
-  ] },
-  { category: 'Family or Friends in Australia - Sponsor Documents', items: [
-    'Letter of invitation from an Australian resident or citizen',
-    'Evidence of sponsor funds - bank statements, payslips, taxation records',
-    'Lease agreement, utility bill, or other address proof',
-    'Sponsor employment reference letter',
-    'Passport and Visa Grant Letter for a sponsor who holds a visa (not a citizen)',
-    'Form 1149 for a family-sponsored visa',
-  ] },
-];
-
 const getNotePlainText = html => {
   if (typeof document === 'undefined') return String(html || '').replace(/<[^>]*>/g, '').trim();
   const container = document.createElement('div');
@@ -528,15 +465,11 @@ export default function LeadDetail() {
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [reminderType, setReminderType] = useState('DOCUMENT_REMINDER');
   const [reminderRecipient, setReminderRecipient] = useState('');
-  const [reminderItems, setReminderItems] = useState({ DOCUMENT_REMINDER: [], DOCUMENT_CHECKLIST: [], FEE_REMINDER: [] });
-  const [checklistSelection, setChecklistSelection] = useState([]);
-  const [checklistSearch, setChecklistSearch] = useState('');
+  const [reminderItems, setReminderItems] = useState({ DOCUMENT_REMINDER: [], FEE_REMINDER: [] });
   const [reminderDraft, setReminderDraft] = useState('');
   const [feeReminderDetails, setFeeReminderDetails] = useState({});
   useEffect(() => {
-    setReminderItems({ DOCUMENT_REMINDER: [], DOCUMENT_CHECKLIST: [], FEE_REMINDER: [] });
-    setChecklistSelection([]);
-    setChecklistSearch('');
+    setReminderItems({ DOCUMENT_REMINDER: [], FEE_REMINDER: [] });
     setReminderDraft('');
     setFeeReminderDetails({});
     setReminderRecipient('');
@@ -546,11 +479,6 @@ export default function LeadDetail() {
     if (!item) return;
     setReminderItems(previous => ({ ...previous, [reminderType]: [...new Set([...previous[reminderType], item])].slice(0, 50) }));
     setReminderDraft('');
-  };
-  const addReminderItems = (items) => {
-    if (!items.length) return;
-    setReminderItems(previous => ({ ...previous, [reminderType]: [...new Set([...previous[reminderType], ...items])].slice(0, 50) }));
-    setChecklistSelection([]);
   };
   const [isSendingReminder, setIsSendingReminder] = useState(false);
 
@@ -812,11 +740,12 @@ export default function LeadDetail() {
 
   const handleSendReminder = async () => {
     const recipientEmail = reminderRecipient || leadEmailOptions[0];
+    const pendingItems = reminderType === 'DOCUMENT_CHECKLIST' ? [] : reminderItems[reminderType];
     if (!recipientEmail) {
       alert('This lead does not have an email address.');
       return;
     }
-    if (!reminderItems[reminderType].length || reminderDraft.trim()) {
+    if (reminderType !== 'DOCUMENT_CHECKLIST' && (!pendingItems.length || reminderDraft.trim())) {
       alert('Add the pending items to the list before sending the reminder.');
       return;
     }
@@ -831,7 +760,7 @@ export default function LeadDetail() {
       const response = await axios.post(`/api/leads/${id}/send-reminder`, {
         reminderType,
         recipientEmail,
-        pendingItems: reminderItems[reminderType],
+        pendingItems,
         feeDetails: reminderType === 'FEE_REMINDER' ? feeReminderDetails : undefined,
       });
       const reminderName = reminderType === 'FEE_REMINDER' ? 'Fee reminder' : reminderType === 'DOCUMENT_CHECKLIST' ? 'Visitor Visa document checklist' : 'Document reminder';
@@ -2237,7 +2166,7 @@ export default function LeadDetail() {
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
                       <select
                         value={reminderType}
-                        onChange={(event) => { setReminderType(event.target.value); setReminderDraft(''); setChecklistSelection([]); setChecklistSearch(''); }}
+                        onChange={(event) => { setReminderType(event.target.value); setReminderDraft(''); }}
                         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:ring-sky-500"
                       >
                         <option value="DOCUMENT_REMINDER">Document Reminder Mail</option>
@@ -2258,127 +2187,76 @@ export default function LeadDetail() {
                       <button
                         type="button"
                         onClick={handleSendReminder}
-                        disabled={isSendingReminder || !leadEmailOptions.length || !reminderItems[reminderType].length || !!reminderDraft.trim()}
+                        disabled={isSendingReminder || !leadEmailOptions.length || (reminderType !== 'DOCUMENT_CHECKLIST' && (!reminderItems[reminderType].length || !!reminderDraft.trim()))}
                         className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Mail className="h-3.5 w-3.5" /> {isSendingReminder ? 'Sending…' : 'Send Mail'}
                       </button>
                     </div>
                     <div className="mt-3 space-y-2">
-                      <label htmlFor={reminderType === 'DOCUMENT_CHECKLIST' ? 'visitor-visa-checklist' : 'pending-reminder-item'} className="block text-xs font-semibold text-slate-600">
-                        {reminderType === 'DOCUMENT_CHECKLIST' ? 'Visitor Visa Subclass 600 checklist' : reminderType === 'DOCUMENT_REMINDER' ? 'Pending documents' : 'Pending fees'}
-                      </label>
                       {reminderType === 'DOCUMENT_CHECKLIST' ? (
-                        <>
-                          <input
-                            id="visitor-visa-checklist"
-                            type="search"
-                            value={checklistSearch}
-                            onChange={(event) => setChecklistSearch(event.target.value)}
-                            placeholder="Search checklist documents"
-                            aria-label="Search Visitor Visa checklist documents"
-                            disabled={isSendingReminder}
-                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-                          />
-                          <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
-                            {VISITOR_VISA_CHECKLIST.map(group => {
-                              const search = checklistSearch.trim().toLowerCase();
-                              const categoryMatches = group.category.toLowerCase().includes(search);
-                              const visibleItems = categoryMatches ? group.items : group.items.filter(item => item.toLowerCase().includes(search));
-                              if (!visibleItems.length) return null;
-                              return (
-                                <div key={group.category} className="mb-3 last:mb-0">
-                                  <h4 className="mb-1 border-b border-slate-100 pb-1 text-xs font-bold text-slate-700">{group.category}</h4>
-                                  <div className="space-y-1">
-                                    {visibleItems.map(item => {
-                                      const value = group.category + '::' + item;
-                                      const isSelected = checklistSelection.includes(value);
-                                      return (
-                                        <label key={value} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-xs text-slate-700 hover:bg-slate-50">
-                                          <input
-                                            type="checkbox"
-                                            checked={isSelected}
-                                            disabled={isSendingReminder || (!isSelected && checklistSelection.length >= 50)}
-                                            onChange={(event) => setChecklistSelection(previous => event.target.checked
-                                              ? [...new Set([...previous, value])].slice(0, 50)
-                                              : previous.filter(selected => selected !== value))}
-                                            aria-label={'Select ' + item + ' from ' + group.category}
-                                            className="mt-0.5 shrink-0 accent-indigo-600"
-                                          />
-                                          <span>{item}</span>
-                                        </label>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                            {!VISITOR_VISA_CHECKLIST.some(group => group.category.toLowerCase().includes(checklistSearch.trim().toLowerCase()) || group.items.some(item => item.toLowerCase().includes(checklistSearch.trim().toLowerCase()))) && (
-                              <p className="py-3 text-center text-xs text-slate-500">No checklist documents match your search.</p>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between gap-3">
-                            <p className="text-xs text-slate-500">{checklistSelection.length} selected</p>
-                            <button
-                              type="button"
-                              onClick={() => addReminderItems(checklistSelection)}
-                              disabled={isSendingReminder || !checklistSelection.length || reminderItems[reminderType].length >= 50}
-                              className="shrink-0 rounded-lg bg-sky-100 px-3 py-2 text-xs font-bold text-sky-800 disabled:opacity-50"
-                            >Add selected</button>
-                          </div>
-                        </>
+                        <div className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-3">
+                          <p className="text-xs font-semibold text-slate-700">Full Visitor Visa Subclass 600 checklist</p>
+                          <p className="mt-1 text-xs text-slate-600">The complete checklist PDF will be attached automatically when you send this email. No checklist items need to be selected.</p>
+                          <p className="mt-2 text-[11px] font-medium text-sky-800">Attachment: 600 Visitor Visa Checklist.pdf</p>
+                        </div>
                       ) : (
-                        <select
-                          id="pending-reminder-item"
-                          value=""
-                          disabled={isSendingReminder}
-                          onChange={(event) => {
-                            if (event.target.value === 'custom') document.getElementById('custom-reminder-item')?.focus();
-                            else addReminderItem(event.target.value);
-                          }}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-                        >
-                          <option value="">Select an item to add</option>
-                          {reminderType === 'DOCUMENT_REMINDER'
-                            ? ['Passport', 'Educational Documents', 'Aadhaar Card', 'Bank Statement', 'English Test Results'].map(item => <option key={item} value={item}>{item}</option>)
-                            : invoices.filter(invoice => !['PAID', 'VOID'].includes(invoice.status) && invoice.totalAmount > (invoice.paidAmount || 0)).map(invoice => {
-                                const item = `${invoice.number}: ${invoice.description || 'Outstanding fee'} — ${invoice.currency} ${(invoice.totalAmount - (invoice.paidAmount || 0)).toFixed(2)}`;
-                                return <option key={invoice._id} value={item}>{item}</option>;
-                              })}
-                          <option value="custom">Add manually…</option>
-                        </select>
-                      )}
-                      <div className="flex gap-2">
-                        <input
-                          id="custom-reminder-item"
-                          aria-label={reminderType === 'DOCUMENT_CHECKLIST' ? 'Additional checklist document' : reminderType === 'DOCUMENT_REMINDER' ? 'Document name' : 'Fee description, currency and amount'}
-                          value={reminderDraft}
-                          onChange={(event) => setReminderDraft(event.target.value)}
-                          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addReminderItem(reminderDraft); } }}
-                          placeholder={reminderType === 'DOCUMENT_CHECKLIST' ? 'Add an additional checklist document' : reminderType === 'DOCUMENT_REMINDER' ? 'Enter a pending document' : 'e.g. Visa application fee — AUD 500'}
-                          maxLength={300}
-                          disabled={isSendingReminder}
-                          className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                        />
-                        <button type="button" onClick={() => addReminderItem(reminderDraft)} disabled={isSendingReminder || !reminderDraft.trim() || reminderItems[reminderType].length >= 50} className="rounded-lg bg-sky-100 px-3 py-2 text-xs font-bold text-sky-800 disabled:opacity-50">Add</button>
-                      </div>
-                      <p className="text-xs text-slate-500">Only the items listed below will appear in this email{reminderType === 'FEE_REMINDER' ? '. Include the currency and amount for each fee.' : '.'}</p>
-                      <ul className="space-y-1">
-                        {reminderItems[reminderType].map(item => (
-                          <li key={item} className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs text-slate-700">
-                            <div className="min-w-0 flex-1">
-                              <span className="break-words">{reminderType === 'DOCUMENT_CHECKLIST' ? item.replace('::', ' - ') : item}</span>
-                              {reminderType === 'FEE_REMINDER' && !invoices.some(invoice => invoice.number === item.split(':')[0].trim()) && (
-                                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  <input aria-label={`Invoice number for ${item}`} placeholder="Invoice number" value={feeReminderDetails[item]?.invoiceNumber || ''} disabled={isSendingReminder} onChange={event => setFeeReminderDetails(previous => ({ ...previous, [item]: { ...previous[item], invoiceNumber: event.target.value } }))} className="min-w-0 rounded border px-2 py-2" />
-                                  <input aria-label={`Due date for ${item}`} type="date" value={feeReminderDetails[item]?.dueDate || ''} disabled={isSendingReminder} onChange={event => setFeeReminderDetails(previous => ({ ...previous, [item]: { ...previous[item], dueDate: event.target.value } }))} className="min-w-0 rounded border px-2 py-2" />
+                        <>
+                          <label htmlFor="pending-reminder-item" className="block text-xs font-semibold text-slate-600">
+                            {reminderType === 'DOCUMENT_REMINDER' ? 'Pending documents' : 'Pending fees'}
+                          </label>
+                          <select
+                            id="pending-reminder-item"
+                            value=""
+                            disabled={isSendingReminder}
+                            onChange={(event) => {
+                              if (event.target.value === 'custom') document.getElementById('custom-reminder-item')?.focus();
+                              else addReminderItem(event.target.value);
+                            }}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                          >
+                            <option value="">Select an item to add</option>
+                            {reminderType === 'DOCUMENT_REMINDER'
+                              ? ['Passport', 'Educational Documents', 'Aadhaar Card', 'Bank Statement', 'English Test Results'].map(item => <option key={item} value={item}>{item}</option>)
+                              : invoices.filter(invoice => !['PAID', 'VOID'].includes(invoice.status) && invoice.totalAmount > (invoice.paidAmount || 0)).map(invoice => {
+                                  const item = `${invoice.number}: ${invoice.description || 'Outstanding fee'} - ${invoice.currency} ${(invoice.totalAmount - (invoice.paidAmount || 0)).toFixed(2)}`;
+                                  return <option key={invoice._id} value={item}>{item}</option>;
+                                })}
+                            <option value="custom">Add manually.</option>
+                          </select>
+                          <div className="flex gap-2">
+                            <input
+                              id="custom-reminder-item"
+                              aria-label={reminderType === 'DOCUMENT_REMINDER' ? 'Document name' : 'Fee description, currency and amount'}
+                              value={reminderDraft}
+                              onChange={(event) => setReminderDraft(event.target.value)}
+                              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addReminderItem(reminderDraft); } }}
+                              placeholder={reminderType === 'DOCUMENT_REMINDER' ? 'Enter a pending document' : 'e.g. Visa application fee - AUD 500'}
+                              maxLength={300}
+                              disabled={isSendingReminder}
+                              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                            />
+                            <button type="button" onClick={() => addReminderItem(reminderDraft)} disabled={isSendingReminder || !reminderDraft.trim() || reminderItems[reminderType].length >= 50} className="rounded-lg bg-sky-100 px-3 py-2 text-xs font-bold text-sky-800 disabled:opacity-50">Add</button>
+                          </div>
+                          <p className="text-xs text-slate-500">Only the items listed below will appear in this email{reminderType === 'FEE_REMINDER' ? '. Include the currency and amount for each fee.' : '.'}</p>
+                          <ul className="space-y-1">
+                            {reminderItems[reminderType].map(item => (
+                              <li key={item} className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs text-slate-700">
+                                <div className="min-w-0 flex-1">
+                                  <span className="break-words">{item}</span>
+                                  {reminderType === 'FEE_REMINDER' && !invoices.some(invoice => invoice.number === item.split(':')[0].trim()) && (
+                                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      <input aria-label={`Invoice number for ${item}`} placeholder="Invoice number" value={feeReminderDetails[item]?.invoiceNumber || ''} disabled={isSendingReminder} onChange={event => setFeeReminderDetails(previous => ({ ...previous, [item]: { ...previous[item], invoiceNumber: event.target.value } }))} className="min-w-0 rounded border px-2 py-2" />
+                                      <input aria-label={`Due date for ${item}`} type="date" value={feeReminderDetails[item]?.dueDate || ''} disabled={isSendingReminder} onChange={event => setFeeReminderDetails(previous => ({ ...previous, [item]: { ...previous[item], dueDate: event.target.value } }))} className="min-w-0 rounded border px-2 py-2" />
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                            <button type="button" aria-label={`Remove ${item}`} disabled={isSendingReminder} onClick={() => setReminderItems(previous => ({ ...previous, [reminderType]: previous[reminderType].filter(value => value !== item) }))} className="shrink-0 text-rose-600"><X className="h-4 w-4" /></button>
-                          </li>
-                        ))}
-                      </ul>
+                                <button type="button" aria-label={`Remove ${item}`} disabled={isSendingReminder} onClick={() => setReminderItems(previous => ({ ...previous, [reminderType]: previous[reminderType].filter(value => value !== item) }))} className="shrink-0 text-rose-600"><X className="h-4 w-4" /></button>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
                     </div>
                     <p className="mt-2 text-[10px] text-slate-400">Sent using the CRM's configured email sender.</p>
                   </div>

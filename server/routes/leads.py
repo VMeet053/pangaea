@@ -970,6 +970,7 @@ Leads route — RBAC enforced:
   DELETE /api/leads/:id  → CEO only
 """
 import calendar
+import base64
 from copy import deepcopy
 import os
 import re
@@ -977,6 +978,7 @@ import math
 import shutil
 import logging
 from html import escape
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Request
 from fastapi.responses import FileResponse
 from bson import ObjectId
@@ -1814,18 +1816,21 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
     if reminder_type not in ("DOCUMENT_REMINDER", "DOCUMENT_CHECKLIST", "FEE_REMINDER"):
         raise HTTPException(status_code=400, detail="Choose a valid reminder type.")
 
-    items = payload.get("pendingItems")
-    if (not isinstance(items, list) or not 1 <= len(items) <= 50
-            or any(not isinstance(item, str) or not item.strip() or len(item) > 300 for item in items)):
-        raise HTTPException(status_code=400, detail="Add between 1 and 50 pending items, each up to 300 characters.")
-    items = list(dict.fromkeys(item.strip() for item in items))
+    if reminder_type == "DOCUMENT_CHECKLIST":
+        items = []
+    else:
+        items = payload.get("pendingItems")
+        if (not isinstance(items, list) or not 1 <= len(items) <= 50
+                or any(not isinstance(item, str) or not item.strip() or len(item) > 300 for item in items)):
+            raise HTTPException(status_code=400, detail="Add between 1 and 50 pending items, each up to 300 characters.")
+        items = list(dict.fromkeys(item.strip() for item in items))
     is_document_reminder = reminder_type in ("DOCUMENT_REMINDER", "DOCUMENT_CHECKLIST")
     category = "documents" if is_document_reminder else "fees"
     subject = ("Australian Visitor Visa (Subclass 600) Document Checklist - Pangaea Pathways"
                if reminder_type == "DOCUMENT_CHECKLIST" else f"Reminder: Pending {category} - Pangaea Pathways")
     client_name = lead.get("fullName") or "Client"
     introduction = f"Please review the following pending {category} for your application:"
-    action = ("Please prepare the selected supporting documents for your Australian Visitor Visa (Subclass 600) application."
+    action = ("Please find the complete Australian Visitor Visa (Subclass 600) document checklist attached as a PDF."
               if reminder_type == "DOCUMENT_CHECKLIST" else
               "Kindly submit the listed documents so we can proceed with your application."
               if reminder_type == "DOCUMENT_REMINDER" else
@@ -1835,12 +1840,23 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
     text_content = f"Dear {client_name},\n\n{introduction}\n\n{item_text}\n\n{action}\n\nPlease contact us if you need assistance.\n\nRegards,\nPangaea Pathways"
     html_content = f"<p>Dear {escape(client_name)},</p><p>{introduction}</p><ul>{item_html}</ul><p>{action}</p><p>Please contact us if you need assistance.</p><p>Regards,<br>Pangaea Pathways</p>"
 
+    attachments = []
     if reminder_type == "DOCUMENT_REMINDER":
         from utils.reminder_template import pending_documents_email
         html_content = pending_documents_email(client_name, items)
     elif reminder_type == "DOCUMENT_CHECKLIST":
         from utils.reminder_template import visitor_visa_checklist_email
-        html_content, text_content = visitor_visa_checklist_email(client_name, items)
+        html_content, text_content = visitor_visa_checklist_email(client_name)
+        pdf_path = Path(__file__).resolve().parents[1] / "assets" / "visitor-visa-subclass-600-checklist.pdf"
+        try:
+            pdf_content = pdf_path.read_bytes()
+        except OSError:
+            logging.exception("Visitor Visa Subclass 600 checklist PDF is unavailable")
+            raise HTTPException(status_code=500, detail="The Visitor Visa checklist PDF is unavailable. Please contact support.")
+        attachments.append({
+            "filename": "600 Visitor Visa Checklist.pdf",
+            "content": base64.b64encode(pdf_content).decode("ascii"),
+        })
     else:
         from utils.fee_reminder_template import outstanding_fees_email
         selected_numbers = [item.split(":", 1)[0].strip() for item in items]
@@ -1849,7 +1865,10 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
             html_content, text_content = outstanding_fees_email(client_name, items, invoices, payload.get("feeDetails"))
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error))
-    sent, message = send_reminder_email(recipient, subject, html_content, text_content)
+    if attachments:
+        sent, message = send_reminder_email(recipient, subject, html_content, text_content, attachments=attachments)
+    else:
+        sent, message = send_reminder_email(recipient, subject, html_content, text_content)
     if not sent:
         raise HTTPException(status_code=502, detail=message)
 
@@ -1858,6 +1877,7 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
         "recipientEmail": recipient,
         "reminderType": reminder_type,
         "pendingItems": items,
+        "attachmentNames": [attachment["filename"] for attachment in attachments],
         "subject": subject,
         "sentBy": current_user["_id"],
         "sentAt": datetime.now(timezone.utc),
@@ -1866,9 +1886,10 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
         label = "documents" if is_document_reminder else "fees"
         activity = ("Visitor Visa (Subclass 600) document checklist sent"
                     if reminder_type == "DOCUMENT_CHECKLIST" else f"TRA reminder sent for pending {label}")
+        activity_details = f": {', '.join(items)}" if items else ": 600 Visitor Visa Checklist.pdf attached"
         log_tra_activity(
             lead_oid, current_user["_id"],
-            f"{activity}: {', '.join(items)}",
+            f"{activity}{activity_details}",
             "TRA_REMINDER",
         )
     return {"message": "Reminder email sent successfully.", "recipientEmail": recipient}
