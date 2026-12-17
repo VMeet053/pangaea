@@ -530,11 +530,13 @@ export default function LeadDetail() {
   const [reminderRecipient, setReminderRecipient] = useState('');
   const [reminderItems, setReminderItems] = useState({ DOCUMENT_REMINDER: [], DOCUMENT_CHECKLIST: [], FEE_REMINDER: [] });
   const [checklistSelection, setChecklistSelection] = useState([]);
+  const [checklistSearch, setChecklistSearch] = useState('');
   const [reminderDraft, setReminderDraft] = useState('');
   const [feeReminderDetails, setFeeReminderDetails] = useState({});
   useEffect(() => {
     setReminderItems({ DOCUMENT_REMINDER: [], DOCUMENT_CHECKLIST: [], FEE_REMINDER: [] });
     setChecklistSelection([]);
+    setChecklistSearch('');
     setReminderDraft('');
     setFeeReminderDetails({});
     setReminderRecipient('');
@@ -2235,7 +2237,7 @@ export default function LeadDetail() {
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
                       <select
                         value={reminderType}
-                        onChange={(event) => { setReminderType(event.target.value); setReminderDraft(''); setChecklistSelection([]); }}
+                        onChange={(event) => { setReminderType(event.target.value); setReminderDraft(''); setChecklistSelection([]); setChecklistSearch(''); }}
                         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:ring-sky-500"
                       >
                         <option value="DOCUMENT_REMINDER">Document Reminder Mail</option>
@@ -2268,27 +2270,55 @@ export default function LeadDetail() {
                       </label>
                       {reminderType === 'DOCUMENT_CHECKLIST' ? (
                         <>
-                          <select
+                          <input
                             id="visitor-visa-checklist"
-                            multiple
-                            size={8}
-                            value={checklistSelection}
+                            type="search"
+                            value={checklistSearch}
+                            onChange={(event) => setChecklistSearch(event.target.value)}
+                            placeholder="Search checklist documents"
+                            aria-label="Search Visitor Visa checklist documents"
                             disabled={isSendingReminder}
-                            onChange={(event) => setChecklistSelection(Array.from(event.target.selectedOptions, option => option.value))}
                             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-                            aria-label="Select multiple Visitor Visa Subclass 600 checklist documents"
-                          >
-                            {VISITOR_VISA_CHECKLIST.map(group => (
-                              <optgroup key={group.category} label={group.category}>
-                                {group.items.map(item => {
-                                  const value = group.category + '::' + item;
-                                  return <option key={value} value={value}>{item}</option>;
-                                })}
-                              </optgroup>
-                            ))}
-                          </select>
+                          />
+                          <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
+                            {VISITOR_VISA_CHECKLIST.map(group => {
+                              const search = checklistSearch.trim().toLowerCase();
+                              const categoryMatches = group.category.toLowerCase().includes(search);
+                              const visibleItems = categoryMatches ? group.items : group.items.filter(item => item.toLowerCase().includes(search));
+                              if (!visibleItems.length) return null;
+                              return (
+                                <div key={group.category} className="mb-3 last:mb-0">
+                                  <h4 className="mb-1 border-b border-slate-100 pb-1 text-xs font-bold text-slate-700">{group.category}</h4>
+                                  <div className="space-y-1">
+                                    {visibleItems.map(item => {
+                                      const value = group.category + '::' + item;
+                                      const isSelected = checklistSelection.includes(value);
+                                      return (
+                                        <label key={value} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-xs text-slate-700 hover:bg-slate-50">
+                                          <input
+                                            type="checkbox"
+                                            checked={isSelected}
+                                            disabled={isSendingReminder || (!isSelected && checklistSelection.length >= 50)}
+                                            onChange={(event) => setChecklistSelection(previous => event.target.checked
+                                              ? [...new Set([...previous, value])].slice(0, 50)
+                                              : previous.filter(selected => selected !== value))}
+                                            aria-label={'Select ' + item + ' from ' + group.category}
+                                            className="mt-0.5 shrink-0 accent-indigo-600"
+                                          />
+                                          <span>{item}</span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            {!VISITOR_VISA_CHECKLIST.some(group => group.category.toLowerCase().includes(checklistSearch.trim().toLowerCase()) || group.items.some(item => item.toLowerCase().includes(checklistSearch.trim().toLowerCase()))) && (
+                              <p className="py-3 text-center text-xs text-slate-500">No checklist documents match your search.</p>
+                            )}
+                          </div>
                           <div className="flex items-center justify-between gap-3">
-                            <p className="text-xs text-slate-500">Hold Ctrl while clicking to select multiple documents.</p>
+                            <p className="text-xs text-slate-500">{checklistSelection.length} selected</p>
                             <button
                               type="button"
                               onClick={() => addReminderItems(checklistSelection)}
