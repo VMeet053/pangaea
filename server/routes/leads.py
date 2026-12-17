@@ -1270,12 +1270,33 @@ def _lead_has_service(lead: dict, service_type: str, product_line: str, skills_a
     return False
 
 
+def _active_lead_candidates(query: dict) -> list[dict]:
+    """Find live leads and ignore soft-deleted or archived legacy records."""
+    candidates = list(db.leads.find({
+        "$and": [query, {"isDeleted": {"$ne": True}}],
+    })) if query else []
+    if not candidates:
+        return []
+
+    candidate_ids = [candidate["_id"] for candidate in candidates]
+    candidate_ids.extend(str(value) for value in tuple(candidate_ids))
+    archived_ids = {
+        str(item.get("originalId"))
+        for item in db.trash.find(
+            {"originalCollection": "leads", "originalId": {"$in": candidate_ids}},
+            {"originalId": 1},
+        )
+        if item.get("originalId") is not None
+    }
+    return [candidate for candidate in candidates if str(candidate.get("_id")) not in archived_ids]
+
+
 def _find_duplicate_service_lead(lead: dict, service_type: str, product_line: str, skills_assessment_body: str = "", exclude_id=None):
     identity = _lead_identity_values(lead)
     query = _lead_identity_query(identity)
     if not query:
         return None
-    for candidate in db.leads.find(query):
+    for candidate in _active_lead_candidates(query):
         if exclude_id and str(candidate.get("_id")) == str(exclude_id):
             continue
         if _same_lead_identity(candidate, identity) and _lead_has_service(candidate, service_type, product_line, skills_assessment_body):
@@ -1288,7 +1309,7 @@ def _find_duplicate_client_lead(lead: dict, exclude_id=None):
     query = _lead_identity_query(identity)
     if not query:
         return None
-    for candidate in db.leads.find(query):
+    for candidate in _active_lead_candidates(query):
         if exclude_id and str(candidate.get("_id")) == str(exclude_id):
             continue
         if _same_lead_identity(candidate, identity):
@@ -1487,7 +1508,7 @@ def _module_candidate_query(module: str):
 @router.get("")
 def get_leads(scope: str = "all", view: str = "full", module: str | None = None, current_user=Depends(get_current_user)):
     """Returns leads scoped to the user's role and scope parameter."""
-    query = get_lead_scope_query(current_user)
+    query = {"$and": [get_lead_scope_query(current_user), {"isDeleted": {"$ne": True}}]}
     # A CEO retains oversight of a lead after assigning it to another user.
     # Do not hide transferred leads when the CEO happens to be on "My Leads".
     if scope == "my" and current_user.get("role") != "CEO":
@@ -1575,6 +1596,19 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         for parent in ("services", "admissionDetails", "educationDetails", "studyDetails"):
             projection.update({f"{parent}.{field}": 1 for field in detail_fields})
     lead_documents = list(db.leads.find(query, projection).sort("createdAt", -1))
+    if lead_documents:
+        lead_ids = [lead["_id"] for lead in lead_documents]
+        lead_ids.extend(str(value) for value in tuple(lead_ids))
+        archived_ids = {
+            str(item.get("originalId"))
+            for item in db.trash.find(
+                {"originalCollection": "leads", "originalId": {"$in": lead_ids}},
+                {"originalId": 1},
+            )
+            if item.get("originalId") is not None
+        }
+        if archived_ids:
+            lead_documents = [lead for lead in lead_documents if str(lead.get("_id")) not in archived_ids]
     if module in {"tra", "skill_assessment"}:
         lead_documents = [lead for lead in lead_documents if lead_matches_module(lead, module)]
     if view in {"lookup", "email-lookup"}:
@@ -3309,9 +3343,7 @@ def check_duplicate_lead(
     if not or_clauses:
         return {"serviceExists": False, "relatedLeads": []}
 
-    duplicates = list(db.leads.find({
-        "$or": or_clauses
-    }))
+    duplicates = _active_lead_candidates({"$or": or_clauses})
 
     results = []
     service_exists = False
