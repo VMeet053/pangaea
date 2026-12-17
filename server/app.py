@@ -102,10 +102,15 @@ async def mongo_timeout_exception_handler(request: Request, exc: ServerSelection
     )
 
 @app.exception_handler(OperationFailure)
-async def mongo_auth_exception_handler(request: Request, exc: OperationFailure):
+async def mongo_operation_exception_handler(request: Request, exc: OperationFailure):
+    if exc.code == 18 or getattr(exc, "code_name", None) == "AuthenticationFailed":
+        detail = "MongoDB authentication failed. Please ask an administrator to check the database credentials."
+    else:
+        detail = "Database operation failed. Please retry. If the problem continues, contact an administrator."
+    print(f"[MongoDB operation failure] code={exc.code} name={getattr(exc, 'code_name', None)}")
     return JSONResponse(
         status_code=500,
-        content={"detail": f"MongoDB Authentication Error: {str(exc)}. Please check your MongoDB Atlas username and password in DATABASE_URL."}
+        content={"detail": detail}
     )
 
 @app.exception_handler(PyMongoError)

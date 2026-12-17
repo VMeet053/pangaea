@@ -2990,11 +2990,25 @@ def transfer_leads(req: LeadTransferRequest, current_user=Depends(get_current_us
     else:
         filter_query = query
 
-    update_payload = transfer_update(
-        destination_user_id, destination_branch_id, current_user["_id"]
-    )
+    source_leads = list(db.leads.find(filter_query, {
+        "_id": 1, "ownerId": 1, "branchId": 1,
+        "sharedUserIds": 1, "sharedBranchIds": 1,
+    }))
+    if not source_leads:
+        return {"message": "No leads found to transfer", "transferred_count": 0}
 
-    result = db.leads.update_many(filter_query, update_payload)
+    transferred_count = 0
+    for source_lead in source_leads:
+        lead_filter = {
+            "_id": source_lead["_id"],
+            "ownerId": source_lead.get("ownerId"),
+            "branchId": source_lead.get("branchId"),
+        }
+        result = db.leads.update_one(
+            lead_filter,
+            transfer_update(destination_user_id, destination_branch_id, current_user["_id"], source_lead),
+        )
+        transferred_count += result.modified_count
 
     # Log audit
     db.activities.insert_one({
@@ -3004,11 +3018,11 @@ def transfer_leads(req: LeadTransferRequest, current_user=Depends(get_current_us
         "destinationUserId": destination_user_id,
         "destinationBranchId": destination_branch_id,
         "transferReason": req.transferReason,
-        "count": result.modified_count,
+        "count": transferred_count,
         "timestamp": datetime.now(timezone.utc)
     })
 
-    return {"message": "Leads transferred successfully", "transferred_count": result.modified_count}
+    return {"message": "Leads transferred successfully", "transferred_count": transferred_count}
 
 
 @router.post("/{lead_id}/transfer")
@@ -3059,10 +3073,16 @@ def transfer_single_lead(
     if destination_user_branch_ids and str(destination_branch_id) not in {str(branch_id) for branch_id in destination_user_branch_ids}:
         raise HTTPException(status_code=400, detail="Destination user is not assigned to the selected branch")
 
-    db.leads.update_one(
-        {"_id": lead_oid},
-        transfer_update(destination_user_id, destination_branch_id, current_user["_id"]),
+    result = db.leads.update_one(
+        {
+            "_id": lead_oid,
+            "ownerId": lead.get("ownerId"),
+            "branchId": lead.get("branchId"),
+        },
+        transfer_update(destination_user_id, destination_branch_id, current_user["_id"], lead),
     )
+    if result.matched_count != 1:
+        raise HTTPException(status_code=409, detail="This lead changed during transfer. Refresh the page and try again.")
     db.activities.insert_one({
         "action": "LEAD_TRANSFER",
         "performedBy": current_user["_id"],
