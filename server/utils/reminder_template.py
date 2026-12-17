@@ -27,7 +27,7 @@ def pending_documents_email(client_name, items):
 </td></tr></table></body></html>'''
 
 
-def visitor_visa_checklist_email(client_name):
+def visitor_visa_checklist_email(client_name, attachment_name):
     html_content = f'''<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;padding:0;background-color:#eef4f9;font-family:Arial,Helvetica,sans-serif;color:#173b63">
@@ -38,7 +38,7 @@ def visitor_visa_checklist_email(client_name):
 <tr><td style="padding:28px 7% 0">
 <h2 style="margin:0 0 12px;font-size:19px;line-height:1.5;color:#134779">Dear {escape(client_name)},</h2>
 <p style="margin:0 0 18px;font-size:14px;line-height:1.8">Please find attached the complete document checklist for your Australian Visitor Visa (Subclass 600) application.</p>
-<p style="margin:0 0 18px;font-size:14px;line-height:1.8"><strong>Attachment:</strong> 600 Visitor Visa Checklist.pdf</p>
+<p style="margin:0 0 18px;font-size:14px;line-height:1.8"><strong>Attachment:</strong> {escape(attachment_name)}</p>
 </td></tr>
 <tr><td style="padding:26px 7% 24px;font-size:14px;line-height:1.7">Please contact us if you need assistance.<br><br>Regards,<br><strong>Pangaea Pathways</strong></td></tr>
 <tr><td style="padding:0;font-size:0;line-height:0;background-color:#103b65"><img src="{ASSET_BASE}/footer.png" width="680" alt="Pangaea Pathways - Education and Migration Consultancy. This email is confidential." style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>
@@ -47,7 +47,7 @@ def visitor_visa_checklist_email(client_name):
     text_content = (
         f"Dear {client_name},\n\n"
         "Please find attached the complete document checklist for your Australian Visitor Visa (Subclass 600) application.\n\n"
-        "Attachment: 600 Visitor Visa Checklist.pdf\n\n"
+        f"Attachment: {attachment_name}\n\n"
         "Please contact us if you need assistance.\n\nRegards,\nPangaea Pathways"
     )
     return html_content, text_content

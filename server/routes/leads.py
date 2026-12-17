@@ -971,6 +971,7 @@ Leads route — RBAC enforced:
 """
 import calendar
 import base64
+import binascii
 from copy import deepcopy
 import os
 import re
@@ -978,7 +979,6 @@ import math
 import shutil
 import logging
 from html import escape
-from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Request
 from fastapi.responses import FileResponse
 from bson import ObjectId
@@ -1014,6 +1014,7 @@ UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/tmp/uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
+MAX_CHECKLIST_PDF_SIZE = 3 * 1024 * 1024
 
 TRA_STAGE_FACTORS = {
     "PSA": 2,
@@ -1816,8 +1817,32 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
     if reminder_type not in ("DOCUMENT_REMINDER", "DOCUMENT_CHECKLIST", "FEE_REMINDER"):
         raise HTTPException(status_code=400, detail="Choose a valid reminder type.")
 
+    attachments = []
+    attachment_filename = None
     if reminder_type == "DOCUMENT_CHECKLIST":
         items = []
+        raw_filename = payload.get("attachmentName")
+        encoded_content = payload.get("attachmentContent")
+        if not isinstance(raw_filename, str) or not isinstance(encoded_content, str) or not encoded_content:
+            raise HTTPException(status_code=400, detail="Choose a PDF file to attach to the checklist email.")
+        attachment_filename = os.path.basename(raw_filename.replace("\\", "/")).strip()
+        if (not attachment_filename.lower().endswith(".pdf") or len(attachment_filename) > 180
+                or any(ord(character) < 32 or ord(character) == 127 for character in attachment_filename)):
+            raise HTTPException(status_code=400, detail="Choose a valid PDF file with a filename up to 180 characters.")
+        if len(encoded_content) > 4 * ((MAX_CHECKLIST_PDF_SIZE + 2) // 3):
+            raise HTTPException(status_code=413, detail="The checklist PDF must be 3 MB or smaller.")
+        try:
+            pdf_content = base64.b64decode(encoded_content, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="The uploaded PDF could not be read. Please choose it again.")
+        if len(pdf_content) > MAX_CHECKLIST_PDF_SIZE:
+            raise HTTPException(status_code=413, detail="The checklist PDF must be 3 MB or smaller.")
+        if not pdf_content.startswith(b"%PDF-"):
+            raise HTTPException(status_code=400, detail="The selected file is not a valid PDF.")
+        attachments.append({
+            "filename": attachment_filename,
+            "content": base64.b64encode(pdf_content).decode("ascii"),
+        })
     else:
         items = payload.get("pendingItems")
         if (not isinstance(items, list) or not 1 <= len(items) <= 50
@@ -1826,7 +1851,7 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
         items = list(dict.fromkeys(item.strip() for item in items))
     is_document_reminder = reminder_type in ("DOCUMENT_REMINDER", "DOCUMENT_CHECKLIST")
     category = "documents" if is_document_reminder else "fees"
-    subject = ("Australian Visitor Visa (Subclass 600) Document Checklist - Pangaea Pathways"
+    subject = (attachment_filename
                if reminder_type == "DOCUMENT_CHECKLIST" else f"Reminder: Pending {category} - Pangaea Pathways")
     client_name = lead.get("fullName") or "Client"
     introduction = f"Please review the following pending {category} for your application:"
@@ -1840,23 +1865,12 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
     text_content = f"Dear {client_name},\n\n{introduction}\n\n{item_text}\n\n{action}\n\nPlease contact us if you need assistance.\n\nRegards,\nPangaea Pathways"
     html_content = f"<p>Dear {escape(client_name)},</p><p>{introduction}</p><ul>{item_html}</ul><p>{action}</p><p>Please contact us if you need assistance.</p><p>Regards,<br>Pangaea Pathways</p>"
 
-    attachments = []
     if reminder_type == "DOCUMENT_REMINDER":
         from utils.reminder_template import pending_documents_email
         html_content = pending_documents_email(client_name, items)
     elif reminder_type == "DOCUMENT_CHECKLIST":
         from utils.reminder_template import visitor_visa_checklist_email
-        html_content, text_content = visitor_visa_checklist_email(client_name)
-        pdf_path = Path(__file__).resolve().parents[1] / "assets" / "visitor-visa-subclass-600-checklist.pdf"
-        try:
-            pdf_content = pdf_path.read_bytes()
-        except OSError:
-            logging.exception("Visitor Visa Subclass 600 checklist PDF is unavailable")
-            raise HTTPException(status_code=500, detail="The Visitor Visa checklist PDF is unavailable. Please contact support.")
-        attachments.append({
-            "filename": "600 Visitor Visa Checklist.pdf",
-            "content": base64.b64encode(pdf_content).decode("ascii"),
-        })
+        html_content, text_content = visitor_visa_checklist_email(client_name, attachment_filename)
     else:
         from utils.fee_reminder_template import outstanding_fees_email
         selected_numbers = [item.split(":", 1)[0].strip() for item in items]
@@ -1886,7 +1900,7 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
         label = "documents" if is_document_reminder else "fees"
         activity = ("Visitor Visa (Subclass 600) document checklist sent"
                     if reminder_type == "DOCUMENT_CHECKLIST" else f"TRA reminder sent for pending {label}")
-        activity_details = f": {', '.join(items)}" if items else ": 600 Visitor Visa Checklist.pdf attached"
+        activity_details = f": {', '.join(items)}" if items else f": {attachment_filename} attached"
         log_tra_activity(
             lead_oid, current_user["_id"],
             f"{activity}{activity_details}",

@@ -35,6 +35,7 @@ const format = (date, formatStr) => {
 const noteFontFamilies = ['Arial', 'Calibri', 'Georgia', 'Times New Roman', 'Verdana', 'Trebuchet MS', 'Courier New'];
 const noteAllowedTags = new Set(['a', 'b', 'blockquote', 'br', 'div', 'em', 'font', 'h1', 'h2', 'h3', 'i', 'li', 'ol', 'p', 'pre', 'span', 'strike', 'strong', 'u', 'ul']);
 const noteAllowedStyles = ['font-family', 'font-size', 'font-style', 'font-weight', 'text-align', 'text-decoration', 'color', 'background-color'];
+const MAX_CHECKLIST_PDF_SIZE = 3 * 1024 * 1024;
 const getNotePlainText = html => {
   if (typeof document === 'undefined') return String(html || '').replace(/<[^>]*>/g, '').trim();
   const container = document.createElement('div');
@@ -467,10 +468,14 @@ export default function LeadDetail() {
   const [reminderRecipient, setReminderRecipient] = useState('');
   const [reminderItems, setReminderItems] = useState({ DOCUMENT_REMINDER: [], FEE_REMINDER: [] });
   const [reminderDraft, setReminderDraft] = useState('');
+  const [checklistPdf, setChecklistPdf] = useState(null);
+  const [checklistPdfError, setChecklistPdfError] = useState('');
   const [feeReminderDetails, setFeeReminderDetails] = useState({});
   useEffect(() => {
     setReminderItems({ DOCUMENT_REMINDER: [], FEE_REMINDER: [] });
     setReminderDraft('');
+    setChecklistPdf(null);
+    setChecklistPdfError('');
     setFeeReminderDetails({});
     setReminderRecipient('');
   }, [id, activeServiceIndex]);
@@ -749,6 +754,14 @@ export default function LeadDetail() {
       alert('Add the pending items to the list before sending the reminder.');
       return;
     }
+    if (reminderType === 'DOCUMENT_CHECKLIST' && !checklistPdf) {
+      alert('Choose the checklist PDF to upload before sending.');
+      return;
+    }
+    if (reminderType === 'DOCUMENT_CHECKLIST' && checklistPdf.size > MAX_CHECKLIST_PDF_SIZE) {
+      alert('The checklist PDF must be 3 MB or smaller.');
+      return;
+    }
     if (reminderType === 'FEE_REMINDER' && reminderItems.FEE_REMINDER.some(item =>
       !invoices.some(invoice => invoice.number === item.split(':')[0].trim()) &&
       (!feeReminderDetails[item]?.invoiceNumber?.trim() || !feeReminderDetails[item]?.dueDate))) {
@@ -757,16 +770,27 @@ export default function LeadDetail() {
     }
     setIsSendingReminder(true);
     try {
+      let attachmentContent;
+      if (reminderType === 'DOCUMENT_CHECKLIST') {
+        attachmentContent = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+          reader.onerror = () => reject(new Error('The selected PDF could not be read.'));
+          reader.readAsDataURL(checklistPdf);
+        });
+      }
       const response = await axios.post(`/api/leads/${id}/send-reminder`, {
         reminderType,
         recipientEmail,
         pendingItems,
+        attachmentName: reminderType === 'DOCUMENT_CHECKLIST' ? checklistPdf.name : undefined,
+        attachmentContent: reminderType === 'DOCUMENT_CHECKLIST' ? attachmentContent : undefined,
         feeDetails: reminderType === 'FEE_REMINDER' ? feeReminderDetails : undefined,
       });
       const reminderName = reminderType === 'FEE_REMINDER' ? 'Fee reminder' : reminderType === 'DOCUMENT_CHECKLIST' ? 'Visitor Visa document checklist' : 'Document reminder';
       alert(`${reminderName} accepted for delivery to ${response.data.recipientEmail}.`);
     } catch (error) {
-      alert(error.response?.data?.detail || 'Reminder email could not be sent.');
+      alert(error.response?.data?.detail || error.message || 'Reminder email could not be sent.');
     } finally {
       setIsSendingReminder(false);
     }
@@ -2166,11 +2190,11 @@ export default function LeadDetail() {
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
                       <select
                         value={reminderType}
-                        onChange={(event) => { setReminderType(event.target.value); setReminderDraft(''); }}
+                        onChange={(event) => { setReminderType(event.target.value); setReminderDraft(''); setChecklistPdf(null); setChecklistPdfError(''); }}
                         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 focus:border-sky-500 focus:ring-sky-500"
                       >
                         <option value="DOCUMENT_REMINDER">Document Reminder Mail</option>
-                        <option value="DOCUMENT_CHECKLIST">Document Checklist (Visitor Visa 600)</option>
+                        <option value="DOCUMENT_CHECKLIST">Document Checklist</option>
                         <option value="FEE_REMINDER">Fees Reminder Mail</option>
                       </select>
                       <select
@@ -2187,7 +2211,7 @@ export default function LeadDetail() {
                       <button
                         type="button"
                         onClick={handleSendReminder}
-                        disabled={isSendingReminder || !leadEmailOptions.length || (reminderType !== 'DOCUMENT_CHECKLIST' && (!reminderItems[reminderType].length || !!reminderDraft.trim()))}
+                        disabled={isSendingReminder || !leadEmailOptions.length || (reminderType === 'DOCUMENT_CHECKLIST' ? !checklistPdf || !!checklistPdfError : !reminderItems[reminderType].length || !!reminderDraft.trim())}
                         className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Mail className="h-3.5 w-3.5" /> {isSendingReminder ? 'Sending…' : 'Send Mail'}
@@ -2195,10 +2219,33 @@ export default function LeadDetail() {
                     </div>
                     <div className="mt-3 space-y-2">
                       {reminderType === 'DOCUMENT_CHECKLIST' ? (
-                        <div className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-3">
-                          <p className="text-xs font-semibold text-slate-700">Full Visitor Visa Subclass 600 checklist</p>
-                          <p className="mt-1 text-xs text-slate-600">The complete checklist PDF will be attached automatically when you send this email. No checklist items need to be selected.</p>
-                          <p className="mt-2 text-[11px] font-medium text-sky-800">Attachment: 600 Visitor Visa Checklist.pdf</p>
+                        <div className="rounded-lg border border-slate-200 bg-white px-3 py-3">
+                          <label htmlFor="visitor-visa-checklist-upload" className="mb-2 block text-xs font-semibold text-slate-700">Upload checklist PDF</label>
+                          <input
+                            id="visitor-visa-checklist-upload"
+                            type="file"
+                            accept=".pdf,application/pdf"
+                            disabled={isSendingReminder}
+                            onChange={(event) => {
+                              const file = event.target.files?.[0] || null;
+                              setChecklistPdf(null);
+                              setChecklistPdfError('');
+                              if (!file) return;
+                              if (!file.name.toLowerCase().endsWith('.pdf') || (file.type && file.type !== 'application/pdf')) {
+                                setChecklistPdfError('Please choose a PDF file.');
+                                return;
+                              }
+                              if (file.size > MAX_CHECKLIST_PDF_SIZE) {
+                                setChecklistPdfError('The PDF must be 3 MB or smaller.');
+                                return;
+                              }
+                              setChecklistPdf(file);
+                            }}
+                            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-sky-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-sky-800 hover:file:bg-sky-200"
+                          />
+                          {checklistPdfError && <p className="mt-2 text-xs text-rose-600">{checklistPdfError}</p>}
+                          {checklistPdf && <p className="mt-2 break-all text-xs text-slate-600">Selected PDF: <span className="font-semibold">{checklistPdf.name}</span><br />Email subject: <span className="font-semibold">{checklistPdf.name}</span></p>}
+                          <p className="mt-2 text-[11px] text-slate-500">Select a PDF manually (maximum 3 MB). It will not be attached until you choose a file and send the email.</p>
                         </div>
                       ) : (
                         <>
