@@ -1811,7 +1811,7 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
     }
     if not recipient or recipient not in lead_emails:
         raise HTTPException(status_code=400, detail="Choose an email address that belongs to this lead.")
-    if reminder_type not in ("DOCUMENT_REMINDER", "FEE_REMINDER"):
+    if reminder_type not in ("DOCUMENT_REMINDER", "DOCUMENT_CHECKLIST", "FEE_REMINDER"):
         raise HTTPException(status_code=400, detail="Choose a valid reminder type.")
 
     items = payload.get("pendingItems")
@@ -1819,11 +1819,15 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
             or any(not isinstance(item, str) or not item.strip() or len(item) > 300 for item in items)):
         raise HTTPException(status_code=400, detail="Add between 1 and 50 pending items, each up to 300 characters.")
     items = list(dict.fromkeys(item.strip() for item in items))
-    category = "documents" if reminder_type == "DOCUMENT_REMINDER" else "fees"
-    subject = f"Reminder: Pending {category} — Pangaea Pathways"
+    is_document_reminder = reminder_type in ("DOCUMENT_REMINDER", "DOCUMENT_CHECKLIST")
+    category = "documents" if is_document_reminder else "fees"
+    subject = ("Australian Visitor Visa (Subclass 600) Document Checklist - Pangaea Pathways"
+               if reminder_type == "DOCUMENT_CHECKLIST" else f"Reminder: Pending {category} - Pangaea Pathways")
     client_name = lead.get("fullName") or "Client"
     introduction = f"Please review the following pending {category} for your application:"
-    action = ("Kindly submit the listed documents so we can proceed with your application."
+    action = ("Please prepare the selected supporting documents for your Australian Visitor Visa (Subclass 600) application."
+              if reminder_type == "DOCUMENT_CHECKLIST" else
+              "Kindly submit the listed documents so we can proceed with your application."
               if reminder_type == "DOCUMENT_REMINDER" else
               "Kindly settle the listed outstanding fees and confirm once payment is complete.")
     item_text = "\n".join(f"- {item}" for item in items)
@@ -1834,6 +1838,9 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
     if reminder_type == "DOCUMENT_REMINDER":
         from utils.reminder_template import pending_documents_email
         html_content = pending_documents_email(client_name, items)
+    elif reminder_type == "DOCUMENT_CHECKLIST":
+        from utils.reminder_template import visitor_visa_checklist_email
+        html_content, text_content = visitor_visa_checklist_email(client_name, items)
     else:
         from utils.fee_reminder_template import outstanding_fees_email
         selected_numbers = [item.split(":", 1)[0].strip() for item in items]
@@ -1856,10 +1863,12 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
         "sentAt": datetime.now(timezone.utc),
     })
     if is_tra_lead(lead):
-        label = "documents" if reminder_type == "DOCUMENT_REMINDER" else "fees"
+        label = "documents" if is_document_reminder else "fees"
+        activity = ("Visitor Visa (Subclass 600) document checklist sent"
+                    if reminder_type == "DOCUMENT_CHECKLIST" else f"TRA reminder sent for pending {label}")
         log_tra_activity(
             lead_oid, current_user["_id"],
-            f"TRA reminder sent for pending {label}: {', '.join(items)}",
+            f"{activity}: {', '.join(items)}",
             "TRA_REMINDER",
         )
     return {"message": "Reminder email sent successfully.", "recipientEmail": recipient}
