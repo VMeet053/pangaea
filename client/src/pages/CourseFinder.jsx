@@ -1,16 +1,21 @@
 import { useMemo, useState } from 'react';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
+import { countryName } from '../data/eligibilityLocations';
 
 const field = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900';
 const number = value => value === '' || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
 
 export default function CourseFinder({ courses }) {
-  const [profile, setProfile] = useState({ budget: '', currency: 'AUD', ielts: '', marks: '', search: '', city: '' });
-  const change = event => setProfile(current => ({ ...current, [event.target.name]: event.target.value }));
-  const cities = [...new Set(courses.map(course => course.city).filter(Boolean))].sort();
+  const [profile, setProfile] = useState({ budget: '', currency: 'AUD', ielts: '', marks: '', search: '', country: '', city: '' });
+  const change = event => {
+    const { name, value } = event.target;
+    setProfile(current => ({ ...current, [name]: value, ...(name === 'country' ? { city: '' } : {}) }));
+  };
+  const countries = [...new Set(courses.map(course => countryName(course.country)).filter(Boolean))].sort();
+  const cities = [...new Set(courses.filter(course => profile.country && countryName(course.country) === profile.country).map(course => String(course.city || '').trim()).filter(Boolean))].sort();
   const matches = useMemo(() => {
     const term = profile.search.trim().toLowerCase();
-    return courses.filter(course => (!profile.city || course.city === profile.city) && (!term || [course.courseName, course.collegeName, course.campus, course.city].some(value => String(value || '').toLowerCase().includes(term))))
+    return courses.filter(course => (!profile.country || countryName(course.country) === profile.country) && (!profile.city || String(course.city || '').trim() === profile.city) && (!term || [course.courseName, course.collegeName, course.campus, course.city, course.country].some(value => String(value || '').toLowerCase().includes(term))))
       .map(course => {
         const checks = [];
         const tuition = number(course.tuitionFees), materials = number(course.materialFees);
@@ -34,14 +39,19 @@ export default function CourseFinder({ courses }) {
       {input('ielts', 'IELTS overall', { type: 'number', min: 0, max: 9, step: 0.5 })}
       {input('marks', 'Academic marks (%)', { type: 'number', min: 0, max: 100, step: '0.01' })}
       {input('search', 'Course or college', { type: 'search' })}
-      <label className="text-sm font-medium text-slate-700">City<select name="city" className={`${field} mt-1`} value={profile.city} onChange={change}><option value="">All cities</option>{cities.map(city => <option key={city}>{city}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">Country<select name="country" className={`${field} mt-1`} value={profile.country} onChange={change}><option value="">All countries</option>{countries.map(country => <option key={country}>{country}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">City<select name="city" className={`${field} mt-1`} value={profile.city} onChange={change} disabled={!profile.country}><option value="">{profile.country ? 'All cities' : 'Select country first'}</option>{cities.map(city => <option key={city}>{city}</option>)}</select></label>
     </div>
-    <p className="text-xs text-slate-500">Budget compares recorded tuition and material fees in the same currency. Missing requirements need review. Scholarships and exchange rates are not applied.</p>
+    <p className="text-xs text-slate-500">Courses are ranked by budget, IELTS and marks. Budget compares recorded tuition and material fees in the same currency. Missing requirements need review. Scholarships and exchange rates are not applied.</p>
+    {courses.some(course => !countryName(course.country)) && <p className="text-xs text-amber-700">Some saved courses have no country. Add it in Colleges & Courses to include them in country filters.</p>}
     <p className="text-sm text-slate-600">{shortlist.length} shortlisted · {matches.length - shortlist.length} below entered requirements</p>
     {shortlist.length ? <><div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">{pagination.pageItems.map(course => <article key={course.id} className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      {course.checks.some(check => check.includes('matched')) && course.id === shortlist[0].id && <span className="mb-2 self-start rounded-full bg-sky-100 px-2 py-1 text-xs font-semibold text-sky-800">Top ranked match</span>}
       <h2 className="font-bold text-slate-900">{course.courseName}</h2><p className="mt-1 text-sm text-slate-600">{course.collegeName}</p>
       <p className="mt-2 text-sm text-slate-500">{[course.campus, course.city].filter(Boolean).join(' · ') || 'Location not recorded'}</p>
       <p className="mt-2 text-sm text-slate-600">Tuition {course.tuitionFees ? `${course.currency} ${course.tuitionFees}` : 'not recorded'}</p>
+      {countryName(course.country) && <p className="text-sm text-slate-500">Country · {countryName(course.country)}</p>}
+      {course.checks.length > 0 && <p className="mt-2 text-xs font-medium text-slate-600">Match reasons</p>}
       {course.checks.map(check => <span key={check} className={`mt-1 self-start rounded-full px-2 py-1 text-xs font-semibold ${check.includes('review') ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>{check}</span>)}
     </article>)}</div><PaginationControls {...pagination} onPageChange={pagination.setPage} /></> : <p className="rounded-xl bg-white p-6 text-sm text-slate-500">No matching saved courses. Adjust the profile or update course requirements.</p>}
   </section>;

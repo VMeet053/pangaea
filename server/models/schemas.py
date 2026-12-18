@@ -158,12 +158,14 @@ class CollegeCourseCatalogEntry(BaseModel):
     scholarshipFees: str = ""
     campus: str = ""
     city: str = ""
+    country: str = ""
     currency: str = "AUD"
     model_config = {"extra": "ignore"}
 
 class CollegeCatalogCreate(BaseModel):
     collegeName: str
     city: str = ""
+    country: str = ""
     branches: List[Any] = Field(default_factory=list)
     courses: List[CollegeCourseCatalogEntry] = Field(default_factory=list)
     model_config = {"extra": "ignore"}

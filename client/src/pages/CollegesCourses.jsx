@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { BookOpen, Building2, Clock3, GraduationCap, MapPin, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { COURSE_CATALOG, COURSE_NAME_SET } from '../data/courseCatalog';
+import { countryName, eligibilityLocations } from '../data/eligibilityLocations';
 import { campusLocation, campusNameForCourse } from '../lib/collegeCampus';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 
@@ -57,6 +58,7 @@ const emptyCourse = (campus, city = '', currency = 'AUD') => ({
   scholarshipFees: '',
   campus: campus || '',
   city: city || '',
+  country: '',
   currency: currency || 'AUD',
   customCourseName: false,
 });
@@ -65,6 +67,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
   const editing = Boolean(college);
   const [collegeName, setCollegeName] = useState(() => college?.collegeName || '');
   const [city, setCity] = useState(() => college?.city || '');
+  const [country, setCountry] = useState(() => college?.country || '');
   const [branches, setBranches] = useState(() => (college?.branches || []).map(campusLocation)
     .filter(location => location.campus && location.campus.toLocaleLowerCase() !== String(college?.collegeName || '').trim().toLocaleLowerCase()));
   const [branchDraft, setBranchDraft] = useState('');
@@ -123,6 +126,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
       scholarshipFees: firstCourse.scholarshipFees,
       campus: firstCourse.campus,
       city: firstCourse.city,
+      country: firstCourse.country || '',
       currency: firstCourse.currency,
     })));
   };
@@ -141,6 +145,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
     const saveError = await onSave({
       collegeName: collegeName.trim(),
       city: city.trim(),
+      country: countryName(country),
       branches,
       courses: courses.map(({ customCourseName, ...course }) => ({
         ...course,
@@ -152,6 +157,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
         durationMonths: course.durationMonths.trim(),
         scholarshipFees: course.scholarshipFees.trim(),
         city: String(course.city || '').trim(),
+        country: countryName(course.country),
         currency: course.currency || 'AUD',
       })),
     });
@@ -178,6 +184,8 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
             }} className={fieldClass} />
           </label>
           <label className="block space-y-1.5 text-xs font-medium text-slate-600"><span>Main Campus City</span><input value={city} onChange={event => setCity(event.target.value)} placeholder="College city" className={fieldClass} /></label>
+          <label className="block space-y-1.5 text-xs font-medium text-slate-600"><span>Country</span><input list="college-countries" value={country} onChange={event => setCountry(event.target.value)} placeholder="Select or enter country" className={fieldClass} /></label>
+          <datalist id="college-countries">{Object.keys(eligibilityLocations).map(name => <option key={name} value={name} />)}</datalist>
           </div>
 
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -231,6 +239,7 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
                       {campuses.map(location => <option key={location.campus} value={location.campus}>{location.campus}</option>)}
                     </select>
                     <input value={course.city || ''} onChange={event => updateCourse(index, 'city', event.target.value)} aria-label={`City for course ${index + 1}`} disabled={detailsDisabled} placeholder="City" className={fieldClass} />
+                    <input list="college-countries" value={course.country || ''} onChange={event => updateCourse(index, 'country', event.target.value)} aria-label={`Country for course ${index + 1}`} disabled={detailsDisabled} placeholder={`Country (default ${country || 'college'})`} className={fieldClass} />
                   </div>
                 </div>;
               })}
@@ -312,6 +321,7 @@ export default function CollegesCourses() {
     return savedColleges.filter(college => [
       college.collegeName,
       college.city,
+      college.country,
       ...(college.branches || []).flatMap(branch => [campusLocation(branch).campus, campusLocation(branch).city]),
       ...(college.courses || []).flatMap(course => [course.courseName, course.campus]),
     ].join(' ').toLocaleLowerCase().includes(query));

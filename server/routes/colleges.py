@@ -15,6 +15,8 @@ COLLEGE_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
 
 
 class EligibilityProfile(BaseModel):
+    country: Literal["Australia"] = "Australia"
+    city: str = Field(default="", max_length=100)
     age: int = Field(ge=18, le=100)
     education: Literal["none", "trade", "bachelor", "doctorate"]
     ieltsListening: float | None = Field(default=None, ge=0, le=9)
@@ -64,7 +66,7 @@ def screen_eligibility(profile: EligibilityProfile, current_user=Depends(get_cur
 def eligibility_courses(current_user=Depends(get_current_user)):
     """Read the saved course offerings for eligibility screening and search."""
     offerings = []
-    for college in db.colleges.find({}, {"collegeName": 1, "city": 1, "courses": 1}).sort("collegeName", 1):
+    for college in db.colleges.find({}, {"collegeName": 1, "city": 1, "country": 1, "courses": 1}).sort("collegeName", 1):
         for index, course in enumerate(college.get("courses") or []):
             if not isinstance(course, dict) or not course.get("courseName"):
                 continue
@@ -74,6 +76,7 @@ def eligibility_courses(current_user=Depends(get_current_user)):
                 "courseName": course["courseName"],
                 "campus": course.get("campus") or "",
                 "city": course.get("city") or college.get("city") or "",
+                "country": course.get("country") or college.get("country") or "",
                 "currency": course.get("currency") or "",
                 "tuitionFees": course.get("tuitionFees") or "",
                 "materialFees": course.get("materialFees") or "",
@@ -113,6 +116,7 @@ def _prepare_college(payload):
         raise HTTPException(status_code=400, detail="College name is required")
 
     college_city = str(payload.city or "").strip()
+    college_country = str(payload.country or "").strip()
     branches = []
     seen_branches = {college_name.casefold()}
     for branch in payload.branches:
@@ -133,6 +137,7 @@ def _prepare_college(payload):
         course["courseName"] = course["courseName"].strip()
         course["campus"] = course["campus"].strip()
         course["city"] = course.get("city", "").strip()
+        course["country"] = course.get("country", "").strip()
         course["currency"] = str(course.get("currency") or "AUD").strip().upper()
         if course["currency"] not in {"AUD", "INR", "USD", "CAD", "GBP", "EUR"}:
             raise HTTPException(status_code=400, detail="Choose a supported course fee currency.")
@@ -147,7 +152,7 @@ def _prepare_college(payload):
     if not courses:
         raise HTTPException(status_code=400, detail="Add at least one course")
 
-    return {"collegeName": college_name, "city": college_city, "branches": branches, "courses": courses}
+    return {"collegeName": college_name, "city": college_city, "country": college_country, "branches": branches, "courses": courses}
 
 
 def _duplicate_college_query(college_name, exclude_id=None):
