@@ -495,9 +495,9 @@ export default function Layout() {
                     : !quickPath && (location.pathname === child.path || location.pathname.startsWith(`${child.path}/`));
                   return <React.Fragment key={child.path}>
                     <Link to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>
-                    {child.path === '/client-leads' && (hasPermission('leads', 'entry') || hasPermission('leads', 'list')) && <div className="ml-3 border-l border-slate-500/40 pl-2">
+                    {child.path === '/client-leads' && (hasPermission('leads', 'entry') || hasPermission('leads', 'list')) && <>
                       <Link to={hasPermission('leads', 'entry') ? '/client-leads/quick' : '/client-leads/quick/list'} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${quickPath ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><UserPlus size={16} style={{ flexShrink: 0 }} />Quick Lead</Link>
-                    </div>}
+                    </>}
                   </React.Fragment>;
                 })}</div>}
               </div>;
