@@ -1854,7 +1854,7 @@ export default function LeadDetail() {
             </div>
 
             <div className="text-xs text-slate-500 font-bold mt-1 text-indigo-700/80">
-              LEAD ID: {lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}
+              {isQuickWorkspace ? 'Lead number assigned after transfer' : `LEAD ID: ${lead.leadCode || `LEAD-${String(lead.leadNo || 1).padStart(4, '0')}`}`}
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-2 text-xs font-semibold text-slate-600 sm:grid-cols-2 2xl:grid-cols-4">

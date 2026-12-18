@@ -1134,6 +1134,12 @@ def _assign_branch_lead_code(lead: dict) -> None:
     lead["leadCode"] = format_lead_code(branch, sequence)
 
 
+def _assign_lead_numbers(lead: dict) -> None:
+    max_lead = db.leads.find_one(sort=[("leadNo", -1)], projection={"leadNo": 1})
+    lead["leadNo"] = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
+    _assign_branch_lead_code(lead)
+
+
 def _sync_flat_properties(lead_dict: dict):
     # 1. Sync phone from phoneNumbers
     if "phoneNumbers" in lead_dict and lead_dict["phoneNumbers"]:
@@ -1373,11 +1379,8 @@ async def create_lead(request: Request, lead: LeadCreate, current_user=Depends(g
     if lead.consentContact:
         lead_dict["consentAt"] = datetime.now(timezone.utc)
 
-    # Assign persistent leadNo
-    max_lead = db.leads.find_one(sort=[("leadNo", -1)])
-    next_lead_no = (max_lead.get("leadNo") or 0) + 1 if max_lead else 1
-    lead_dict["leadNo"] = next_lead_no
-    _assign_branch_lead_code(lead_dict)
+    if not lead_dict.get("isQuickLead"):
+        _assign_lead_numbers(lead_dict)
 
     result = db.leads.insert_one(lead_dict)
     from utils.student_pipeline import ensure_student_case
@@ -1709,8 +1712,14 @@ def promote_quick_lead(lead_id: str, current_user=Depends(get_current_user)):
         get_lead_scope_query(current_user),
         _quick_lead_query(),
     ]}
+    lead = db.leads.find_one(query, {"branchId": 1})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Quick Lead not found or already transferred")
+    numbering = {"branchId": lead.get("branchId")}
+    _assign_lead_numbers(numbering)
     now = datetime.now(timezone.utc)
     result = db.leads.update_one(query, {"$set": {
+        **{key: numbering[key] for key in ("leadNo", "leadCode", "branchSequence", "createdTimeZone")},
         "isQuickLead": False,
         "updatedAt": now,
         "promotedFromQuickAt": now,
@@ -1719,6 +1728,21 @@ def promote_quick_lead(lead_id: str, current_user=Depends(get_current_user)):
     if not result.matched_count:
         raise HTTPException(status_code=404, detail="Quick Lead not found or already transferred")
     return {"message": "Quick Lead transferred to All Leads", "id": lead_id}
+
+
+@router.delete("/{lead_id}/quick")
+def delete_quick_lead(lead_id: str, current_user=Depends(get_current_user)):
+    if not ObjectId.is_valid(lead_id):
+        raise HTTPException(status_code=404, detail="Quick Lead not found")
+    lead = db.leads.find_one({"$and": [
+        {"_id": ObjectId(lead_id), "isDeleted": {"$ne": True}},
+        get_lead_scope_query(current_user),
+        _quick_lead_query(),
+    ]})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Quick Lead not found")
+    archive_record("leads", lead, "Leads", "Quick Lead", current_user, lead.get("fullName") or "Unnamed Quick Lead")
+    return {"message": "Quick Lead moved to Trash"}
 
 
 @router.get("/{lead_id}")
