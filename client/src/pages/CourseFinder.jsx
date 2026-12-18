@@ -6,16 +6,23 @@ const field = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 te
 const number = value => value === '' || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
 
 export default function CourseFinder({ courses }) {
-  const [profile, setProfile] = useState({ budget: '', currency: 'AUD', ielts: '', marks: '', search: '', country: '', city: '' });
+  const [profile, setProfile] = useState({ budget: '', currency: 'AUD', ielts: '', marks: '', country: '', college: '', course: '', city: '' });
   const change = event => {
     const { name, value } = event.target;
-    setProfile(current => ({ ...current, [name]: value, ...(name === 'country' ? { city: '' } : {}) }));
+    const reset = name === 'country' ? { college: '', course: '', city: '' } : name === 'college' ? { course: '', city: '' } : name === 'course' ? { city: '' } : {};
+    setProfile(current => ({ ...current, [name]: value, ...reset }));
   };
   const countries = [...new Set(courses.map(course => countryName(course.country)).filter(Boolean))].sort();
-  const cities = [...new Set(courses.filter(course => profile.country && countryName(course.country) === profile.country).map(course => String(course.city || '').trim()).filter(Boolean))].sort();
+  const countryCourses = courses.filter(course => profile.country && countryName(course.country) === profile.country);
+  const colleges = [...new Set(countryCourses.map(course => course.collegeName).filter(Boolean))].sort();
+  const collegeCourses = countryCourses.filter(course => profile.college && course.collegeName === profile.college);
+  const courseNames = [...new Set(collegeCourses.map(course => course.courseName).filter(Boolean))].sort();
+  const cities = [...new Set(collegeCourses.filter(course => profile.course && course.courseName === profile.course).map(course => String(course.city || '').trim()).filter(Boolean))].sort();
   const matches = useMemo(() => {
-    const term = profile.search.trim().toLowerCase();
-    return courses.filter(course => (!profile.country || countryName(course.country) === profile.country) && (!profile.city || String(course.city || '').trim() === profile.city) && (!term || [course.courseName, course.collegeName, course.campus, course.city, course.country].some(value => String(value || '').toLowerCase().includes(term))))
+    return courses.filter(course => (!profile.country || countryName(course.country) === profile.country)
+      && (!profile.college || course.collegeName === profile.college)
+      && (!profile.course || course.courseName === profile.course)
+      && (!profile.city || String(course.city || '').trim() === profile.city))
       .map(course => {
         const checks = [];
         const tuition = number(course.tuitionFees), materials = number(course.materialFees);
@@ -34,13 +41,14 @@ export default function CourseFinder({ courses }) {
   const input = (name, label, props) => <label className="text-sm font-medium text-slate-700">{label}<input name={name} className={`${field} mt-1`} value={profile[name]} onChange={change} {...props} /></label>;
   return <section className="space-y-4">
     <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-3">
+      <label className="text-sm font-medium text-slate-700">Country<select name="country" className={`${field} mt-1`} value={profile.country} onChange={change}><option value="">All countries</option>{countries.map(country => <option key={country}>{country}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">College<select name="college" className={`${field} mt-1`} value={profile.college} onChange={change} disabled={!profile.country}><option value="">{profile.country ? 'All colleges' : 'Select country first'}</option>{colleges.map(college => <option key={college}>{college}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">Course<select name="course" className={`${field} mt-1`} value={profile.course} onChange={change} disabled={!profile.college}><option value="">{profile.college ? 'All courses' : 'Select college first'}</option>{courseNames.map(course => <option key={course}>{course}</option>)}</select></label>
+      <label className="text-sm font-medium text-slate-700">City<select name="city" className={`${field} mt-1`} value={profile.city} onChange={change} disabled={!profile.course}><option value="">{profile.course ? 'All cities' : 'Select course first'}</option>{cities.map(city => <option key={city}>{city}</option>)}</select></label>
       {input('budget', 'Maximum course budget', { type: 'number', min: 0, step: '0.01' })}
       <label className="text-sm font-medium text-slate-700">Budget currency<select name="currency" className={`${field} mt-1`} value={profile.currency} onChange={change}>{['AUD', 'INR', 'USD', 'CAD', 'GBP', 'EUR'].map(value => <option key={value}>{value}</option>)}</select></label>
       {input('ielts', 'IELTS overall', { type: 'number', min: 0, max: 9, step: 0.5 })}
       {input('marks', 'Academic marks (%)', { type: 'number', min: 0, max: 100, step: '0.01' })}
-      {input('search', 'Course or college', { type: 'search' })}
-      <label className="text-sm font-medium text-slate-700">Country<select name="country" className={`${field} mt-1`} value={profile.country} onChange={change}><option value="">All countries</option>{countries.map(country => <option key={country}>{country}</option>)}</select></label>
-      <label className="text-sm font-medium text-slate-700">City<select name="city" className={`${field} mt-1`} value={profile.city} onChange={change} disabled={!profile.country}><option value="">{profile.country ? 'All cities' : 'Select country first'}</option>{cities.map(city => <option key={city}>{city}</option>)}</select></label>
     </div>
     <p className="text-xs text-slate-500">Courses are ranked by budget, IELTS and marks. Budget compares recorded tuition and material fees in the same currency. Missing requirements need review. Scholarships and exchange rates are not applied.</p>
     {courses.some(course => !countryName(course.country)) && <p className="text-xs text-amber-700">Some saved courses have no country. Add it in Colleges & Courses to include them in country filters.</p>}
