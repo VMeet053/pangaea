@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, List, LoaderCircle, UserPlus } from 'lucide-react';
+import { ArrowLeft, Clock, FileText, List, LoaderCircle, User, UserPlus } from 'lucide-react';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 
@@ -23,6 +23,7 @@ export default function QuickClientLead() {
   });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState('client-info');
 
   const update = event => setForm(previous => ({ ...previous, [event.target.name]: event.target.value }));
   const field = (name, label, type = 'text', required = false) => <label className="block text-sm font-medium text-slate-700">
@@ -40,11 +41,14 @@ export default function QuickClientLead() {
   const submit = async event => {
     event.preventDefault();
     if (saving) return;
+    const destination = event.nativeEvent.submitter?.value || 'client-info';
+    const showError = message => { setError(message); setTab('client-info'); };
     const values = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, value.trim()]));
-    if (!values.firstName || !values.lastName) { setError('Enter the client’s first and last name.'); return; }
-    if (!values.email && !values.phone) { setError('Enter a phone number or email address.'); return; }
-    if (values.phone && !values.contactCode) { setError('Enter the phone country code.'); return; }
-    if (!branchId) { setError('Select a CRM branch.'); return; }
+    if (!values.firstName || !values.lastName) { showError('Enter the client’s first and last name.'); return; }
+    if (!values.email && !values.phone) { showError('Enter a phone number or email address.'); return; }
+    if (values.email && !event.currentTarget.elements.email.validity.valid) { showError('Enter a valid email address.'); return; }
+    if (values.phone && !values.contactCode) { showError('Enter the phone country code.'); return; }
+    if (!branchId) { showError('Select a CRM branch.'); return; }
     const address = Object.fromEntries(['addressLine1', 'addressLine2', 'city', 'state', 'zipcode', 'country'].map(key => [key, values[key]]));
     const hasAddress = Object.values(address).some(Boolean);
     const { firstName, lastName, email, phone, contactCode } = values;
@@ -62,10 +66,10 @@ export default function QuickClientLead() {
     setSaving(true);
     try {
       const { data } = await axios.post('/api/leads', payload);
-      navigate(`/client-leads/quick/list/${data.id}`);
+      navigate(`/client-leads/quick/list/${data.id}?tab=${encodeURIComponent(destination)}`);
     } catch (requestError) {
       const detail = requestError.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : 'The lead could not be saved. Please check the details and try again.');
+      showError(typeof detail === 'string' ? detail : 'The lead could not be saved. Please check the details and try again.');
     } finally { setSaving(false); }
   };
 
@@ -76,7 +80,15 @@ export default function QuickClientLead() {
       <div><h1 className="text-2xl font-bold text-slate-900">Quick Lead</h1><p className="mt-1 text-sm text-slate-500">Enter client details to create a lead.</p></div>
       {hasPermission('leads', 'list') && <Link to="/client-leads/quick/list" className="ml-auto inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-4 py-2.5 text-sm font-semibold text-sky-700 hover:bg-sky-50"><List size={17} /> Quick Leads List</Link>}
     </header>
-    <form onSubmit={submit} className="space-y-5">
+    <nav aria-label="Quick Lead sections" className="flex flex-wrap gap-1 border-b border-slate-200">
+      {[['client-info', 'Client Info', User], ['file-notes', 'File Notes', FileText], ['follow-up', 'Follow-up', Clock]].map(([key, label, Icon]) =>
+        <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key ? 'page' : undefined}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold ${tab === key ? 'border-sky-700 text-sky-700' : 'border-transparent text-slate-600 hover:text-sky-700'}`}>
+          <Icon size={17} /> {label}
+        </button>)}
+    </nav>
+    {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+    <form id="quick-lead-form" noValidate hidden={tab !== 'client-info'} onSubmit={submit} className="space-y-5">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 className="mb-4 text-lg font-semibold text-slate-900">Personal information</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -114,14 +126,23 @@ export default function QuickClientLead() {
             {accessibleBranches.map(branch => <option key={branch._id} value={String(branch._id)}>{branch.name}{branch.city ? ` · ${branch.city}` : ''}</option>)}
           </select>
         </label>
-        {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <div className="mt-5 flex justify-end gap-3">
           <Link to="/client-leads" className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">Cancel</Link>
-          <button type="submit" disabled={saving || !accessibleBranches.length} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">
+          <button type="submit" value="client-info" disabled={saving || !accessibleBranches.length} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">
             {saving && <LoaderCircle size={16} className="animate-spin" />}{saving ? 'Saving' : 'Create Quick Lead'}
           </button>
         </div>
       </section>
     </form>
+    {tab !== 'client-info' && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 className="text-lg font-semibold text-slate-900">{tab === 'file-notes' ? 'File Notes' : 'Follow-up'}</h2>
+      <p className="mt-2 text-sm text-slate-600">Save the client information first to add {tab === 'file-notes' ? 'file notes' : 'a follow-up'} to this lead.</p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button type="button" onClick={() => setTab('client-info')} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">Back to Client Info</button>
+        <button type="submit" form="quick-lead-form" value={tab} disabled={saving || !accessibleBranches.length || !hasPermission('leads', 'list')} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-50">
+          {saving && <LoaderCircle size={16} className="animate-spin" />} Save and open {tab === 'file-notes' ? 'File Notes' : 'Follow-up'}
+        </button>
+      </div>
+    </section>}
   </main>;
 }
