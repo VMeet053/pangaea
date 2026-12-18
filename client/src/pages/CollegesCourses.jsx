@@ -49,6 +49,7 @@ function FeeInput({ value, onChange, placeholder, ariaLabel, disabled, fieldClas
 }
 
 const emptyCourse = (campus, city = '', currency = 'AUD') => ({
+  minimumIelts: '', minimumMarks: '',
   courseName: '',
   tuitionFees: '',
   materialFees: '',
@@ -143,6 +144,8 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
       branches,
       courses: courses.map(({ customCourseName, ...course }) => ({
         ...course,
+        minimumIelts: course.minimumIelts === '' || course.minimumIelts == null ? null : Number(course.minimumIelts),
+        minimumMarks: course.minimumMarks === '' || course.minimumMarks == null ? null : Number(course.minimumMarks),
         courseName: course.courseName.trim(),
         tuitionFees: course.tuitionFees.trim(),
         materialFees: course.materialFees.trim(),
@@ -221,6 +224,8 @@ function AddCollegeModal({ college, saving, onClose, onSave }) {
                     <FeeInput value={course.materialFees} onChange={event => updateCourse(index, 'materialFees', event.target.value)} placeholder="Material" ariaLabel={{ label: `Material fees for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
                     <input type="number" min="0" step="1" value={course.durationMonths} onChange={event => updateCourse(index, 'durationMonths', event.target.value)} placeholder="Duration (months)" aria-label={`Duration for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass} />
                     <FeeInput value={course.scholarshipFees} onChange={event => updateCourse(index, 'scholarshipFees', event.target.value)} placeholder="Scholarship fees" ariaLabel={{ label: `Scholarship fees for course ${index + 1}`, currency: course.currency }} disabled={detailsDisabled} fieldClass={fieldClass} />
+                    <label className="text-xs text-slate-600">Minimum IELTS overall<input type="number" min="0" max="9" step="0.5" value={course.minimumIelts ?? ''} onChange={event => updateCourse(index, 'minimumIelts', event.target.value)} className={fieldClass} /></label>
+                    <label className="text-xs text-slate-600">Minimum marks (%)<input type="number" min="0" max="100" step="0.01" value={course.minimumMarks ?? ''} onChange={event => updateCourse(index, 'minimumMarks', event.target.value)} className={fieldClass} /></label>
                     <select required value={course.campus} onChange={event => { const campus = event.target.value; updateCourse(index, 'campus', campus); updateCourse(index, 'city', campusCity(campus)); }} aria-label={`Campus for course ${index + 1}`} disabled={detailsDisabled} className={fieldClass}>
                       <option value="">Campus</option>
                       {campuses.map(location => <option key={location.campus} value={location.campus}>{location.campus}</option>)}

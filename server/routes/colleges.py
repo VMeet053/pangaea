@@ -1,5 +1,7 @@
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from typing import Literal
+from pydantic import BaseModel, Field
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,6 +12,52 @@ from models.schemas import CollegeCatalogCreate
 router = APIRouter(prefix="/api/colleges", tags=["colleges"])
 eligibility_router = APIRouter(prefix="/api/eligibility-check", tags=["eligibility check"])
 COLLEGE_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
+
+
+class EligibilityProfile(BaseModel):
+    age: int = Field(ge=18, le=100)
+    education: Literal["none", "trade", "bachelor", "doctorate"]
+    ieltsListening: float | None = Field(default=None, ge=0, le=9)
+    ieltsReading: float | None = Field(default=None, ge=0, le=9)
+    ieltsWriting: float | None = Field(default=None, ge=0, le=9)
+    ieltsSpeaking: float | None = Field(default=None, ge=0, le=9)
+    overseasYears: float = Field(default=0, ge=0, le=50)
+    australianYears: float = Field(default=0, ge=0, le=50)
+
+
+@eligibility_router.post("/screen")
+def screen_eligibility(profile: EligibilityProfile, current_user=Depends(get_current_user)):
+    """Indicative Australian skilled migration score based on self-reported inputs."""
+    from routes.eoi_tracking import _age_points, _rule_set
+    rules = _rule_set(date.today())
+    scores = [profile.ieltsListening, profile.ieltsReading, profile.ieltsWriting, profile.ieltsSpeaking]
+    minimum_ielts = min(scores) if all(score is not None for score in scores) else None
+    english = "Superior" if minimum_ielts is not None and minimum_ielts >= 8 else "Proficient" if minimum_ielts is not None and minimum_ielts >= 7 else "Competent" if minimum_ielts is not None and minimum_ielts >= 6 else "Review required"
+    employment = rules["employmentPoints"]
+    def employment_points(years, category):
+        bands = employment[category]
+        return int(bands.get("8+" if years >= 8 else "5-8" if years >= 5 else "3-5" if years >= 3 else "1-3" if years >= 1 else "", 0))
+    overseas = employment_points(profile.overseasYears, "overseas")
+    australian = employment_points(profile.australianYears, "australian")
+    education_key = {"trade": "eligibleTradeOrDiploma", "bachelor": "recognisedBachelorOrHigher", "doctorate": "recognisedDoctorate"}.get(profile.education)
+    categories = {
+        "Age": _age_points(profile.age, rules),
+        "Education": int(rules["educationPoints"].get(education_key, 0)),
+        "English": int(rules["englishPoints"].get(english, 0)),
+        "Overseas employment": overseas,
+        "Australian employment": australian,
+        "Employment cap adjustment": min(0, int(employment.get("combinedCap", 20)) - overseas - australian),
+    }
+    base = sum(categories.values())
+    threshold = int(rules.get("minimumPoints", 65))
+    pathways = []
+    for subclass, label in (("189", "Skilled Independent"), ("190", "Skilled Nominated"), ("491", "Skilled Work Regional")):
+        nomination = int(rules["nominationPoints"].get(subclass, 0))
+        total = base + nomination
+        status = "Age requirement not met" if profile.age >= 45 else "English review required" if english == "Review required" else "Indicative threshold met" if total >= threshold else "Below indicative threshold"
+        pathways.append({"subclass": subclass, "name": label, "conditionalNominationPoints": nomination, "totalPoints": total, "status": status})
+    return {"country": "Australia", "rulesVersion": rules.get("version"), "minimumPoints": threshold,
+            "englishLevel": english, "categories": categories, "basePoints": base, "pathways": pathways}
 
 
 @eligibility_router.get("/courses")
@@ -31,6 +79,8 @@ def eligibility_courses(current_user=Depends(get_current_user)):
                 "materialFees": course.get("materialFees") or "",
                 "scholarshipFees": course.get("scholarshipFees") or "",
                 "durationMonths": course.get("durationMonths") or "",
+                "minimumIelts": course.get("minimumIelts"),
+                "minimumMarks": course.get("minimumMarks"),
             })
     return offerings
 

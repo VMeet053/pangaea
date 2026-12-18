@@ -149,6 +149,8 @@ class BranchCreate(BaseModel):
     area: Optional[str] = None
 
 class CollegeCourseCatalogEntry(BaseModel):
+    minimumIelts: Optional[float] = Field(default=None, ge=0, le=9)
+    minimumMarks: Optional[float] = Field(default=None, ge=0, le=100)
     courseName: str
     tuitionFees: str = ""
     materialFees: str = ""
