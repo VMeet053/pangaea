@@ -339,6 +339,11 @@ export default function LeadDetail() {
       : row)
     : lead ? [{ ...lead, id: lead._id || id }] : [];
   const relatedServiceOptions = getRelatedServiceOptions(relatedLeadRows);
+  const serviceCount = relatedServiceOptions.filter(option => [
+    option.serviceType, option.preferredVisa, option.productLine, option.skillsAssessmentBody,
+    option.assessmentBody, option.mainAssessment, option.admissionCourse, option.admissionSubCourse,
+    option.englishExam, option.customServiceName, option.workPermitType,
+  ].some(value => String(value || '').trim())).length;
   const requestedServiceIndex = Number.parseInt(searchParams.get('serviceIndex') || '', 10);
   const legacyTraWorkspace = isTraModuleRoute;
   const selectedRelatedService = (Number.isInteger(requestedServiceIndex)
@@ -1849,7 +1854,7 @@ export default function LeadDetail() {
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
               <span className="rounded border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-xs font-bold uppercase text-indigo-700">
-                {isQuickWorkspace ? 'Quick Lead' : relatedServiceOptions.length > 1 ? `${relatedServiceOptions.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
+                {isQuickWorkspace ? 'Quick Lead' : serviceCount ? `${serviceCount} ${serviceCount === 1 ? 'service' : 'services'}` : 'No service'}
               </span>
             </div>
 
