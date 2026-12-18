@@ -53,7 +53,11 @@ export default function QuickLeadsList() {
             <td className="px-4 py-3 text-slate-600"><div>{lead.email || '—'}</div><div>{lead.phone || ''}</div></td>
             <td className="whitespace-nowrap px-4 py-3 text-slate-600">{lead.createdAt && !Number.isNaN(Date.parse(lead.createdAt)) ? new Date(lead.createdAt).toLocaleDateString() : '—'}</td>
             <td className="px-4 py-3"><span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">{lead.leadStatus || 'New'}</span></td>
-            <td className="px-4 py-3"><Link to={`/leads/${lead._id}`} className="rounded-lg border border-sky-200 px-3 py-2 font-semibold text-sky-700 hover:bg-sky-50">Open</Link></td>
+            <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
+              <Link to={`/client-leads/quick/list/${lead._id}`} className="rounded-lg border border-sky-200 px-3 py-2 font-semibold text-sky-700 hover:bg-sky-50">Open</Link>
+              <Link to={`/client-leads/quick/list/${lead._id}?tab=file-notes`} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50">File Notes</Link>
+              <Link to={`/client-leads/quick/list/${lead._id}?tab=follow-up`} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50">Follow-up</Link>
+            </div></td>
           </tr>)}</tbody>
         </table></div>
         <PaginationControls page={page} pageCount={pageCount} totalItems={totalItems} firstItem={firstItem} lastItem={lastItem} onPageChange={setPage} />

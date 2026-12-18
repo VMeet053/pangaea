@@ -62,7 +62,7 @@ export default function QuickClientLead() {
     setSaving(true);
     try {
       const { data } = await axios.post('/api/leads', payload);
-      navigate(`/leads/${data.id}`);
+      navigate(`/client-leads/quick/list/${data.id}`);
     } catch (requestError) {
       const detail = requestError.response?.data?.detail;
       setError(typeof detail === 'string' ? detail : 'The lead could not be saved. Please check the details and try again.');

@@ -309,6 +309,7 @@ export default function LeadDetail() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const isQuickWorkspace = location.pathname.startsWith('/client-leads/quick/list/');
   const requestedModule = searchParams.get('module')?.toLowerCase()
     || (location.pathname.startsWith('/skill-assessment/') ? 'skill_assessment' : '');
   const isTraModuleRoute = location.pathname.startsWith('/tra/');
@@ -355,12 +356,12 @@ export default function LeadDetail() {
     : selectedRelatedService || lead;
   const activeServiceField = key => activeServiceData?.[key] ?? (activeServiceIndex <= 0 ? lead?.[key] : undefined);
   const hasServiceRows = Array.isArray(lead?.services) && lead.services.length > 0;
-  const activeClientInfo = getServiceLeadClientInfo(lead, hasServiceRows ? activeServiceIndex : -1);
+  const activeClientInfo = getServiceLeadClientInfo(lead, hasServiceRows && !isQuickWorkspace ? activeServiceIndex : -1);
   const activeClientField = key => activeClientInfo?.[key];
   const manualAgreementFlow = requiresManualAgreementSignatures(activeClientInfo);
   const clientInfoEditParams = new URLSearchParams();
   if (editModule !== 'leads') clientInfoEditParams.set('module', editModule);
-  if (activeServiceIndex >= 0 && hasServiceRows) clientInfoEditParams.set('serviceIndex', String(activeServiceIndex));
+  if (!isQuickWorkspace && activeServiceIndex >= 0 && hasServiceRows) clientInfoEditParams.set('serviceIndex', String(activeServiceIndex));
   const clientInfoEditQuery = clientInfoEditParams.size ? `?${clientInfoEditParams.toString()}` : '';
   const showTraWorkspace = legacyTraWorkspace && (selectedRelatedService
     ? isRelatedServiceTra(selectedRelatedService)
@@ -428,7 +429,11 @@ export default function LeadDetail() {
   }, []);
 
   // Navigation tabs
-  const [activeTab, setActiveTab] = useState('client-info');
+  const quickTab = ['client-info', 'file-notes', 'follow-up'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'client-info';
+  const [activeTab, setActiveTab] = useState(isQuickWorkspace ? quickTab : 'client-info');
+  useEffect(() => {
+    if (isQuickWorkspace) setActiveTab(quickTab);
+  }, [isQuickWorkspace, quickTab]);
   const [selectedTraStageCode, setSelectedTraStageCode] = useState('PSA');
   const [traQuick, setTraQuick] = useState({ stage: 'PSA', factor: '0', status: 'Pending', date: '' });
   const [traSaving, setTraSaving] = useState('');
@@ -958,13 +963,14 @@ export default function LeadDetail() {
     setNotes([]);
     setInvoices([]);
     fetchData();
-  }, [id, editModule, activeServiceIndex]);
+  }, [id, editModule, activeServiceIndex, isQuickWorkspace]);
 
   useEffect(() => {
-    loadAssignableUsers();
-  }, [id, editModule]);
+    if (!isQuickWorkspace) loadAssignableUsers();
+  }, [id, editModule, isQuickWorkspace]);
 
   useEffect(() => {
+    if (isQuickWorkspace) return;
     let cancelled = false;
     setDocuments([]);
     loadServiceDocuments(() => !cancelled)
@@ -975,7 +981,7 @@ export default function LeadDetail() {
         }
       });
     return () => { cancelled = true; };
-  }, [id, activeServiceIndex]);
+  }, [id, activeServiceIndex, isQuickWorkspace]);
 
   useEffect(() => {
     if (!lead?._id) return;
@@ -1023,7 +1029,19 @@ export default function LeadDetail() {
     const requestId = ++leadDataRequestRef.current;
     setLoadError('');
     try {
-      const serviceParams = { module: editModule, serviceIndex: activeServiceIndex };
+      const serviceParams = { module: editModule, ...(!isQuickWorkspace ? { serviceIndex: activeServiceIndex } : {}) };
+      if (isQuickWorkspace) {
+        const [leadRes, actRes, notesRes] = await Promise.all([
+          axios.get(`/api/leads/${id}`, { params: { module: editModule } }),
+          axios.get(`/api/activities/lead/${id}`, { params: serviceParams }),
+          axios.get(`/api/leads/${id}/notes`, { params: serviceParams }),
+        ]);
+        if (requestId !== leadDataRequestRef.current) return;
+        setLead(leadRes.data);
+        setActivities(actRes.data || []);
+        setNotes(notesRes.data || []);
+        return;
+      }
       const [leadRes, casesRes, actRes, notesRes, invoicesRes, countriesRes] = await Promise.all([
         axios.get(`/api/leads/${id}`, { params: { module: editModule } }),
         axios.get(`/api/cases/lead/${id}`, { params: { serviceIndex: activeServiceIndex } }).catch(() => ({ data: [] })),
@@ -1241,7 +1259,7 @@ export default function LeadDetail() {
   const saveClientInfo = async payload => {
     const params = new URLSearchParams();
     if (editModule !== 'leads') params.set('module', editModule);
-    const serviceScoped = hasServiceRows && activeServiceIndex >= 0;
+    const serviceScoped = !isQuickWorkspace && hasServiceRows && activeServiceIndex >= 0;
     const endpoint = serviceScoped
       ? `/api/leads/${id}/services/${activeServiceIndex}/client-info`
       : `/api/leads/${id}/client-info`;
@@ -1723,7 +1741,7 @@ export default function LeadDetail() {
     setIsSavingNote(true);
     const fd = new FormData();
     fd.append('body', safeBody);
-    fd.append('serviceIndex', String(activeServiceIndex));
+    if (!isQuickWorkspace) fd.append('serviceIndex', String(activeServiceIndex));
     fd.append('sendToClient', sendToClient);
     fd.append('sendToAssigned', sendToAssigned);
     fd.append('sendToStaff', sendToStaff);
@@ -1749,7 +1767,7 @@ export default function LeadDetail() {
       setSelectedFile(null);
       setShowAddNoteModal(false);
       // Refresh
-      const notesRes = await axios.get(`/api/leads/${id}/notes`, { params: { module: editModule, serviceIndex: activeServiceIndex } });
+      const notesRes = await axios.get(`/api/leads/${id}/notes`, { params: { module: editModule, ...(!isQuickWorkspace ? { serviceIndex: activeServiceIndex } : {}) } });
       setNotes(notesRes.data);
       alert('Note saved successfully!');
     } catch (err) {
@@ -1811,8 +1829,8 @@ export default function LeadDetail() {
 
       {/* ─── Breadcrumb & Top Controls ────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 border-slate-200">
-        <button onClick={() => navigate(isTraModuleRoute ? '/tra' : '/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
-          <ArrowLeft className="w-4 h-4 mr-2" /> {isTraModuleRoute ? 'TRA / TRA CLIENTS' : 'Lead / LEAD LIST'}
+        <button onClick={() => navigate(isQuickWorkspace ? '/client-leads/quick/list' : isTraModuleRoute ? '/tra' : '/leads')} className="flex items-center text-sm font-semibold text-slate-500 hover:text-sky-800 transition-colors">
+          <ArrowLeft className="w-4 h-4 mr-2" /> {isQuickWorkspace ? 'Quick Leads List' : isTraModuleRoute ? 'TRA / TRA CLIENTS' : 'Lead / LEAD LIST'}
         </button>
         {!isTraModuleRoute && <span className="text-xs text-slate-400 font-medium bg-slate-100 py-1.5 px-3 rounded-full">
           Assigned Owner: <strong className="text-slate-700">{lead.ownerName || 'Unassigned'}</strong>
@@ -1831,7 +1849,7 @@ export default function LeadDetail() {
                 {lead.firstName && lead.lastName ? `${lead.firstName} ${lead.lastName}` : lead.fullName}
               </h2>
               <span className="rounded border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-xs font-bold uppercase text-indigo-700">
-                {relatedServiceOptions.length > 1 ? `${relatedServiceOptions.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
+                {isQuickWorkspace ? 'Quick Lead' : relatedServiceOptions.length > 1 ? `${relatedServiceOptions.length} services` : lead.preferredVisa || lead.productLine || 'Visa'}
               </span>
             </div>
 
@@ -1856,7 +1874,7 @@ export default function LeadDetail() {
           </div>
         </div>
 
-        <div className="w-full min-w-0 xl:w-[360px] xl:max-w-[38%] xl:self-center">
+        {!isQuickWorkspace && <div className="w-full min-w-0 xl:w-[360px] xl:max-w-[38%] xl:self-center">
           <select
             aria-label="Select a client service"
             title={selectedRelatedService ? formatRelatedLeadOption(selectedRelatedService) : 'Select a client service'}
@@ -1881,7 +1899,7 @@ export default function LeadDetail() {
               </option>
             ))}
           </select>
-        </div>
+        </div>}
       </div>}
 
       {isTraModuleRoute && showTraWorkspace ? (
@@ -1982,13 +2000,16 @@ export default function LeadDetail() {
           // { id: 'summary', label: 'Summary', icon: Info },
           { id: 'follow-up', label: 'Follow up', icon: Clock },
           // { id: 'visits', label: 'Visits', icon: MapPin }
-        ].map(tab => {
+        ].filter(tab => !isQuickWorkspace || ['client-info', 'file-notes', 'follow-up'].includes(tab.id)).map(tab => {
           const IconComp = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                if (isQuickWorkspace) navigate(`/client-leads/quick/list/${id}?tab=${tab.id}`, { replace: true });
+              }}
               className={`py-3 px-4 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center space-x-1.5 ${isActive
                 ? 'border-purple-600 text-purple-700 bg-purple-50/20'
                 : 'border-transparent text-slate-550 hover:text-slate-800'
@@ -2004,16 +2025,16 @@ export default function LeadDetail() {
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 py-2">
 
 
-          <button
+          {!isQuickWorkspace && <button
             onClick={() => setShowAddServiceDrawer(true)}
             className="w-8 h-8 shrink-0 rounded-lg bg-[#EEEBFF] text-[#6366F1] flex items-center justify-center hover:bg-indigo-100 shadow-sm transition-all"
             title="Add Services"
           >
             <Plus className="w-4 h-4" />
-          </button>
+          </button>}
 
           <button
-            onClick={() => navigate(isTraModuleRoute ? '/tra' : '/leads')}
+            onClick={() => navigate(isQuickWorkspace ? '/client-leads/quick/list' : isTraModuleRoute ? '/tra' : '/leads')}
             className="w-8 h-8 shrink-0 rounded-lg border border-red-100 bg-[#FFF5F5] text-red-500 flex items-center justify-center hover:bg-red-100 shadow-sm transition-all"
             title="Close"
           >
@@ -2723,7 +2744,7 @@ export default function LeadDetail() {
                     className="pl-9 pr-3 py-2 w-full text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
-                <select
+                {!isQuickWorkspace && <select
                   aria-label="Calculator country"
                   title="Calculator country"
                   value={calculatorCountry}
@@ -2732,14 +2753,15 @@ export default function LeadDetail() {
                 >
                   <option value="AUSTRALIA">Australia</option>
                   <option value="CANADA">Canada</option>
-                </select>
-                <button
+                </select>}
+                {(!isQuickWorkspace || hasPermission('leads', 'entry')) && <button
                   onClick={() => setShowAddNoteModal(true)}
                   className="flex items-center justify-center p-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-sm transition-all"
                   title="Add Note"
+                  aria-label="Add File Note"
                 >
                   <Plus className="w-5 h-5" />
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -2759,7 +2781,7 @@ export default function LeadDetail() {
                 </div>
 
                 {/* Card links (Calculators) (Pic 3 style) */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-3xl pt-8">
+                {!isQuickWorkspace && <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-3xl pt-8">
                   {[
                     { id: 'points', label: 'Point Calculator', color: 'bg-orange-50 border-orange-200 text-orange-800' },
                     { id: 'funds', label: 'Fund Summary', color: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
@@ -2773,7 +2795,7 @@ export default function LeadDetail() {
                       + {calc.label}
                     </button>
                   ))}
-                </div>
+                </div>}
 
               </div>
             ) : (
@@ -3539,12 +3561,12 @@ export default function LeadDetail() {
                 <Activity className="w-5 h-5 text-indigo-600" />
                 <h3 className="text-md font-extrabold text-slate-800 tracking-tight">Activity Log</h3>
               </div>
-              <button
+              {(!isQuickWorkspace || hasPermission('leads', 'entry')) && <button
                 onClick={() => setFollowUpModalOpen(true)}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-bold text-xs shadow-sm transition-all"
               >
                 + Add Follow-up
-              </button>
+              </button>}
             </div>
 
             <div className="space-y-2.5">
@@ -4069,7 +4091,7 @@ export default function LeadDetail() {
         isOpen={followUpModalOpen}
         onClose={() => setFollowUpModalOpen(false)}
         leadId={id}
-        serviceIndex={activeServiceIndex}
+        serviceIndex={isQuickWorkspace ? undefined : activeServiceIndex}
         onSuccess={() => fetchData()}
       />
 

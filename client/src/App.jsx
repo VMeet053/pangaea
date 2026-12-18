@@ -86,6 +86,7 @@ function App() {
               <Route path="/client-leads" element={<ClientLeads />} />
               <Route path="/client-leads/quick" element={<QuickClientLead />} />
               <Route path="/client-leads/quick/list" element={<QuickLeadsList />} />
+              <Route path="/client-leads/quick/list/:id" element={<LeadDetail />} />
               <Route path="/client-leads/:submissionId" element={<ClientLeadReview />} />
               <Route path="/passport-expiry" element={<ExpiryPage kind="passport" />} />
               <Route path="/visa-expiry" element={<ExpiryPage kind="visa" />} />

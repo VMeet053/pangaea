@@ -11,6 +11,7 @@ const ROUTE_METADATA = [
   [/^\/client-leads\/?$/, 'Client Leads', 'Create private client intake links and review submitted lead details.'],
   [/^\/client-leads\/quick\/?$/, 'Quick Lead', 'Create a lead with client information.'],
   [/^\/client-leads\/quick\/list\/?$/, 'Quick Leads List', 'Review client leads created with Quick Lead.'],
+  [/^\/client-leads\/quick\/list\/[^/]+\/?$/, 'Quick Lead details', 'Review client information, file notes and follow-ups.'],
   [/^\/client-leads\/[^/]+\/?$/, 'Review client lead', 'Verify a submitted client lead before adding it to Leads.'],
   [/^\/leads\/[^/]+\/edit\/?$/, 'Edit lead', 'Review and update a client lead in the CRM.'],
   [/^\/leads\/[^/]+\/?$/, 'Lead details', 'Review client details, services, documents and follow-up activity.'],
