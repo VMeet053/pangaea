@@ -74,8 +74,6 @@ export default function QuickLeadsList() {
             <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
               <Link to={`/client-leads/quick/list/${lead._id}`} className="rounded-lg border border-sky-200 px-3 py-2 font-semibold text-sky-700 hover:bg-sky-50">Open</Link>
               {hasPermission('leads', 'edit') && <button type="button" onClick={() => transferToAllLeads(lead)} disabled={Boolean(transferringId)} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 px-3 py-2 font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"><ArrowRightLeft size={15} /> {transferringId === lead._id ? 'Transferring' : 'Transfer to All Leads'}</button>}
-              <Link to={`/client-leads/quick/list/${lead._id}?tab=file-notes`} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50">File Notes</Link>
-              <Link to={`/client-leads/quick/list/${lead._id}?tab=follow-up`} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50">Follow-up</Link>
             </div></td>
           </tr>)}</tbody>
         </table></div>
