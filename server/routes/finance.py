@@ -254,7 +254,13 @@ def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
         invoice = None
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    _scoped_lead(invoice.get("leadId"), current_user)
+    try:
+        _scoped_lead(invoice.get("leadId"), current_user)
+    except HTTPException as error:
+        # A CEO can clean up orphan invoices after the linked lead has been
+        # permanently removed. Other users still need the lead scope check.
+        if current_user.get("role") != "CEO" or error.status_code != 404:
+            raise
     invoice_lines = list(db.invoiceLines.find({"invoiceId": invoice["_id"]}))
     payments = list(db.payments.find({"invoiceId": invoice["_id"]}))
     archive_record(
