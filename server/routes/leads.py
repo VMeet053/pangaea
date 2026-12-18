@@ -1506,17 +1506,20 @@ def _module_candidate_query(module: str):
 
 
 @router.get("")
-def get_leads(scope: str = "all", view: str = "full", module: str | None = None, quickOnly: bool = False, current_user=Depends(get_current_user)):
+def get_leads(scope: str = "all", view: str = "full", module: str | None = None, quickOnly: bool = False, excludeQuick: bool = False, current_user=Depends(get_current_user)):
     """Returns leads scoped to the user's role and scope parameter."""
     query = {"$and": [get_lead_scope_query(current_user), {"isDeleted": {"$ne": True}}]}
-    if quickOnly:
-        # Older Quick Leads were saved before the explicit marker was introduced.
-        query["$and"].append({"$or": [
+    # Older Quick Leads were saved before the explicit marker was introduced.
+    quick_lead_query = {"$or": [
             {"isQuickLead": True},
             {"isQuickLead": {"$exists": False}, "source": {"$in": [None, ""]},
              "serviceType": {"$in": [None, ""]}, "preferredVisa": {"$in": [None, ""]},
              "productLine": {"$in": [None, ""]}, "services.0": {"$exists": False}},
-        ]})
+    ]}
+    if quickOnly:
+        query["$and"].append(quick_lead_query)
+    if excludeQuick:
+        query["$and"].append({"$nor": [quick_lead_query]})
     # A CEO retains oversight of a lead after assigning it to another user.
     # Do not hide transferred leads when the CEO happens to be on "My Leads".
     if scope == "my" and current_user.get("role") != "CEO":

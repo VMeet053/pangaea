@@ -293,7 +293,7 @@ export default function Leads() {
     setLoading(true);
     setLeadsError('');
     try {
-      const res = await axios.get('/api/leads', { params: { scope, view: 'summary', ...(traOnly ? { module: 'tra' } : {}) } });
+      const res = await axios.get('/api/leads', { params: { scope, view: 'summary', ...(location.pathname === '/leads' && !traOnly ? { excludeQuick: true } : {}), ...(traOnly ? { module: 'tra' } : {}) } });
       if (!Array.isArray(res.data)) throw new Error('The server returned an invalid leads response.');
       setLeads(res.data);
     } catch (err) {
