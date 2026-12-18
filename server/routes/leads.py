@@ -1505,17 +1505,21 @@ def _module_candidate_query(module: str):
     return None
 
 
+def _quick_lead_query():
+    # Older Quick Leads were saved before the explicit marker was introduced.
+    return {"$or": [
+        {"isQuickLead": True},
+        {"isQuickLead": {"$exists": False}, "source": {"$in": [None, ""]},
+         "serviceType": {"$in": [None, ""]}, "preferredVisa": {"$in": [None, ""]},
+         "productLine": {"$in": [None, ""]}, "services.0": {"$exists": False}},
+    ]}
+
+
 @router.get("")
 def get_leads(scope: str = "all", view: str = "full", module: str | None = None, quickOnly: bool = False, excludeQuick: bool = False, current_user=Depends(get_current_user)):
     """Returns leads scoped to the user's role and scope parameter."""
     query = {"$and": [get_lead_scope_query(current_user), {"isDeleted": {"$ne": True}}]}
-    # Older Quick Leads were saved before the explicit marker was introduced.
-    quick_lead_query = {"$or": [
-            {"isQuickLead": True},
-            {"isQuickLead": {"$exists": False}, "source": {"$in": [None, ""]},
-             "serviceType": {"$in": [None, ""]}, "preferredVisa": {"$in": [None, ""]},
-             "productLine": {"$in": [None, ""]}, "services.0": {"$exists": False}},
-    ]}
+    quick_lead_query = _quick_lead_query()
     if quickOnly:
         query["$and"].append(quick_lead_query)
     if excludeQuick:
@@ -1695,6 +1699,27 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
 
 
 # ─── Get Single Lead ──────────────────────────────────────────────────────────
+
+@router.post("/{lead_id}/promote-quick")
+def promote_quick_lead(lead_id: str, current_user=Depends(get_current_user)):
+    if not ObjectId.is_valid(lead_id):
+        raise HTTPException(status_code=404, detail="Quick Lead not found")
+    query = {"$and": [
+        {"_id": ObjectId(lead_id), "isDeleted": {"$ne": True}},
+        get_lead_scope_query(current_user),
+        _quick_lead_query(),
+    ]}
+    now = datetime.now(timezone.utc)
+    result = db.leads.update_one(query, {"$set": {
+        "isQuickLead": False,
+        "updatedAt": now,
+        "promotedFromQuickAt": now,
+        "promotedFromQuickBy": current_user["_id"],
+    }})
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Quick Lead not found or already transferred")
+    return {"message": "Quick Lead transferred to All Leads", "id": lead_id}
+
 
 @router.get("/{lead_id}")
 def get_lead(lead_id: str, current_user=Depends(get_current_user)):

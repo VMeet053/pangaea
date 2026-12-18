@@ -243,7 +243,7 @@ def required_permissions(request: Request):
         return [("appointments", "list"), ("appointments", "reminder")]
     if path.startswith("/api/leads"):
         action = _method_action(method, path)
-        if path.endswith("/transfer"):
+        if path.endswith("/transfer") or path.endswith("/promote-quick"):
             return [("leads", "edit")]
         if path == "/api/leads" and request.query_params.get("view") == "email-lookup":
             return [("imp_forms", "list")]

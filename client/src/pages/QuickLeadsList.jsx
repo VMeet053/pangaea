@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, List, Plus, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, List, Plus, RefreshCw, Search } from 'lucide-react';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
@@ -12,6 +12,23 @@ export default function QuickLeadsList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [transferringId, setTransferringId] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const transferToAllLeads = async lead => {
+    if (transferringId) return;
+    setTransferringId(lead._id);
+    setError('');
+    setNotice('');
+    try {
+      await axios.post(`/api/leads/${lead._id}/promote-quick`);
+      setNotice(`${lead.fullName || 'Quick Lead'} transferred to All Leads.`);
+      setLeads(previous => previous.filter(item => item._id !== lead._id));
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Could not transfer this Quick Lead. Please try again.');
+    } finally { setTransferringId(''); }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,6 +61,7 @@ export default function QuickLeadsList() {
         <button type="button" onClick={() => setRefresh(value => value + 1)} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
       </div>
       {error && <p role="alert" className="m-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="m-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {loading ? <p className="p-8 text-center text-sm text-slate-500">Loading Quick Leads.</p> : !error && !filtered.length ? <p className="p-8 text-center text-sm text-slate-500">No Quick Leads found.</p> : null}
       {!loading && !error && filtered.length > 0 && <>
         <div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -55,6 +73,7 @@ export default function QuickLeadsList() {
             <td className="px-4 py-3"><span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">{lead.leadStatus || 'New'}</span></td>
             <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
               <Link to={`/client-leads/quick/list/${lead._id}`} className="rounded-lg border border-sky-200 px-3 py-2 font-semibold text-sky-700 hover:bg-sky-50">Open</Link>
+              {hasPermission('leads', 'edit') && <button type="button" onClick={() => transferToAllLeads(lead)} disabled={Boolean(transferringId)} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 px-3 py-2 font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"><ArrowRightLeft size={15} /> {transferringId === lead._id ? 'Transferring' : 'Transfer to All Leads'}</button>}
               <Link to={`/client-leads/quick/list/${lead._id}?tab=file-notes`} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50">File Notes</Link>
               <Link to={`/client-leads/quick/list/${lead._id}?tab=follow-up`} className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50">Follow-up</Link>
             </div></td>
