@@ -490,15 +490,13 @@ export default function Layout() {
                 {leadsExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => {
                   const ChildIcon = child.icon;
                   const quickPath = location.pathname.startsWith('/client-leads/quick');
-                  const quickList = location.pathname.startsWith('/client-leads/quick/list');
                   const childActive = child.path === '/leads'
                     ? location.pathname === '/leads' && !isTraRoute
                     : !quickPath && (location.pathname === child.path || location.pathname.startsWith(`${child.path}/`));
                   return <React.Fragment key={child.path}>
                     <Link to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${childActive ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>
                     {child.path === '/client-leads' && (hasPermission('leads', 'entry') || hasPermission('leads', 'list')) && <div className="ml-3 border-l border-slate-500/40 pl-2">
-                      {hasPermission('leads', 'entry') && <Link to="/client-leads/quick" onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${quickPath && !quickList ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><UserPlus size={16} style={{ flexShrink: 0 }} />Quick Lead</Link>}
-                      {hasPermission('leads', 'list') && <Link to="/client-leads/quick/list" onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${quickList ? 'active' : ''}`} style={{ marginLeft: '0.65rem', padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ClipboardList size={16} style={{ flexShrink: 0 }} />Quick Leads List</Link>}
+                      <Link to={hasPermission('leads', 'entry') ? '/client-leads/quick' : '/client-leads/quick/list'} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${quickPath ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><UserPlus size={16} style={{ flexShrink: 0 }} />Quick Lead</Link>
                     </div>}
                   </React.Fragment>;
                 })}</div>}
