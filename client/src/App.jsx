@@ -22,6 +22,7 @@ const FormReplies = lazy(() => import('./pages/FormReplies'));
 const FormReplyDetail = lazy(() => import('./pages/FormReplyDetail'));
 const ClientLeads = lazy(() => import('./pages/ClientLeads'));
 const QuickClientLead = lazy(() => import('./pages/QuickClientLead'));
+const QuickLeadsList = lazy(() => import('./pages/QuickLeadsList'));
 const ClientLeadReview = lazy(() => import('./pages/ClientLeadReview'));
 const SharedClientLead = lazy(() => import('./pages/SharedClientLead'));
 const SharedClientForm = lazy(() => import('./pages/SharedClientForm'));
@@ -84,6 +85,7 @@ function App() {
               <Route path="/tra/:id" element={<LeadDetail />} />
               <Route path="/client-leads" element={<ClientLeads />} />
               <Route path="/client-leads/quick" element={<QuickClientLead />} />
+              <Route path="/client-leads/quick/list" element={<QuickLeadsList />} />
               <Route path="/client-leads/:submissionId" element={<ClientLeadReview />} />
               <Route path="/passport-expiry" element={<ExpiryPage kind="passport" />} />
               <Route path="/visa-expiry" element={<ExpiryPage kind="visa" />} />

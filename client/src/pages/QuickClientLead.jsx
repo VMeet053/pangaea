@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, LoaderCircle, UserPlus } from 'lucide-react';
+import { ArrowLeft, List, LoaderCircle, UserPlus } from 'lucide-react';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
 
@@ -13,7 +13,7 @@ const initial = {
 };
 
 export default function QuickClientLead() {
-  const { user, accessibleBranches = [], activeBranchId } = useAuth();
+  const { user, accessibleBranches = [], activeBranchId, hasPermission } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState(initial);
   const [branchId, setBranchId] = useState(() => {
@@ -56,7 +56,7 @@ export default function QuickClientLead() {
       ...(email ? { emailAddresses: [{ emailType: 'Personal', emailAddress: email, isPreferred: true }] } : {}),
       ...(hasAddress ? { addresses: [{ ...address, addressType: 'Permanent', isDefault: true }] } : {}),
       branchId, ...(user?._id || user?.id ? { ownerId: String(user._id || user.id) } : {}),
-      leadStatus: 'NEW',
+      leadStatus: 'NEW', isQuickLead: true,
     };
     setError('');
     setSaving(true);
@@ -71,9 +71,10 @@ export default function QuickClientLead() {
 
   return <main className="mx-auto max-w-5xl space-y-5 p-4 sm:p-6">
     <Link to="/client-leads" className="inline-flex items-center gap-2 text-sm font-medium text-sky-700 hover:text-sky-900"><ArrowLeft size={16} /> Client Leads</Link>
-    <header className="flex items-center gap-3">
+    <header className="flex flex-wrap items-center gap-3">
       <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800"><UserPlus size={24} /></span>
       <div><h1 className="text-2xl font-bold text-slate-900">Quick Lead</h1><p className="mt-1 text-sm text-slate-500">Enter client details to create a lead.</p></div>
+      {hasPermission('leads', 'list') && <Link to="/client-leads/quick/list" className="ml-auto inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-white px-4 py-2.5 text-sm font-semibold text-sky-700 hover:bg-sky-50"><List size={17} /> Quick Leads List</Link>}
     </header>
     <form onSubmit={submit} className="space-y-5">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

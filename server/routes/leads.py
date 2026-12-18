@@ -1506,9 +1506,17 @@ def _module_candidate_query(module: str):
 
 
 @router.get("")
-def get_leads(scope: str = "all", view: str = "full", module: str | None = None, current_user=Depends(get_current_user)):
+def get_leads(scope: str = "all", view: str = "full", module: str | None = None, quickOnly: bool = False, current_user=Depends(get_current_user)):
     """Returns leads scoped to the user's role and scope parameter."""
     query = {"$and": [get_lead_scope_query(current_user), {"isDeleted": {"$ne": True}}]}
+    if quickOnly:
+        # Older Quick Leads were saved before the explicit marker was introduced.
+        query["$and"].append({"$or": [
+            {"isQuickLead": True},
+            {"isQuickLead": {"$exists": False}, "source": {"$in": [None, ""]},
+             "serviceType": {"$in": [None, ""]}, "preferredVisa": {"$in": [None, ""]},
+             "productLine": {"$in": [None, ""]}, "services.0": {"$exists": False}},
+        ]})
     # A CEO retains oversight of a lead after assigning it to another user.
     # Do not hide transferred leads when the CEO happens to be on "My Leads".
     if scope == "my" and current_user.get("role") != "CEO":
@@ -1547,7 +1555,7 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         "collegeName college courseName course courseTitle programName institutionName institution providerName qualification "
         "admissionCourse admissionSubCourse admissionStatus admissionServiceType admissionDeletedAt intakeDate campus campusName studyCampus admissionCreatedAt "
         "currentVisaType visaSubclass visaSubClass visaType visa visaExpiryDate traProgress skillAssessmentProgress stage currentStage "
-        "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId"
+        "leadStatus source leadQuality createdAt createdTimeZone branchId ownerId isQuickLead"
     ).split()
     projection = {field: 1 for field in summary_fields} if view == "summary" else None
     if view in {"lookup", "email-lookup"}:
@@ -3515,6 +3523,9 @@ def duplicate_lead(
 
     services.append(new_service)
     updates = {"services": services, "updatedAt": now}
+    if ("isQuickLead" not in lead and not any(lead.get(key) for key in
+            ("source", "serviceType", "preferredVisa", "productLine")) and not lead.get("services")):
+        updates["isQuickLead"] = True
     if requested_type == "TRA":
         updates.update(credentials)
         updates["skillsAssessmentBody"] = req.skillsAssessmentBody

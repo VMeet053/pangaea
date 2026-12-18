@@ -245,6 +245,7 @@ class LeadAddress(BaseModel):
     model_config = {"extra": "ignore"}
 
 class LeadCreate(BaseModel):
+    isQuickLead: bool = False
     fullName: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
