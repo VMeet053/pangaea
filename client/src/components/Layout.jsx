@@ -5,7 +5,7 @@ import { getCurrentFinancialYear, useAuth } from '../lib/AuthContext';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
-  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MessageCircle
+  ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MessageCircle, Sparkles, Search
 } from 'lucide-react';
 import './Layout.css';
 import logo from "../../../public/logo/PP.png"
@@ -48,6 +48,7 @@ export default function Layout() {
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
   const [financeExpanded, setFinanceExpanded] = useState(location.pathname.startsWith('/finance'));
+  const [eligibilityExpanded, setEligibilityExpanded] = useState(location.pathname.startsWith('/eligibility-check'));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [branchSwitcherOpen, setBranchSwitcherOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -98,6 +99,7 @@ export default function Layout() {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
     if (location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads')) setLeadsExpanded(true);
     if (location.pathname.startsWith('/finance')) setFinanceExpanded(true);
+    if (location.pathname.startsWith('/eligibility-check')) setEligibilityExpanded(true);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -347,6 +349,17 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
     },
     {
+      name: 'Eligibility Check',
+      path: '/eligibility-check',
+      icon: ShieldCheck,
+      module: 'eligibility_check',
+      children: [
+        { name: 'AI Eligibility', path: '/eligibility-check/ai', icon: Sparkles },
+        { name: 'Course Finder', path: '/eligibility-check/course-finder', icon: Search },
+      ],
+      roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN'],
+    },
+    {
       name: 'Attendance',
       path: '/attendance',
       icon: Calendar,
@@ -515,6 +528,18 @@ export default function Layout() {
                   <button type="button" aria-label={financeExpanded ? 'Collapse Finance menu' : 'Expand Finance menu'} aria-expanded={financeExpanded} onClick={() => setFinanceExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{financeExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
                 </div>
                 {financeExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => {
+                  const ChildIcon = child.icon;
+                  return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${location.pathname === child.path ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>;
+                })}</div>}
+              </div>;
+            }
+            if (item.name === 'Eligibility Check') {
+              return <div key={item.name}>
+                <div className={`layout-nav-link ${location.pathname.startsWith(item.path) ? 'active' : ''}`} style={{ width: '100%' }}>
+                  <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} />{item.name}</Link>
+                  <button type="button" aria-label={eligibilityExpanded ? 'Collapse Eligibility Check menu' : 'Expand Eligibility Check menu'} aria-expanded={eligibilityExpanded} onClick={() => setEligibilityExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{eligibilityExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
+                </div>
+                {eligibilityExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => {
                   const ChildIcon = child.icon;
                   return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${location.pathname === child.path ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>;
                 })}</div>}

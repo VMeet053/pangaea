@@ -8,7 +8,31 @@ from middleware.auth import get_current_user
 from models.schemas import CollegeCatalogCreate
 
 router = APIRouter(prefix="/api/colleges", tags=["colleges"])
+eligibility_router = APIRouter(prefix="/api/eligibility-check", tags=["eligibility check"])
 COLLEGE_ROLES = {"CEO", "DIRECTOR", "BRANCH_ADMIN", "ADMIN"}
+
+
+@eligibility_router.get("/courses")
+def eligibility_courses(current_user=Depends(get_current_user)):
+    """Read the saved course offerings for eligibility screening and search."""
+    offerings = []
+    for college in db.colleges.find({}, {"collegeName": 1, "city": 1, "courses": 1}).sort("collegeName", 1):
+        for index, course in enumerate(college.get("courses") or []):
+            if not isinstance(course, dict) or not course.get("courseName"):
+                continue
+            offerings.append({
+                "id": f"{college['_id']}:{index}",
+                "collegeName": college.get("collegeName") or "",
+                "courseName": course["courseName"],
+                "campus": course.get("campus") or "",
+                "city": course.get("city") or college.get("city") or "",
+                "currency": course.get("currency") or "",
+                "tuitionFees": course.get("tuitionFees") or "",
+                "materialFees": course.get("materialFees") or "",
+                "scholarshipFees": course.get("scholarshipFees") or "",
+                "durationMonths": course.get("durationMonths") or "",
+            })
+    return offerings
 
 
 def _serialize_college(college):

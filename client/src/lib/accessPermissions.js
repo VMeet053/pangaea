@@ -26,6 +26,7 @@ export const ACCESS_MODULES = [
   { key: 'finance', label: 'Finance', actions: ['entry', 'edit', 'delete', 'list', 'payment'] },
   { key: 'vevo', label: 'Vevo', actions: ['list', 'entry'] },
   { key: 'colleges', label: 'Colleges & Courses', actions: ['entry', 'edit', 'delete', 'list'] },
+  { key: 'eligibility_check', label: 'Eligibility Check', actions: ['list'] },
   { key: 'attendance', label: 'Attendance', actions: ['entry', 'edit', 'list'] },
   { key: 'tasks', label: 'Tasks', actions: ['entry', 'edit', 'delete', 'list', 'reminder'] },
   { key: 'announcements', label: 'Announcements', actions: ['entry', 'edit', 'delete', 'list'] },
@@ -99,6 +100,7 @@ export function pagePermission(pathname, search = '') {
   if (path === '/skill-assessment' || path.startsWith('/skill-assessment/')) return { module: 'skill_assessment', action: 'list' };
   if (path === '/eoi' || path.startsWith('/eoi/')) return { module: 'eoi', action: 'list' };
   if (path === '/finance' || path.startsWith('/finance/')) return { module: 'finance', action: 'list' };
+  if (path === '/eligibility-check' || path.startsWith('/eligibility-check/')) return { module: 'eligibility_check', action: 'list' };
   if (path === '/vevo') return { module: 'vevo', action: 'list' };
   if (path === '/colleges-courses') return { module: 'colleges', action: 'list' };
   if (path === '/attendance') return { module: 'attendance', action: 'list' };
