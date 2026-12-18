@@ -26,6 +26,8 @@ const ROUTE_METADATA = [
   [/^\/passport-expiry\/?$/, 'Passport expiry', 'Review passport expiry records and reminders.'],
   [/^\/visa-expiry\/?$/, 'Visa expiry', 'Review visa expiry records and reminders.'],
   [/^\/finance\/?$/, 'Finance', 'Review CRM finance records and payment activity.'],
+  [/^\/finance\/payment-scheduler\/?$/, 'Payment Scheduler', 'Manage invoice payment schedules.'],
+  [/^\/finance\/refunds\/?$/, 'Refunds', 'Record and review invoice refunds.'],
   [/^\/vevo\/?$/, 'Vevo', 'Dedicated Vevo workspace in the Pangaea Pathways CRM.'],
   [/^\/useful-links\/?$/, 'Useful links', 'Quick access to Australian and Indian government and visa resources.'],
   [/^\/imp-forms\/?$/, 'IMP FORMS', 'Browse important immigration forms.'],

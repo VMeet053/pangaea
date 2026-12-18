@@ -47,6 +47,7 @@ export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
+  const [financeExpanded, setFinanceExpanded] = useState(location.pathname.startsWith('/finance'));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [branchSwitcherOpen, setBranchSwitcherOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -96,6 +97,7 @@ export default function Layout() {
   useEffect(() => {
     if (location.pathname.startsWith('/eoi')) setEoiExpanded(true);
     if (location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads')) setLeadsExpanded(true);
+    if (location.pathname.startsWith('/finance')) setFinanceExpanded(true);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -317,6 +319,10 @@ export default function Layout() {
       path: '/finance',
       icon: FileText,
       module: 'finance',
+      children: [
+        { name: 'Payment Scheduler', path: '/finance/payment-scheduler', icon: CalendarClock },
+        { name: 'Refund', path: '/finance/refunds', icon: History },
+      ],
       roles: ['CEO', 'DIRECTOR'],
     },
     {
@@ -499,6 +505,18 @@ export default function Layout() {
                       <Link to={hasPermission('leads', 'entry') ? '/client-leads/quick' : '/client-leads/quick/list'} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${quickPath ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><UserPlus size={16} style={{ flexShrink: 0 }} />Quick Lead</Link>
                     </>}
                   </React.Fragment>;
+                })}</div>}
+              </div>;
+            }
+            if (item.name === 'Finance') {
+              return <div key={item.name}>
+                <div className={`layout-nav-link ${location.pathname.startsWith('/finance') ? 'active' : ''}`} style={{ width: '100%' }}>
+                  <Link to={item.path} onClick={() => setSidebarOpen(false)} className="flex min-w-0 flex-1 items-center gap-3 text-inherit no-underline"><Icon size={18} style={{ flexShrink: 0 }} />{item.name}</Link>
+                  <button type="button" aria-label={financeExpanded ? 'Collapse Finance menu' : 'Expand Finance menu'} aria-expanded={financeExpanded} onClick={() => setFinanceExpanded(value => !value)} className="rounded p-1 text-inherit hover:bg-white/10">{financeExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>
+                </div>
+                {financeExpanded && <div className="ml-3 mt-1 border-l border-slate-500/40 pl-2">{item.children.map(child => {
+                  const ChildIcon = child.icon;
+                  return <Link key={child.path} to={child.path} onClick={() => setSidebarOpen(false)} className={`layout-nav-link ${location.pathname === child.path ? 'active' : ''}`} style={{ padding: '0.52rem 0.7rem', fontSize: '0.8rem' }}><ChildIcon size={16} style={{ flexShrink: 0 }} />{child.name}</Link>;
                 })}</div>}
               </div>;
             }

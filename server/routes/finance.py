@@ -1,7 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from bson import ObjectId
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from uuid import uuid4
+from pydantic import BaseModel, Field
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
 from models.schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
@@ -11,6 +14,84 @@ from utils.financial_year import apply_financial_year
 from utils.service_scope import service_scoped_query, validate_service_index
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
+
+
+class ScheduledPayment(BaseModel):
+    dueDate: date
+    amount: float = Field(gt=0, allow_inf_nan=False)
+
+
+class PaymentScheduleUpdate(BaseModel):
+    installments: list[ScheduledPayment] = Field(max_length=100)
+
+
+class RefundCreate(BaseModel):
+    amount: float = Field(gt=0, allow_inf_nan=False)
+    date: date
+    reason: str = Field(min_length=1, max_length=1000)
+    reference: str = Field(default="", max_length=200)
+
+
+def _money(value):
+    try:
+        amount = Decimal(str(value))
+        if not amount.is_finite() or amount != amount.quantize(Decimal("0.01")):
+            raise InvalidOperation
+        return amount
+    except (InvalidOperation, ValueError):
+        raise HTTPException(status_code=400, detail="Amounts must have at most two decimal places")
+
+
+def _scoped_invoice(invoice_id, current_user):
+    if not ObjectId.is_valid(invoice_id):
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    _scoped_lead(invoice.get("leadId"), current_user)
+    return invoice
+
+
+@router.put("/invoices/{invoice_id}/payment-schedule")
+def update_payment_schedule(invoice_id: str, schedule: PaymentScheduleUpdate, current_user=Depends(get_current_user)):
+    invoice = _scoped_invoice(invoice_id, current_user)
+    if invoice.get("status") == "VOID":
+        raise HTTPException(status_code=400, detail="A void invoice cannot be scheduled")
+    installments = sorted(schedule.installments, key=lambda item: item.dueDate)
+    total = sum((_money(item.amount) for item in installments), Decimal("0"))
+    invoice_total = Decimal(str(invoice.get("totalAmount") or 0)).quantize(Decimal("0.01"))
+    if installments and total != invoice_total:
+        raise HTTPException(status_code=400, detail="Installments must add up to the invoice total")
+    rows = [{"dueDate": item.dueDate.isoformat(), "amount": item.amount} for item in installments]
+    db.invoices.update_one({"_id": invoice["_id"]}, {"$set": {
+        "paymentSchedule": rows, "updatedAt": datetime.now(timezone.utc),
+    }})
+    return {"paymentSchedule": rows}
+
+
+@router.post("/invoices/{invoice_id}/refunds")
+def record_refund(invoice_id: str, refund: RefundCreate, current_user=Depends(get_current_user)):
+    invoice = _scoped_invoice(invoice_id, current_user)
+    amount = _money(refund.amount)
+    paid = Decimal(str(invoice.get("paidAmount") or 0)).quantize(Decimal("0.01"))
+    if invoice.get("status") == "VOID" or amount > paid:
+        raise HTTPException(status_code=400, detail="Refund cannot exceed the amount paid on an active invoice")
+    if not refund.reason.strip():
+        raise HTTPException(status_code=400, detail="A refund reason is required")
+    remaining = paid - amount
+    total = Decimal(str(invoice.get("totalAmount") or 0)).quantize(Decimal("0.01"))
+    status = "PAID" if remaining >= total else "PARTIAL" if remaining > 0 else "DRAFT"
+    entry = {"id": str(uuid4()), "amount": float(amount), "date": refund.date.isoformat(),
+             "reason": refund.reason.strip(), "reference": refund.reference.strip(),
+             "recordedAt": datetime.now(timezone.utc), "recordedById": str(current_user["_id"]),
+             "recordedByName": current_user.get("name") or current_user.get("email") or ""}
+    result = db.invoices.update_one({"_id": invoice["_id"], "paidAmount": invoice.get("paidAmount", 0), "status": {"$ne": "VOID"}}, {
+        "$set": {"paidAmount": float(remaining), "status": status, "updatedAt": datetime.now(timezone.utc)},
+        "$push": {"refunds": entry},
+    })
+    if not result.matched_count:
+        raise HTTPException(status_code=409, detail="Invoice balance changed. Refresh and try again")
+    return {"refund": entry}
 
 def generate_invoice_number():
     year = datetime.now().year
@@ -150,6 +231,8 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
             })
         if total_gross < invoice.get("paidAmount", 0):
             raise HTTPException(status_code=400, detail="Invoice total cannot be below the recorded payment")
+        if invoice.get("paymentSchedule") and _money(round(total_gross, 2)) != _money(round(invoice.get("totalAmount") or 0, 2)):
+            raise HTTPException(status_code=400, detail="Clear the payment schedule before changing the invoice total")
         db.invoiceLines.delete_many({"invoiceId": invoice["_id"]})
         for index, line in enumerate(replacement_lines):
             line.update({"invoiceId": invoice["_id"], "sortOrder": index})
@@ -201,10 +284,14 @@ def get_all_invoices(current_user = Depends(get_current_user)):
     invoice_query = apply_financial_year(invoice_query, current_user, "createdAt")
     cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
     invs = []
+    leads_by_id = {}
     for inv in cursor:
+        lead_id = inv.get("leadId")
+        if lead_id not in leads_by_id:
+            leads_by_id[lead_id] = db.leads.find_one({"_id": lead_id}, {"fullName": 1, "firstName": 1, "lastName": 1, "branchId": 1, "country": 1}) or {}
+        lead = leads_by_id[lead_id]
         issuer_country = inv.get("issuerCountry")
         if not issuer_country:
-            lead = db.leads.find_one({"_id": inv.get("leadId")})
             issuer_country = _issuer_country_for_lead(lead)
         if not is_global:
             if _country_key(issuer_country) != user_country:
@@ -212,6 +299,7 @@ def get_all_invoices(current_user = Depends(get_current_user)):
             if expected_currency and str(inv.get("currency", "")).strip().upper() != expected_currency:
                 continue
         inv["issuerCountry"] = issuer_country
+        inv["clientName"] = lead.get("fullName") or " ".join(filter(None, (lead.get("firstName"), lead.get("lastName")))) or "Unknown client"
         invs.append(_serialise_invoice(inv))
     return invs
 

@@ -12,6 +12,7 @@ const NewLead = lazy(() => import('./pages/NewLead'));
 const LeadDetail = lazy(() => import('./pages/LeadDetail'));
 const EditLead = lazy(() => import('./pages/EditLead'));
 const Finance = lazy(() => import('./pages/Finance'));
+const FinanceRecords = lazy(() => import('./pages/FinanceRecords'));
 const Vevo = lazy(() => import('./pages/Vevo'));
 const UsefulLinks = lazy(() => import('./pages/UsefulLinks'));
 const ImpForms = lazy(() => import('./pages/ImpForms'));
@@ -115,6 +116,8 @@ function App() {
               <Route path="/announcements" element={<Announcements />} />
               <Route path="/executive" element={<Executive />} />
               <Route path="/appointments" element={<Appointments />} />
+              <Route path="/finance/payment-scheduler" element={<FinanceRecords kind="schedule" />} />
+              <Route path="/finance/refunds" element={<FinanceRecords kind="refund" />} />
 
               {/* CEO + Director only */}
               <Route element={<ProtectedRoute roles={['CEO', 'DIRECTOR']} />}>

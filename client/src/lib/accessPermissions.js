@@ -98,7 +98,7 @@ export function pagePermission(pathname, search = '') {
   if (path === '/visa-expiry') return { module: 'visa_expiry', action: 'list' };
   if (path === '/skill-assessment' || path.startsWith('/skill-assessment/')) return { module: 'skill_assessment', action: 'list' };
   if (path === '/eoi' || path.startsWith('/eoi/')) return { module: 'eoi', action: 'list' };
-  if (path === '/finance') return { module: 'finance', action: 'list' };
+  if (path === '/finance' || path.startsWith('/finance/')) return { module: 'finance', action: 'list' };
   if (path === '/vevo') return { module: 'vevo', action: 'list' };
   if (path === '/colleges-courses') return { module: 'colleges', action: 'list' };
   if (path === '/attendance') return { module: 'attendance', action: 'list' };

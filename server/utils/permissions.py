@@ -241,6 +241,8 @@ def required_permissions(request: Request):
         return [("agreements", _method_action(method, path))]
     if path == "/api/appointments/me":
         return [("appointments", "list"), ("appointments", "reminder")]
+    if path.startswith("/api/finance/invoices/") and path.endswith("/refunds") and method == "POST":
+        return [("finance", "payment")]
     if path.startswith("/api/leads"):
         action = _method_action(method, path)
         if path.endswith("/transfer") or path.endswith("/promote-quick"):
