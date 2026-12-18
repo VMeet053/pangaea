@@ -9,6 +9,7 @@ const ROUTE_METADATA = [
   [/^\/chat\/?$/, 'Chat', 'Chat privately with CRM staff and share files.'],
   [/^\/leads\/new\/?$/, 'Create lead', 'Add a client lead to the Pangaea Pathways CRM.'],
   [/^\/client-leads\/?$/, 'Client Leads', 'Create private client intake links and review submitted lead details.'],
+  [/^\/client-leads\/quick\/?$/, 'Quick Lead', 'Create a lead with client information.'],
   [/^\/client-leads\/[^/]+\/?$/, 'Review client lead', 'Verify a submitted client lead before adding it to Leads.'],
   [/^\/leads\/[^/]+\/edit\/?$/, 'Edit lead', 'Review and update a client lead in the CRM.'],
   [/^\/leads\/[^/]+\/?$/, 'Lead details', 'Review client details, services, documents and follow-up activity.'],

@@ -3454,7 +3454,7 @@ def duplicate_lead(
 
     now = datetime.now(timezone.utc)
     services = [dict(service) for service in (lead.get("services") or []) if isinstance(service, dict)]
-    if not services:
+    if not services and any(lead.get(key) for key in ("serviceType", "productLine", "preferredVisa", "skillsAssessmentBody")):
         original_service = {
             "productLine": lead.get("productLine") or "",
             "assignTo": str(lead.get("ownerId") or ""),

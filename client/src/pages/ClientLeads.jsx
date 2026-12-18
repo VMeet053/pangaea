@@ -90,6 +90,7 @@ export default function ClientLeads() {
       <header className="flex flex-wrap items-center gap-3">
         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800"><FileText size={24} aria-hidden="true" /></span>
         <div><h1 className="text-2xl font-bold text-slate-900">Client Leads</h1><p className="mt-1 text-sm text-slate-500">Share a secure intake form, review the client’s details and documents, then accept verified details into Leads.</p></div>
+        {hasPermission('leads', 'entry') && <Link to="/client-leads/quick" className="ml-auto inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-800"><FilePlus2 size={17} /> Quick Lead</Link>}
       </header>
 
       {canCreateLink && <section className="rounded-2xl border border-sky-200 bg-white p-5 shadow-sm sm:p-6">

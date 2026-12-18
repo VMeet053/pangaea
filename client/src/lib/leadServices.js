@@ -64,6 +64,7 @@ export const getLeadServiceLabel = lead => {
   const labels = services.map((service, index) => formatServiceLabel(service, index === 0 ? lead : {})).filter(Boolean);
   if (!labels.length) {
     if (isTraLead(lead)) return formatServiceLabel({ serviceType: 'TRA' }, lead);
+    if (!lead?.serviceType && !lead?.preferredVisa && !lead?.productLine && !lead?.skillsAssessmentBody && !lead?.assessmentBody && !lead?.mainAssessment) return 'No service added';
     return formatServiceLabel(lead, lead);
   }
   const uniqueLabels = [...new Set(labels)];
