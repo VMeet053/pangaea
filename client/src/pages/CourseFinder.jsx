@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
-import { countryName } from '../data/eligibilityLocations';
+import { countryName, eligibilityLocations } from '../data/eligibilityLocations';
 
 const field = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900';
 const number = value => value === '' || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -12,7 +12,10 @@ export default function CourseFinder({ courses }) {
     const reset = name === 'country' ? { college: '', course: '', city: '' } : name === 'college' ? { course: '', city: '' } : name === 'course' ? { city: '' } : {};
     setProfile(current => ({ ...current, [name]: value, ...reset }));
   };
-  const countries = [...new Set(courses.map(course => countryName(course.country)).filter(Boolean))].sort();
+  const countries = [...new Set([
+    ...Object.keys(eligibilityLocations),
+    ...courses.map(course => countryName(course.country)),
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const countryCourses = courses.filter(course => profile.country && countryName(course.country) === profile.country);
   const colleges = [...new Set(countryCourses.map(course => course.collegeName).filter(Boolean))].sort();
   const collegeCourses = countryCourses.filter(course => profile.college && course.collegeName === profile.college);
