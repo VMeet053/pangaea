@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { countryName } from '../data/eligibilityLocations';
+import { countryName, eligibilityLocations } from '../data/eligibilityLocations';
 
 const field = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900';
 const initial = { country: '', city: '', course: '', budget: '', currency: 'AUD', ielts: '', marks: '' };
@@ -50,8 +50,16 @@ function recommend(courses, profile) {
 export default function EligibilityProfile({ courses }) {
   const [profile, setProfile] = useState(initial);
   const [submitted, setSubmitted] = useState(null);
-  const countries = useMemo(() => [...new Set(courses.map(course => countryName(course.country)).filter(Boolean))].sort(), [courses]);
-  const cities = useMemo(() => [...new Set(courses.filter(course => countryName(course.country) === profile.country && profile.country).map(course => String(course.city || '').trim()).filter(Boolean))].sort(), [courses, profile.country]);
+  const countries = useMemo(() => [...new Set([
+    ...Object.keys(eligibilityLocations),
+    ...courses.map(course => countryName(course.country)),
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b)), [courses]);
+  const cities = useMemo(() => [...new Set([
+    ...(eligibilityLocations[profile.country] || []),
+    ...courses
+      .filter(course => countryName(course.country) === profile.country)
+      .map(course => String(course.city || '').trim()),
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b)), [courses, profile.country]);
   const results = useMemo(() => submitted ? recommend(courses, submitted) : [], [courses, submitted]);
   const update = event => {
     const { name, value } = event.target;
