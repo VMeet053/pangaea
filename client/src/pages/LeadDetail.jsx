@@ -869,6 +869,7 @@ export default function LeadDetail() {
       }
       if (checkRes.data?.relatedLeads?.length > 0) {
         setDuplicateLeads(checkRes.data.relatedLeads);
+        setShowAddServiceDrawer(false);
         setShowDuplicateModal(true);
       } else {
         await executeDuplication();
@@ -4438,7 +4439,7 @@ export default function LeadDetail() {
             <div className="px-6 py-4 bg-[#F3EEFD] border-b border-[#E9E1F9] flex justify-between items-center">
               <h3 className="text-base font-bold text-slate-800 tracking-tight">Add service to this lead</h3>
               <button
-                onClick={() => setShowDuplicateModal(false)}
+                onClick={() => { setShowDuplicateModal(false); setShowAddServiceDrawer(true); }}
                 className="p-1 rounded-full text-slate-450 hover:text-slate-600 hover:bg-slate-200 transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -4498,7 +4499,7 @@ export default function LeadDetail() {
                 Add to this lead
               </button>
               <button
-                onClick={() => setShowDuplicateModal(false)}
+                onClick={() => { setShowDuplicateModal(false); setShowAddServiceDrawer(true); }}
                 className="inline-flex items-center px-6 py-2 border border-red-200 bg-white hover:bg-red-50 text-red-500 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4 mr-2" />
