@@ -58,14 +58,16 @@ export default function Finance() {
     totals[currency] = (totals[currency] || 0) + valueFor(invoice);
     return totals;
   }, {});
-  const totalInvoiced = summarize(invoice => Number(invoice.totalAmount || 0));
+  const invoiceRefundTotal = invoice => (invoice.refunds || []).reduce((total, refund) => total + Math.max(0, Number(refund.amount || 0)), 0);
+  const adjustedInvoiceTotal = invoice => Math.max(0, Number(invoice.totalAmount || 0) - invoiceRefundTotal(invoice));
+  const totalInvoiced = summarize(adjustedInvoiceTotal);
   const totalPaid = { ...summarize(invoice => Number(invoice.paidAmount || 0)) };
   filteredLeadPayments.forEach(payment => {
     const currency = String(payment.currency || 'AUD').toUpperCase();
     totalPaid[currency] = (totalPaid[currency] || 0) + Number(payment.netAmount || 0);
   });
-  const totalPending = summarize(invoice => Math.max(0, Number(invoice.totalAmount || 0) - Number(invoice.paidAmount || 0)));
-  const pendingInvoiceCount = activeInvoices.filter(invoice => Number(invoice.totalAmount || 0) > Number(invoice.paidAmount || 0)).length;
+  const totalPending = summarize(invoice => Math.max(0, adjustedInvoiceTotal(invoice) - Number(invoice.paidAmount || 0)));
+  const pendingInvoiceCount = activeInvoices.filter(invoice => adjustedInvoiceTotal(invoice) > Number(invoice.paidAmount || 0)).length;
   const formatAmount = (currency, amount) => `${currency} ${Number(amount || 0).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const amountLines = totals => {
     const entries = Object.entries(totals);
@@ -135,7 +137,7 @@ export default function Finance() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold text-pangaea-deep">Finance Hub</h2>
-          <p className="mt-1 text-sm text-slate-500">Invoice totals and outstanding balances by country.</p>
+          <p className="mt-1 text-sm text-slate-500">Invoice totals reflect refunds; refunds do not add to the pending balance.</p>
         </div>
         <label className="block w-full text-sm font-medium text-slate-700 sm:w-64">
           Country
@@ -175,7 +177,7 @@ export default function Finance() {
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Invoice / payment</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Date</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Gross Amount</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Invoice Total</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Paid</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Status</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Action</th>
@@ -198,7 +200,7 @@ export default function Finance() {
                       {new Date(record.createdAt).toLocaleDateString()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                      {record.currency} {Number(record.totalAmount || 0).toFixed(2)}
+                      {record.currency} {adjustedInvoiceTotal(record).toFixed(2)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
                       {record.currency} {Number(record.paidAmount || 0).toFixed(2)}
