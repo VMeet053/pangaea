@@ -42,6 +42,14 @@ function moneyNumber(value) {
   return Number.isFinite(amount) ? amount : 0;
 }
 
+function paymentRefundAmount(payment) {
+  return (Array.isArray(payment?.refunds) ? payment.refunds : []).reduce((total, refund) => total + moneyNumber(refund?.amount), 0);
+}
+
+function paymentNetAmount(payment) {
+  return Math.max(0, moneyNumber(payment?.amount) - paymentRefundAmount(payment));
+}
+
 function formatMoney(value, currency) {
   return new Intl.NumberFormat('en-AU', { style: 'currency', currency, minimumFractionDigits: 2 }).format(Number(value || 0));
 }
@@ -194,8 +202,8 @@ export default function AdmissionDetail() {
   const collegeTotal = Math.max(0, feeTotal - info.scholarship);
   const flyVisaNet = info.flyVisaNetFees || Math.max(0, collegeTotal - info.discount);
   const collegeNet = info.collegeNetFees || collegeTotal;
-  const flyVisaPaid = payments.filter(item => item.feeGroup === 'Fly Visa').reduce((total, item) => total + moneyNumber(item.amount), 0);
-  const collegePaid = payments.filter(item => item.feeGroup === 'College').reduce((total, item) => total + moneyNumber(item.amount), 0);
+  const flyVisaPaid = payments.filter(item => item.feeGroup === 'Fly Visa').reduce((total, item) => total + paymentNetAmount(item), 0);
+  const collegePaid = payments.filter(item => item.feeGroup === 'College').reduce((total, item) => total + paymentNetAmount(item), 0);
   const commission = flyVisaPaid - collegePaid;
   const paymentProgress = flyVisaNet > 0 ? Math.min(100, Math.round((flyVisaPaid / flyVisaNet) * 100)) : 0;
 
@@ -309,10 +317,10 @@ export default function AdmissionDetail() {
 
   const paymentTable = feeGroup => {
     const rows = payments.filter(item => item.feeGroup === feeGroup).slice().sort((a, b) => String(b.paymentDate || '').localeCompare(String(a.paymentDate || '')));
-    const total = rows.reduce((sum, item) => sum + moneyNumber(item.amount), 0);
+    const total = rows.reduce((sum, item) => sum + paymentNetAmount(item), 0);
     return <section key={feeGroup} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3"><div><h3 className="font-semibold text-slate-900">{feeGroup === 'College' ? info.college || 'College' : displayFeeGroup(feeGroup)} fee payments</h3><p className="text-xs text-slate-500">Total: {formatMoney(total, currency)}</p></div>{hasPermission('admissions', 'payment') && <button type="button" onClick={() => openPayment(feeGroup)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-900"><Plus size={14} />Add payment</button>}</header>
-      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Type</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Method</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">By</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(payment => <tr key={payment.id || payment._id}><td className="px-4 py-3"><span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-900">{payment.paymentType}</span></td><td className="px-4 py-3">{formatDate(payment.paymentDate)}</td><td className="px-4 py-3">{payment.method}</td><td className="px-4 py-3 font-semibold">{formatMoney(payment.amount, currency)}</td><td className="px-4 py-3 text-slate-600">{payment.paidBy || '—'}</td><td className="px-4 py-3"><div className="flex justify-end gap-3">{hasPermission('admissions', 'payment') && <button type="button" onClick={() => openPayment(feeGroup, payment)} className="text-xs font-semibold text-sky-700 hover:underline">Edit</button>}{hasPermission('admissions', 'delete') && <button type="button" aria-label="Delete payment" onClick={() => removePayment(payment)} className="text-red-600 hover:text-red-800"><Trash2 size={15} /></button>}</div></td></tr>) : <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">No payments recorded yet.</td></tr>}</tbody></table></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Type</th><th className="px-4 py-3">Date</th><th className="px-4 py-3">Method</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">By</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(payment => <tr key={payment.id || payment._id}><td className="px-4 py-3"><span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs text-emerald-900">{payment.paymentType}</span></td><td className="px-4 py-3">{formatDate(payment.paymentDate)}</td><td className="px-4 py-3">{payment.method}</td><td className="px-4 py-3 font-semibold">{formatMoney(paymentNetAmount(payment), currency)}{paymentRefundAmount(payment) > 0 && <span className="mt-1 block text-xs font-normal text-rose-700">Refunded {formatMoney(paymentRefundAmount(payment), currency)}</span>}</td><td className="px-4 py-3 text-slate-600">{payment.paidBy || '-'}</td><td className="px-4 py-3"><div className="flex justify-end gap-3">{hasPermission('admissions', 'payment') && <button type="button" onClick={() => openPayment(feeGroup, payment)} className="text-xs font-semibold text-sky-700 hover:underline">Edit</button>}{hasPermission('admissions', 'delete') && <button type="button" aria-label="Delete payment" onClick={() => removePayment(payment)} className="text-red-600 hover:text-red-800"><Trash2 size={15} /></button>}</div></td></tr>) : <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">No payments recorded yet.</td></tr>}</tbody></table></div>
     </section>;
   };
 

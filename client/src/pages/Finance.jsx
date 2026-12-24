@@ -23,6 +23,7 @@ const invoiceCountry = invoice => CURRENCY_COUNTRIES[String(invoice.currency || 
 
 export default function Finance() {
   const [invoices, setInvoices] = useState([]);
+  const [leadPayments, setLeadPayments] = useState([]);
   const [branchCountries, setBranchCountries] = useState([]);
   const [selectedCountry, setSelectedCountry] = useState('');
   const [loading, setLoading] = useState(true);
@@ -33,7 +34,7 @@ export default function Finance() {
   const isCEO = user?.role === 'CEO';
   const canDeleteInvoices = isCEO || Boolean(user?.accessRoleId && hasPermission('finance', 'delete'));
   const countriesByKey = new Map();
-  [...branchCountries, ...invoices.map(invoiceCountry)]
+  [...branchCountries, ...invoices.map(invoiceCountry), ...leadPayments.map(payment => payment.country)]
     .map(countryLabel)
     .filter(Boolean)
     .forEach(country => {
@@ -43,7 +44,14 @@ export default function Finance() {
   const filteredInvoices = selectedCountry
     ? invoices.filter(invoice => countryKey(invoiceCountry(invoice)) === countryKey(selectedCountry))
     : invoices;
-  const pagination = useClientPagination(filteredInvoices, 10, selectedCountry);
+  const filteredLeadPayments = selectedCountry
+    ? leadPayments.filter(payment => countryKey(payment.country) === countryKey(selectedCountry))
+    : leadPayments;
+  const displayRows = [
+    ...filteredInvoices.map(invoice => ({ type: 'invoice', record: invoice, date: invoice.createdAt })),
+    ...filteredLeadPayments.map(payment => ({ type: 'lead-payment', record: payment, date: payment.paymentDate })),
+  ].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const pagination = useClientPagination(displayRows, 10, selectedCountry);
   const activeInvoices = filteredInvoices.filter(invoice => invoice.status !== 'VOID');
   const summarize = valueFor => activeInvoices.reduce((totals, invoice) => {
     const currency = String(invoice.currency || 'AUD').toUpperCase();
@@ -51,7 +59,11 @@ export default function Finance() {
     return totals;
   }, {});
   const totalInvoiced = summarize(invoice => Number(invoice.totalAmount || 0));
-  const totalPaid = summarize(invoice => Number(invoice.paidAmount || 0));
+  const totalPaid = { ...summarize(invoice => Number(invoice.paidAmount || 0)) };
+  filteredLeadPayments.forEach(payment => {
+    const currency = String(payment.currency || 'AUD').toUpperCase();
+    totalPaid[currency] = (totalPaid[currency] || 0) + Number(payment.netAmount || 0);
+  });
   const totalPending = summarize(invoice => Math.max(0, Number(invoice.totalAmount || 0) - Number(invoice.paidAmount || 0)));
   const pendingInvoiceCount = activeInvoices.filter(invoice => Number(invoice.totalAmount || 0) > Number(invoice.paidAmount || 0)).length;
   const formatAmount = (currency, amount) => `${currency} ${Number(amount || 0).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -83,8 +95,12 @@ export default function Finance() {
   useEffect(() => {
     const fetchInvoices = async () => {
       try {
-        const res = await axios.get('/api/finance/invoices');
-        setInvoices(res.data);
+        const [invoiceResponse, paymentResponse] = await Promise.all([
+          axios.get('/api/finance/invoices'),
+          axios.get('/api/finance/lead-payments'),
+        ]);
+        setInvoices(Array.isArray(invoiceResponse.data) ? invoiceResponse.data : []);
+        setLeadPayments(Array.isArray(paymentResponse.data) ? paymentResponse.data : []);
       } catch (err) {
         console.error(err);
         setError(err.response?.data?.detail || 'Could not load invoices. Please refresh and try again.');
@@ -128,7 +144,7 @@ export default function Finance() {
             {countries.map(country => <option key={country} value={country}>{country}</option>)}
           </select>
           <span aria-live="polite" className="mt-1 block text-xs font-normal text-slate-500">
-            {selectedCountry || 'All countries'} · {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}
+            {selectedCountry || 'All countries'} · {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'} · {filteredLeadPayments.length} lead payment{filteredLeadPayments.length === 1 ? '' : 's'}
           </span>
         </label>
       </div>
@@ -142,7 +158,7 @@ export default function Finance() {
         <article className="rounded-xl border border-emerald-100 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-3"><span className="rounded-lg bg-emerald-50 p-2 text-emerald-700"><CircleDollarSign className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Total Paid</h3></div>
           <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPaid)}</div>
-          <p className="mt-2 text-xs text-slate-500">Payments received</p>
+          <p className="mt-2 text-xs text-slate-500">Invoice and lead payments, less recorded refunds</p>
         </article>
         <article className="rounded-xl border border-amber-100 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-1">
           <div className="flex items-center gap-3"><span className="rounded-lg bg-amber-50 p-2 text-amber-700"><Clock3 className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Pending Balance</h3></div>
@@ -157,7 +173,7 @@ export default function Finance() {
           <table className="min-w-full divide-y divide-sky-100">
             <thead className="bg-sky-50/80">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Invoice No.</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Invoice / payment</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Date</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Gross Amount</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-sky-900 uppercase tracking-wider">Paid</th>
@@ -170,36 +186,48 @@ export default function Finance() {
                 <tr><td colSpan="6" className="px-6 py-4 text-center text-slate-500">Loading invoices...</td></tr>
               ) : error ? (
                 <tr><td colSpan="6" role="alert" className="px-6 py-4 text-center text-red-600">{error}</td></tr>
-              ) : filteredInvoices.length === 0 ? (
-                <tr><td colSpan="6" className="px-6 py-4 text-center text-slate-500">{selectedCountry ? `No invoices found for ${selectedCountry}.` : 'No invoices found.'}</td></tr>
+              ) : displayRows.length === 0 ? (
+                <tr><td colSpan="6" className="px-6 py-4 text-center text-slate-500">{selectedCountry ? `No finance records found for ${selectedCountry}.` : 'No invoices or lead payments found.'}</td></tr>
               ) : (
-                pagination.pageItems.map(inv => (
-                  <tr key={inv._id} tabIndex={0} aria-label={"Open invoice " + inv.number} onClick={() => openInvoice(inv._id)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openInvoice(inv._id); } }} className="hover:bg-sky-50 focus:bg-sky-50 cursor-pointer transition-colors">
+                pagination.pageItems.map(({ type, record }) => type === 'invoice' ? (
+                  <tr key={`invoice-${record._id}`} tabIndex={0} aria-label={"Open invoice " + record.number} onClick={() => openInvoice(record._id)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openInvoice(record._id); } }} className="hover:bg-sky-50 focus:bg-sky-50 cursor-pointer transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-sky-700">
-                      <a href={invoiceUrl(inv._id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{inv.number}</a>
+                      <a href={invoiceUrl(record._id)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{record.number}</a>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
-                      {new Date(inv.createdAt).toLocaleDateString()}
+                      {new Date(record.createdAt).toLocaleDateString()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                      {inv.currency} {Number(inv.totalAmount || 0).toFixed(2)}
+                      {record.currency} {Number(record.totalAmount || 0).toFixed(2)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                      {inv.currency} {(inv.paidAmount || 0).toFixed(2)}
+                      {record.currency} {Number(record.paidAmount || 0).toFixed(2)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${getStatusColor(inv.status)}`}>
-                        {inv.status}
+                      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${getStatusColor(record.status)}`}>
+                        {record.status}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
                       <div className="flex items-center gap-3">
-                      <a onClick={e => e.stopPropagation()} href={invoiceUrl(inv._id)} target="_blank" rel="noreferrer" className="text-sky-600 hover:text-sky-800 flex items-center">
+                      <a onClick={e => e.stopPropagation()} href={invoiceUrl(record._id)} target="_blank" rel="noreferrer" className="text-sky-600 hover:text-sky-800 flex items-center">
                         <Download className="w-4 h-4 mr-1"/> PDF
                       </a>
-                      {canDeleteInvoices && <button type="button" onClick={event => handleDeleteInvoice(inv, event)} disabled={Boolean(deletingInvoiceId)} title="Move invoice and any recorded payments to Trash" className="inline-flex items-center text-red-600 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="mr-1 h-4 w-4" />{deletingInvoiceId === inv._id ? 'Moving…' : 'Move to Trash'}</button>}
+                      {canDeleteInvoices && <button type="button" onClick={event => handleDeleteInvoice(record, event)} disabled={Boolean(deletingInvoiceId)} title="Move invoice and any recorded payments to Trash" className="inline-flex items-center text-red-600 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="mr-1 h-4 w-4" />{deletingInvoiceId === record._id ? 'Moving…' : 'Move to Trash'}</button>}
                       </div>
                     </td>
+                  </tr>
+                ) : (
+                  <tr key={`lead-payment-${record.leadId}-${record.serviceIndex}-${record._id}`} className="hover:bg-emerald-50/50">
+                    <td className="px-6 py-4 text-sm font-medium text-slate-800">
+                      <span>Lead payment · {record.clientName}</span>
+                      <span className="mt-1 block text-xs font-normal text-slate-500">{record.courseName} · {record.feeGroup} · {record.paymentType}</span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">{record.paymentDate || '—'}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">{record.currency} {Number(record.amount || 0).toFixed(2)}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">{record.currency} {Number(record.netAmount || 0).toFixed(2)}</td>
+                    <td className="px-6 py-4 whitespace-nowrap"><span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${record.refundedAmount > 0 ? record.netAmount > 0 ? 'bg-yellow-100 text-yellow-800' : 'bg-slate-100 text-slate-700' : 'bg-green-100 text-green-800'}`}>{record.refundedAmount > 0 ? record.netAmount > 0 ? 'PARTIAL' : 'REFUNDED' : 'PAID'}</span></td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">Lead payment</td>
                   </tr>
                 ))
               )}

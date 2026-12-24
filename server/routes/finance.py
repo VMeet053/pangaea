@@ -133,6 +133,89 @@ def _country_key(country):
     return {"au": "australia", "aus": "australia", "in": "india"}.get(value, value)
 
 
+def _admission_services_for_finance(lead):
+    services = [service for service in (lead or {}).get("services", []) if isinstance(service, dict)]
+    admission_services = [
+        (index, service)
+        for index, service in enumerate(services)
+        if str(service.get("serviceType") or "").strip().casefold() == "admission" or service.get("admissionCourse")
+    ]
+    if admission_services:
+        return admission_services
+
+    is_legacy_admission = (
+        str((lead or {}).get("serviceType") or "").strip().casefold() == "admission"
+        or (lead or {}).get("admissionCourse")
+        or isinstance((lead or {}).get("admissionDetails"), dict)
+    )
+    if is_legacy_admission and not (lead or {}).get("admissionDeletedAt"):
+        service = (lead or {}).get("admissionDetails") if isinstance((lead or {}).get("admissionDetails"), dict) else lead
+        if not service.get("admissionDeletedAt"):
+            return [(-1, service)]
+    return []
+
+
+def _payment_in_selected_financial_year(payment, current_user):
+    financial_year = str(current_user.get("financialYear") or "").strip()
+    parts = financial_year.split("-")
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        return True
+    start_year = int(parts[0])
+    if start_year < 2000 or start_year > 2100 or int(parts[1]) != (start_year + 1) % 100:
+        return True
+    payment_value = payment.get("paymentDate") or payment.get("createdAt")
+    if isinstance(payment_value, datetime):
+        payment_day = payment_value.date()
+    else:
+        try:
+            payment_day = date.fromisoformat(str(payment_value or "")[:10])
+        except ValueError:
+            return False
+    return date(start_year, 7, 1) <= payment_day < date(start_year + 1, 7, 1)
+
+
+def _admission_payment_currency(lead, service):
+    currency = str(service.get("paymentCurrency") or service.get("currency") or (lead or {}).get("paymentCurrency") or (lead or {}).get("currency") or "").strip().upper()
+    if currency:
+        return currency
+    admission_country = service.get("admissionCountry") or (lead or {}).get("admissionCountry") or (lead or {}).get("targetCountryPrimary")
+    if _country_key(admission_country) == "india":
+        return "INR"
+    return "AUD"
+
+
+def _admission_payment_amount(payment):
+    try:
+        return max(0.0, float(payment.get("amount") or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _admission_refund_total(payment):
+    total = 0.0
+    for refund in payment.get("refunds") or []:
+        if isinstance(refund, dict):
+            try:
+                total += max(0.0, float(refund.get("amount") or 0))
+            except (TypeError, ValueError):
+                continue
+    return total
+
+
+def _admission_refund_decimal_total(payment):
+    total = Decimal("0.00")
+    for refund in payment.get("refunds") or []:
+        if not isinstance(refund, dict):
+            continue
+        try:
+            amount = Decimal(str(refund.get("amount") or 0)).quantize(Decimal("0.01"))
+            if amount.is_finite() and amount > 0:
+                total += amount
+        except (InvalidOperation, ValueError):
+            continue
+    return total
+
+
 def _scoped_lead(lead_id, current_user):
     try:
         lead_oid = ObjectId(str(lead_id))
@@ -308,6 +391,127 @@ def get_all_invoices(current_user = Depends(get_current_user)):
         inv["clientName"] = lead.get("fullName") or " ".join(filter(None, (lead.get("firstName"), lead.get("lastName")))) or "Unknown client"
         invs.append(_serialise_invoice(inv))
     return invs
+
+
+@router.get("/lead-payments")
+def get_lead_payments(current_user=Depends(get_current_user)):
+    if current_user["role"] not in ["CEO", "DIRECTOR", "ADMIN", "FINANCE"] and not current_user.get("accessRoleId"):
+        raise HTTPException(status_code=403, detail="Not authorized")
+    user_country = _country_key(current_user.get("country"))
+    is_global = current_user["role"] == "CEO" or user_country in ("global", "all")
+    expected_currency = {"australia": "AUD", "india": "INR"}.get(user_country)
+    if not is_global and not user_country:
+        return []
+
+    lead_query = get_lead_scope_query(current_user) if current_user.get("activeBranchId") else {}
+    rows = []
+    leads = db.leads.find(lead_query, {
+        "fullName": 1, "firstName": 1, "lastName": 1, "country": 1, "branchId": 1,
+        "services": 1, "serviceType": 1, "admissionCourse": 1, "admissionSubCourse": 1,
+        "admissionCountry": 1, "admissionDetails": 1, "admissionPayments": 1,
+        "admissionDeletedAt": 1, "paymentCurrency": 1, "currency": 1, "targetCountryPrimary": 1,
+    })
+    for lead in leads:
+        client_name = lead.get("fullName") or " ".join(filter(None, (lead.get("firstName"), lead.get("lastName")))) or "Unknown client"
+        issuer_country = _issuer_country_for_lead(lead)
+        for service_index, service in _admission_services_for_finance(lead):
+            currency = _admission_payment_currency(lead, service)
+            payment_country = {"AUD": "Australia", "INR": "India"}.get(currency, issuer_country)
+            if not is_global and (_country_key(payment_country) != user_country or (expected_currency and currency != expected_currency)):
+                continue
+            course_name = service.get("admissionSubCourse") or service.get("courseName") or service.get("admissionCourse") or service.get("productLine") or "Admission"
+            for payment_index, payment in enumerate(service.get("admissionPayments") or []):
+                if not isinstance(payment, dict) or not _payment_in_selected_financial_year(payment, current_user):
+                    continue
+                payment_id = str(payment.get("id") or payment.get("_id") or f"{lead['_id']}:{service_index}:{payment_index}")
+                amount = _admission_payment_amount(payment)
+                refunded_amount = _admission_refund_total(payment)
+                rows.append({
+                    "_id": payment_id,
+                    "leadId": str(lead["_id"]),
+                    "serviceIndex": service_index,
+                    "clientName": client_name,
+                    "courseName": str(course_name),
+                    "feeGroup": str(payment.get("feeGroup") or "Admission"),
+                    "paymentType": str(payment.get("paymentType") or "Payment"),
+                    "paymentDate": str(payment.get("paymentDate") or ""),
+                    "amount": amount,
+                    "refundedAmount": min(amount, refunded_amount),
+                    "netAmount": max(0.0, amount - refunded_amount),
+                    "currency": currency,
+                    "country": payment_country,
+                    "method": str(payment.get("method") or ""),
+                    "paidBy": str(payment.get("paidBy") or ""),
+                    "notes": str(payment.get("notes") or ""),
+                    "refunds": [refund for refund in payment.get("refunds") or [] if isinstance(refund, dict)],
+                })
+    return sorted(rows, key=lambda row: row["paymentDate"], reverse=True)
+
+
+@router.post("/lead-payments/{lead_id}/{service_index}/{payment_id}/refunds")
+def record_lead_payment_refund(
+    lead_id: str,
+    service_index: int,
+    payment_id: str,
+    refund: RefundCreate,
+    current_user=Depends(get_current_user),
+):
+    lead = _scoped_lead(lead_id, current_user)
+    services = list(lead.get("services") or [])
+    if service_index == -1:
+        if any(
+            isinstance(service, dict)
+            and (str(service.get("serviceType") or "").strip().casefold() == "admission" or service.get("admissionCourse"))
+            for service in services
+        ) or lead.get("admissionDeletedAt"):
+            raise HTTPException(status_code=404, detail="Admission payment not found")
+        service = dict(lead.get("admissionDetails")) if isinstance(lead.get("admissionDetails"), dict) else dict(lead)
+    elif 0 <= service_index < len(services) and isinstance(services[service_index], dict):
+        service = dict(services[service_index])
+        if str(service.get("serviceType") or "").strip().casefold() != "admission" and not service.get("admissionCourse"):
+            raise HTTPException(status_code=404, detail="Admission payment not found")
+    else:
+        raise HTTPException(status_code=404, detail="Admission payment not found")
+
+    payments = list(service.get("admissionPayments") or [])
+    payment_index = next((index for index, item in enumerate(payments) if str(item.get("id") or item.get("_id") or "") == payment_id), None)
+    if payment_index is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    amount = _money(payments[payment_index].get("amount") or 0)
+    refunded = _admission_refund_decimal_total(payments[payment_index])
+    refund_amount = _money(refund.amount)
+    if not refund.reason.strip():
+        raise HTTPException(status_code=400, detail="A refund reason is required")
+    if amount - refunded < refund_amount:
+        raise HTTPException(status_code=400, detail="Refund cannot exceed the remaining paid balance")
+
+    entry = {
+        "id": str(uuid4()), "amount": float(refund_amount), "date": refund.date.isoformat(),
+        "reason": refund.reason.strip(), "reference": refund.reference.strip(),
+        "recordedAt": datetime.now(timezone.utc), "recordedById": str(current_user["_id"]),
+        "recordedByName": current_user.get("name") or current_user.get("email") or "",
+    }
+    payment = dict(payments[payment_index])
+    payment["refunds"] = [*list(payment.get("refunds") or []), entry]
+    payments[payment_index] = payment
+    service["admissionPayments"] = payments
+
+    if service_index == -1:
+        if isinstance(lead.get("admissionDetails"), dict):
+            update_fields = {"admissionDetails": service}
+        else:
+            update_fields = {"admissionPayments": payments}
+    else:
+        services[service_index] = service
+        update_fields = {"services": services}
+    update_fields["updatedAt"] = datetime.now(timezone.utc)
+    db.leads.update_one({"_id": lead["_id"]}, {"$set": update_fields})
+    db.activities.insert_one({
+        "leadId": lead["_id"], "userId": ObjectId(current_user["_id"]), "type": "SYSTEM",
+        "body": f"Recorded admission payment refund of {float(refund_amount):.2f} for {payment.get('paymentType') or 'payment'}.",
+        "createdAt": datetime.now(timezone.utc),
+    })
+    return {"refund": entry}
 
 @router.get("/invoices/lead/{lead_id}")
 def get_lead_invoices(lead_id: str, service_index: int | None = Query(None, alias="serviceIndex"), current_user = Depends(get_current_user)):
