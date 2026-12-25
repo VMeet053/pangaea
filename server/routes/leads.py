@@ -3208,12 +3208,25 @@ def get_lead_notes(lead_id: str, service_index: int | None = Query(None, alias="
     validate_service_index(lead, service_index)
     notes_cursor = db.notes.find(service_scoped_query({"leadId": ObjectId(lead_id)}, lead, service_index)).sort("createdAt", -1)
 
-    notes = []
-    for note in notes_cursor:
+    notes = list(notes_cursor)
+    creator_ids = {
+        str(note.get("createdBy"))
+        for note in notes
+        if ObjectId.is_valid(str(note.get("createdBy") or "")) and not note.get("creatorName")
+    }
+    creators = {
+        str(creator["_id"]): creator
+        for creator in db.users.find(
+            {"_id": {"$in": [ObjectId(creator_id) for creator_id in creator_ids]}},
+            {"name": 1, "email": 1},
+        )
+    } if creator_ids else {}
+    for note in notes:
         note["_id"] = str(note["_id"])
         note["leadId"] = str(note["leadId"])
         note["createdBy"] = str(note["createdBy"])
-        notes.append(note)
+        creator = creators.get(note["createdBy"]) or {}
+        note["creatorName"] = note.get("creatorName") or creator.get("name") or creator.get("email") or "Unknown User"
     return _json_safe(notes)
 
 

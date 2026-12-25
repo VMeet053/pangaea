@@ -2812,11 +2812,11 @@ export default function LeadDetail() {
                   <div key={note._id} className="border border-slate-200 rounded-xl p-5 bg-slate-50/20 shadow-sm relative hover:border-slate-300 transition-all">
                     <div className="flex items-center space-x-3 mb-3">
                       <div className="w-8 h-8 rounded-full bg-indigo-100 border border-indigo-200 text-indigo-700 flex items-center justify-center font-bold text-sm uppercase">
-                        {note.creatorName ? note.creatorName[0] : 'U'}
+                        {(note.creatorName || 'Unknown user')[0]}
                       </div>
                       <div>
-                        <div className="text-xs font-bold text-slate-800">{note.creatorName}</div>
-                        <div className="text-[10px] text-slate-400 font-semibold">{new Date(note.createdAt).toLocaleString()}</div>
+                        <div className="text-xs font-bold text-slate-800">Added by {note.creatorName || 'Unknown user'}</div>
+                        <div className="text-[10px] text-slate-400 font-semibold">{note.createdAt ? new Date(note.createdAt).toLocaleString() : 'Time unavailable'}</div>
                       </div>
                     </div>
 
@@ -2951,20 +2951,25 @@ export default function LeadDetail() {
                           const downloadDoc = signedDoc || doc;
                           return (
                             <li key={doc._id} className="flex flex-wrap items-center justify-between gap-2 group p-1.5 hover:bg-white rounded border border-transparent hover:border-slate-100">
-                              <div className="flex items-center overflow-hidden mr-2">
-                                <FileText className="w-3.5 h-3.5 text-indigo-500 mr-2 flex-shrink-0" />
-                                <a
-                                  href={`/api/documents/download/${downloadDoc._id}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-xs font-semibold text-indigo-700 hover:underline truncate max-w-[200px]"
-                                  title={signedDoc?.originalFileName || doc.originalFileName}
-                                >
-                                  {doc.name || doc.originalFileName}
-                                </a>
-                                {signedDoc && <span className="ml-2 shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Signed PDF</span>}
-                                {!signedDoc && syncError && <span className="ml-2 shrink-0 text-[10px] font-semibold text-rose-700" title={syncError}>Sync issue · hover for details</span>}
-                                {!manualAgreement && !signedDoc && !syncError && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="ml-2 shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
+                              <div className="mr-2 flex min-w-0 items-start">
+                                <FileText className="mr-2 mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-indigo-500" />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <a
+                                      href={`/api/documents/download/${downloadDoc._id}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="max-w-[200px] truncate text-xs font-semibold text-indigo-700 hover:underline"
+                                      title={signedDoc?.originalFileName || doc.originalFileName}
+                                    >
+                                      {doc.name || doc.originalFileName}
+                                    </a>
+                                    {signedDoc && <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Signed PDF</span>}
+                                    {!signedDoc && syncError && <span className="shrink-0 text-[10px] font-semibold text-rose-700" title={syncError}>Sync issue · hover for details</span>}
+                                    {!manualAgreement && !signedDoc && !syncError && ['completed', 'signed'].includes(String(doc.digio?.status || '').trim().toLowerCase()) && <span className="shrink-0 text-[10px] font-semibold text-amber-700">Syncing signed PDF...</span>}
+                                  </div>
+                                  <p className="mt-1 text-[10px] font-medium text-slate-500">Uploaded {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleString() : 'time unavailable'} · by {doc.uploadedByName || 'Unknown user'}</p>
+                                </div>
                               </div>
                               {isAgreement && !doc.sourceDigioId && !doc.sourceAgreementId && !!doc.gridFsId && doc._id === baseAgreementDoc?._id && (
                                 <div className="flex max-w-full items-center gap-2">

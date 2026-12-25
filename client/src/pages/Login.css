@@ -132,7 +132,10 @@
     left: 14px;
     top: 50%;
     transform: translateY(-50%);
-    color: rgba(255, 255, 255, 0.4);
+    color: #7dd3fc;
+    opacity: 1;
+    z-index: 1;
+    pointer-events: none;
 }
 
 .login-input {
@@ -161,7 +164,7 @@
     right: 14px;
     top: 50%;
     transform: translateY(-50%);
-    color: rgb(0, 0, 0);
+    color: #7dd3fc;
     background: none;
     border: none;
     padding: 0;
@@ -173,15 +176,15 @@
 }
 
 .login-input-password-toggle:hover {
-    color: rgb(49, 59, 65);
+    color: #e0f2fe;
 }
 
 .login-input-password-toggle.active {
-    color: #151d20; /* sky blue accent when visible */
+    color: #bae6fd;
 }
 
 .login-input-password-toggle.active:hover {
-    color: #3f4244;
+    color: #e0f2fe;
 }
 
 .login-mfa-input {

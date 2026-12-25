@@ -27,6 +27,27 @@ def _check_lead_access(lead_id, current_user):
         raise HTTPException(status_code=404, detail="Lead not found")
 
 
+def _attach_uploader_names(documents):
+    uploader_ids = {
+        str(document.get("uploadedBy"))
+        for document in documents
+        if ObjectId.is_valid(str(document.get("uploadedBy") or ""))
+    }
+    users = {
+        str(user["_id"]): user
+        for user in db.users.find(
+            {"_id": {"$in": [ObjectId(user_id) for user_id in uploader_ids]}},
+            {"name": 1, "email": 1},
+        )
+    } if uploader_ids else {}
+    for document in documents:
+        uploader_id = str(document.get("uploadedBy") or "")
+        uploader = users.get(uploader_id) or {}
+        document["uploadedBy"] = uploader_id
+        document["uploadedByName"] = uploader.get("name") or uploader.get("email") or "Unknown user"
+    return documents
+
+
 def _legacy_primary_service_index(lead):
     services = [service for service in (lead or {}).get("services", []) if isinstance(service, dict)]
     if not services:
@@ -121,6 +142,7 @@ async def upload_document(
 @router.get("/case/{case_id}")
 def get_documents(case_id: str, current_user = Depends(get_current_user)):
     docs = list(db.documents.find({"caseId": ObjectId(case_id)}).sort("uploadedAt", -1))
+    _attach_uploader_names(docs)
     for d in docs:
         d["_id"] = str(d["_id"])
         d["caseId"] = str(d["caseId"])
@@ -257,6 +279,7 @@ def get_lead_documents(lead_id: str, service_index: int | None = Query(None, ali
         if service_not_found:
             raise HTTPException(status_code=404, detail="Service not found")
     docs = list(db.documents.find(_lead_document_query(lead_id, service_index, lead)).sort("uploadedAt", -1))
+    _attach_uploader_names(docs)
     for d in docs:
         d["_id"] = str(d["_id"])
         d["leadId"] = str(d["leadId"])
