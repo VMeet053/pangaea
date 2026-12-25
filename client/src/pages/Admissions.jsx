@@ -8,6 +8,7 @@ import { useAuth } from '../lib/AuthContext';
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
 const ADMISSION_QUALIFICATIONS = ['Doctoral Degree (PhD)', "Master's Degree (Research)", "Master's Degree", "Bachelor's Degree", 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
 const ADMISSION_SERVICE_TYPES = ['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'Skills assessment', 'English Exams', 'Admission', 'Other'];
+const CURRENT_VISA_TYPES = ['Student Visa', 'Visitor Visa', 'Bridging Visa', 'Work Visa', 'Other'];
 const ADMISSION_STATUSES = [
   { value: 'Active', label: 'Active Admissions' },
   { value: 'Offer Received', label: 'Offer Received' },
@@ -75,8 +76,10 @@ function admissionRows(leads, collegeCatalog = []) {
         status,
         durationMonths,
         admissionServiceType: firstValue(sources, ['admissionServiceType', 'visaServiceType', 'currentVisaType']),
+        admissionServiceOther: firstValue(sources, ['admissionServiceOther']),
         dateOfBirth: firstValue([lead, details, service], ['dateOfBirth', 'dob']),
         currentVisaType: firstValue([lead, service, details], ['currentVisaType', 'visaType']),
+        currentVisaDetails: firstValue([lead, service, details], ['currentVisaDetails', 'otherCurrentVisaType', 'visaTypeOther']),
         visaExpiryDate: firstValue([lead, service, details], ['visaExpiryDate', 'currentVisaExpiryDate']),
         tuitionFees: firstValue(sources, ['tuitionFees', 'tuitionFee']),
         materialFees: firstValue(sources, ['materialFees', 'materialsFee']),
@@ -162,8 +165,10 @@ function admissionEditValues(row, collegeCatalog) {
     email: row.email || '',
     admissionStatus: row.status || 'Active',
     admissionServiceType: row.admissionServiceType || '',
+    admissionServiceOther: row.admissionServiceOther || '',
     dateOfBirth: dateInputValue(row.dateOfBirth),
-    currentVisaType: row.currentVisaType || '',
+    currentVisaType: CURRENT_VISA_TYPES.includes(row.currentVisaType || '') ? row.currentVisaType : row.currentVisaType ? 'Other' : '',
+    currentVisaDetails: row.currentVisaDetails || (row.currentVisaType && !CURRENT_VISA_TYPES.includes(row.currentVisaType) ? row.currentVisaType : ''),
     visaExpiryDate: dateInputValue(row.visaExpiryDate),
     qualification: row.qualification || (courseIsInCatalog ? '' : savedCourse),
     collegeName,
@@ -194,7 +199,9 @@ function AdmissionEditModal({ row, saving, collegeCatalog, onClose, onSave }) {
       else if (key === 'courseName') {
         const availableCampuses = campusOptionsForCourse(selectedCollege, value);
         setValues(current => ({ ...current, courseName: value, campus: availableCampuses.length === 1 ? availableCampuses[0] : '' }));
-      } else set(key, value);
+      } else if (key === 'currentVisaType') setValues(current => ({ ...current, currentVisaType: value, currentVisaDetails: value === 'Other' ? current.currentVisaDetails : '' }));
+      else if (key === 'admissionServiceType') setValues(current => ({ ...current, admissionServiceType: value, admissionServiceOther: value === 'Other' ? current.admissionServiceOther : '' }));
+      else set(key, value);
     }} className={`${inputClass()} disabled:bg-slate-50 disabled:text-slate-400`}>
       <option value="">{selectProps.placeholder || `Select ${label.toLowerCase()}`}</option>
       {options.map(option => typeof option === 'string'
@@ -218,8 +225,10 @@ function AdmissionEditModal({ row, saving, collegeCatalog, onClose, onSave }) {
           {field('Email ID', 'email', 'email')}
           {field('Admission Status', 'admissionStatus', 'text', ADMISSION_STATUSES)}
           {field('Service Type', 'admissionServiceType', 'text', ADMISSION_SERVICE_TYPES)}
+          {values.admissionServiceType === 'Other' && <label className="block space-y-1.5 text-xs font-medium text-slate-600"><span>Specify service type *</span><input required maxLength="120" value={values.admissionServiceOther} onChange={event => set('admissionServiceOther', event.target.value)} className={inputClass()} placeholder="Enter the service type" /></label>}
           {field('DOB', 'dateOfBirth', 'date')}
-          {field('Current Visa', 'currentVisaType', 'text', ['Student Visa', 'Visitor Visa', 'Bridging Visa', 'Work Visa', 'Other'])}
+          {field('Current Visa', 'currentVisaType', 'text', CURRENT_VISA_TYPES)}
+          {values.currentVisaType === 'Other' && <label className="block space-y-1.5 text-xs font-medium text-slate-600"><span>Specify current visa *</span><input required maxLength="120" value={values.currentVisaDetails} onChange={event => set('currentVisaDetails', event.target.value)} className={inputClass()} placeholder="Enter the client’s visa type" /></label>}
           {field('Visa Expiry Date', 'visaExpiryDate', 'date')}
           {field('Qualification', 'qualification', 'text', ADMISSION_QUALIFICATIONS)}
           {field('College Name', 'collegeName', 'text', collegeCatalog.map(college => ({ value: college.collegeName, label: college.collegeName })), { required: true })}
@@ -259,7 +268,7 @@ function AddAdmissionModal({ branches, user, activeBranchId, collegeCatalog, sav
       : branches.length === 1 ? String(branches[0]._id) : '';
   const [values, setValues] = useState({
     fullName: '', email: '', phone: '', branchId: defaultBranchId, dateOfBirth: '',
-    admissionStatus: 'Active', admissionServiceType: 'Student Visa', qualification: '',
+    admissionStatus: 'Active', admissionServiceType: 'Student Visa', admissionServiceOther: '', qualification: '',
     collegeName: '', courseName: '', campus: '', intakeDate: '', tuitionFees: '',
     materialFees: '', courseDurationMonths: '', scholarship: '', discount: '',
     flyVisaNetFees: '', collegeNetFees: '',
@@ -310,7 +319,8 @@ function AddAdmissionModal({ branches, user, activeBranchId, collegeCatalog, sav
           {field('Campus *', 'campus', 'text', { required: true, list: 'admission-campuses' })}
           <label className="block min-w-0 space-y-1.5 text-xs font-medium text-slate-600"><span>Qualification</span><select value={values.qualification} onChange={event => set('qualification', event.target.value)} className={inputClass()}><option value="">Select qualification</option>{ADMISSION_QUALIFICATIONS.map(option => <option key={option}>{option}</option>)}</select></label>
           {field('Intake date', 'intakeDate', 'date')}
-          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-slate-600"><span>Visa/service type</span><select value={values.admissionServiceType} onChange={event => set('admissionServiceType', event.target.value)} className={inputClass()}>{ADMISSION_SERVICE_TYPES.map(option => <option key={option}>{option}</option>)}</select></label>
+          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-slate-600"><span>Visa/service type</span><select value={values.admissionServiceType} onChange={event => setValues(current => ({ ...current, admissionServiceType: event.target.value, admissionServiceOther: event.target.value === 'Other' ? current.admissionServiceOther : '' }))} className={inputClass()}>{ADMISSION_SERVICE_TYPES.map(option => <option key={option}>{option}</option>)}</select></label>
+          {values.admissionServiceType === 'Other' && <label className="block min-w-0 space-y-1.5 text-xs font-medium text-slate-600"><span>Specify visa/service type *</span><input required maxLength="120" value={values.admissionServiceOther} onChange={event => set('admissionServiceOther', event.target.value)} className={inputClass()} placeholder="Enter the visa/service type" /></label>}
           {field('Tuition fees', 'tuitionFees', 'number', { min: 0, step: '0.01' })}
           {field('Material fees', 'materialFees', 'number', { min: 0, step: '0.01' })}
           {field('Course duration (months)', 'courseDurationMonths', 'number', { min: 1, step: '1' })}
@@ -414,6 +424,7 @@ export default function Admissions() {
       qualification: values.qualification,
       admissionStatus: values.admissionStatus,
       admissionServiceType: values.admissionServiceType,
+      admissionServiceOther: values.admissionServiceOther,
       admissionCreatedAt: new Date().toISOString(),
       intakeDate: values.intakeDate || '',
       courseDurationMonths: duration,

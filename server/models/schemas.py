@@ -200,6 +200,7 @@ class LeadService(BaseModel):
     admissionCountry: Optional[str] = None
     admissionCreatedAt: Optional[str] = None
     admissionServiceType: Optional[str] = None
+    admissionServiceOther: Optional[str] = None
     courseName: Optional[str] = None
     collegeName: Optional[str] = None
     qualification: Optional[str] = None
@@ -478,9 +479,11 @@ class AdmissionServiceUpdate(BaseModel):
     email: Optional[str] = None
     dateOfBirth: Optional[str] = None
     currentVisaType: Optional[str] = None
+    currentVisaDetails: Optional[str] = None
     visaExpiryDate: Optional[str] = None
     admissionStatus: Optional[str] = None
     admissionServiceType: Optional[str] = None
+    admissionServiceOther: Optional[str] = None
     collegeName: Optional[str] = None
     courseName: Optional[str] = None
     qualification: Optional[str] = None

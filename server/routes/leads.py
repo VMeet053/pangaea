@@ -1601,11 +1601,11 @@ def get_leads(scope: str = "all", view: str = "full", module: str | None = None,
         # services out of this list response.
         contact_fields = "fullName firstName lastName leadNo leadCode phone phoneNumbers email emailAddresses createdAt".split()
         detail_fields = (
-            "serviceType admissionDeletedAt admissionCourse admissionSubCourse admissionStatus admissionServiceType "
+            "serviceType admissionDeletedAt admissionCourse admissionSubCourse admissionStatus admissionServiceType admissionServiceOther "
             "studentStatus offerStatus intakeDate intake courseStartDate startDate courseDurationMonths "
             "durationMonths courseDuration duration collegeName college institutionName institution "
             "providerName courseName course courseTitle programName productLine campus campusName "
-            "studyCampus location qualification admissionCreatedAt dateOfBirth dob currentVisaType "
+            "studyCampus location qualification admissionCreatedAt dateOfBirth dob currentVisaType currentVisaDetails "
             "visaType visaExpiryDate currentVisaExpiryDate tuitionFees tuitionFee materialFees materialsFee "
             "scholarship scholarshipAmount discount discountAmount flyVisaNetFees flyVisaFees "
             "collegeNetFees netCollegeFees paymentCurrency currency"
@@ -2431,11 +2431,11 @@ def update_admission_service(
             "productLine": course,
         })
     service_fields = (
-        "admissionStatus", "admissionServiceType", "collegeName", "qualification", "intakeDate", "campus",
+        "admissionStatus", "admissionServiceType", "admissionServiceOther", "collegeName", "qualification", "intakeDate", "campus",
         "tuitionFees", "materialFees", "courseDurationMonths", "scholarship", "discount",
         "flyVisaNetFees", "collegeNetFees",
     )
-    lead_fields = ("fullName", "phone", "email", "dateOfBirth", "currentVisaType", "visaExpiryDate")
+    lead_fields = ("fullName", "phone", "email", "dateOfBirth", "currentVisaType", "currentVisaDetails", "visaExpiryDate")
     lead_updates = {key: fields[key] for key in lead_fields if key in fields}
     for key in service_fields:
         if key in fields:
