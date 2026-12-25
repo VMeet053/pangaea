@@ -7,11 +7,12 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
-from models.schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
+from models.schemas import InvoiceCreate, InvoiceUpdate, ManualInvoiceCreate, PaymentCreate
 from utils.pdf_gen import generate_invoice_pdf
 from utils.trash import archive_record
 from utils.financial_year import apply_financial_year
 from utils.service_scope import service_scoped_query, validate_service_index
+from utils.permissions import user_has_permission
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -48,7 +49,44 @@ def _scoped_invoice(invoice_id, current_user):
     invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    _scoped_lead(invoice.get("leadId"), current_user)
+    if invoice.get("leadId"):
+        _scoped_lead(invoice.get("leadId"), current_user)
+    elif invoice.get("manualInvoice"):
+        _scoped_manual_invoice(invoice, current_user)
+    else:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    return invoice
+
+
+def _scoped_manual_invoice(invoice, current_user):
+    role = current_user.get("role")
+    if role in ("CEO", "MASTER_ADMIN"):
+        return invoice
+
+    invoice_country = _country_key(invoice.get("issuerCountry") or invoice.get("country"))
+    active_branch_id = current_user.get("activeBranchId")
+    invoice_branch_ids = {str(value) for value in (invoice.get("branchIds") or []) if value}
+    if invoice.get("branchId"):
+        invoice_branch_ids.add(str(invoice["branchId"]))
+    if active_branch_id:
+        active_branch = db.branches.find_one({"_id": ObjectId(str(active_branch_id))}, {"country": 1}) if ObjectId.is_valid(str(active_branch_id)) else None
+        if not active_branch or _country_key(active_branch.get("country")) != invoice_country:
+            raise HTTPException(status_code=404, detail="Invoice not found")
+        if invoice_branch_ids and str(active_branch_id) not in invoice_branch_ids:
+            raise HTTPException(status_code=404, detail="Invoice not found")
+        return invoice
+
+    assigned_branch_ids = current_user.get("branchIds") or []
+    if current_user.get("branchId"):
+        assigned_branch_ids = [*assigned_branch_ids, current_user["branchId"]]
+    assigned_branch_ids = {str(value) for value in assigned_branch_ids if value}
+    if assigned_branch_ids and invoice_branch_ids:
+        if not assigned_branch_ids.intersection(invoice_branch_ids):
+            raise HTTPException(status_code=404, detail="Invoice not found")
+        return invoice
+
+    if not invoice_country or invoice_country != _country_key(current_user.get("country")):
+        raise HTTPException(status_code=404, detail="Invoice not found")
     return invoice
 
 
@@ -59,7 +97,8 @@ def update_payment_schedule(invoice_id: str, schedule: PaymentScheduleUpdate, cu
         raise HTTPException(status_code=400, detail="A void invoice cannot be scheduled")
     installments = sorted(schedule.installments, key=lambda item: item.dueDate)
     total = sum((_money(item.amount) for item in installments), Decimal("0"))
-    invoice_total = Decimal(str(invoice.get("totalAmount") or 0)).quantize(Decimal("0.01"))
+    refunded_total = sum((Decimal(str(item.get("amount") or 0)) for item in invoice.get("refunds") or [] if isinstance(item, dict)), Decimal("0"))
+    invoice_total = max(Decimal("0"), Decimal(str(invoice.get("totalAmount") or 0)).quantize(Decimal("0.01")) - refunded_total)
     if installments and total != invoice_total:
         raise HTTPException(status_code=400, detail="Installments must add up to the invoice total")
     rows = [{"dueDate": item.dueDate.isoformat(), "amount": item.amount} for item in installments]
@@ -79,8 +118,9 @@ def record_refund(invoice_id: str, refund: RefundCreate, current_user=Depends(ge
     if not refund.reason.strip():
         raise HTTPException(status_code=400, detail="A refund reason is required")
     remaining = paid - amount
-    total = Decimal(str(invoice.get("totalAmount") or 0)).quantize(Decimal("0.01"))
-    status = "PAID" if remaining >= total else "PARTIAL" if remaining > 0 else "DRAFT"
+    prior_refunds = sum((Decimal(str(item.get("amount") or 0)) for item in invoice.get("refunds") or [] if isinstance(item, dict)), Decimal("0"))
+    total = max(Decimal("0"), Decimal(str(invoice.get("totalAmount") or 0)).quantize(Decimal("0.01")) - prior_refunds - amount)
+    status = "PAID" if total > 0 and remaining >= total else "PARTIAL" if remaining > 0 else "DRAFT"
     entry = {"id": str(uuid4()), "amount": float(amount), "date": refund.date.isoformat(),
              "reason": refund.reason.strip(), "reference": refund.reference.strip(),
              "recordedAt": datetime.now(timezone.utc), "recordedById": str(current_user["_id"]),
@@ -111,7 +151,7 @@ def _invoice_lines(invoice_id):
 
 def _serialise_invoice(inv):
     inv["_id"] = str(inv["_id"])
-    inv["leadId"] = str(inv["leadId"])
+    inv["leadId"] = str(inv["leadId"]) if inv.get("leadId") else None
     inv["lines"] = _invoice_lines(inv["_id"])
     inv["description"] = " + ".join(line["description"] for line in inv["lines"] if line["description"]) or "No description"
     return inv
@@ -278,6 +318,99 @@ def create_invoice(invoice: InvoiceCreate, current_user = Depends(get_current_us
         
     return {"id": str(result.inserted_id), "number": inv_number}
 
+
+@router.post("/manual-invoices")
+def create_manual_invoice(invoice: ManualInvoiceCreate, current_user=Depends(get_current_user)):
+    if current_user.get("role") != "CEO" and not user_has_permission(current_user, "finance", "entry"):
+        raise HTTPException(status_code=403, detail="You do not have permission to create invoices.")
+
+    country = invoice.country.strip()
+    country_key = _country_key(country)
+    currency = invoice.currency.strip().upper()
+    expected_currency = {"australia": "AUD", "india": "INR"}.get(country_key)
+    if expected_currency and currency != expected_currency:
+        raise HTTPException(status_code=400, detail=f"Invoices for {country} must use {expected_currency}.")
+    try:
+        due_date = date.fromisoformat(invoice.dueDate).isoformat()
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Choose a valid due date.")
+
+    branch_ids = []
+    active_branch_id = current_user.get("activeBranchId")
+    if active_branch_id:
+        if not ObjectId.is_valid(str(active_branch_id)):
+            raise HTTPException(status_code=403, detail="The selected branch is not valid.")
+        active_branch = db.branches.find_one({"_id": ObjectId(str(active_branch_id)), "isDeleted": {"$ne": True}})
+        if not active_branch or _country_key(active_branch.get("country")) != country_key:
+            raise HTTPException(status_code=403, detail="Choose the country for the selected branch.")
+        branch_ids = [ObjectId(str(active_branch_id))]
+    elif current_user.get("role") != "CEO" and current_user.get("role") != "MASTER_ADMIN":
+        assigned_branch_ids = current_user.get("branchIds") or []
+        if current_user.get("branchId"):
+            assigned_branch_ids = [*assigned_branch_ids, current_user["branchId"]]
+        valid_branch_ids = [ObjectId(str(value)) for value in assigned_branch_ids if ObjectId.is_valid(str(value))]
+        if valid_branch_ids:
+            matching_branches = list(db.branches.find({
+                "_id": {"$in": valid_branch_ids},
+                "country": {"$regex": f"^{country}$", "$options": "i"},
+                "isDeleted": {"$ne": True},
+            }, {"_id": 1}))
+            if not matching_branches:
+                raise HTTPException(status_code=403, detail="You can only create invoices for your assigned branch countries.")
+            branch_ids = [branch["_id"] for branch in matching_branches]
+        elif _country_key(current_user.get("country")) != country_key:
+            raise HTTPException(status_code=403, detail="You can only create invoices for your country.")
+
+    prepared_lines = []
+    total_gross = 0.0
+    for line in invoice.lines:
+        description = line.description.strip()
+        if not description or line.quantity < 1:
+            raise HTTPException(status_code=400, detail="Each invoice line needs a description and quantity above zero.")
+        unit_amount = _money(line.unitExGst)
+        gst_rate = _money(line.gstRatePct)
+        if unit_amount < 0 or gst_rate < 0 or gst_rate > 100:
+            raise HTTPException(status_code=400, detail="Invoice line amounts and GST rates must be valid.")
+        net = float(unit_amount) * line.quantity
+        gst = net * float(gst_rate) / 100
+        gross = net + gst
+        total_gross += gross
+        prepared_lines.append({
+            "description": description,
+            "quantity": line.quantity,
+            "unitExGst": float(unit_amount),
+            "gstRatePct": float(gst_rate),
+            "grossAmount": gross,
+        })
+
+    now = datetime.now(timezone.utc)
+    invoice_doc = {
+        "manualInvoice": True,
+        "clientName": invoice.clientName.strip(),
+        "clientEmail": (invoice.clientEmail or "").strip(),
+        "clientPhone": (invoice.clientPhone or "").strip(),
+        "country": country,
+        "issuerCountry": country,
+        "branchId": branch_ids[0] if branch_ids else None,
+        "branchIds": branch_ids,
+        "number": generate_invoice_number(),
+        "status": "DRAFT",
+        "currency": currency,
+        "notes": (invoice.notes or "").strip(),
+        "dueDate": due_date,
+        "createdAt": now,
+        "updatedAt": now,
+        "createdById": str(current_user["_id"]),
+        "createdByName": current_user.get("name") or current_user.get("email") or "",
+        "totalAmount": total_gross,
+        "paidAmount": 0,
+    }
+    result = db.invoices.insert_one(invoice_doc)
+    for index, line in enumerate(prepared_lines):
+        line.update({"invoiceId": result.inserted_id, "sortOrder": index})
+        db.invoiceLines.insert_one(line)
+    return {"id": str(result.inserted_id), "number": invoice_doc["number"]}
+
 @router.put("/invoices/{invoice_id}")
 def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depends(get_current_user)):
     try:
@@ -286,8 +419,10 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
         invoice = None
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    lead = _scoped_lead(invoice.get("leadId"), current_user)
+    lead = _scoped_lead(invoice.get("leadId"), current_user) if invoice.get("leadId") else _scoped_manual_invoice(invoice, current_user)
     if update.serviceIndex is not None:
+        if not lead:
+            raise HTTPException(status_code=400, detail="A manual invoice does not have a lead service.")
         validate_service_index(lead, update.serviceIndex)
         scoped_invoice = service_scoped_query({"_id": invoice["_id"]}, lead, update.serviceIndex)
         if not db.invoices.find_one(scoped_invoice, {"_id": 1}):
@@ -300,7 +435,7 @@ def update_invoice(invoice_id: str, update: InvoiceUpdate, current_user = Depend
     if update.lines is not None:
         replacement_lines = []
         total_gross = 0
-        issuer_country = invoice.get("issuerCountry") or _issuer_country_for_lead(db.leads.find_one({"_id": invoice["leadId"]}))
+        issuer_country = invoice.get("issuerCountry") or (_issuer_country_for_lead(db.leads.find_one({"_id": invoice["leadId"]})) if invoice.get("leadId") else "India")
         international = issuer_country.strip().lower() != "india"
         for item in update.lines:
             net = item.quantity * item.unitExGst
@@ -337,13 +472,18 @@ def delete_invoice(invoice_id: str, current_user = Depends(get_current_user)):
         invoice = None
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    try:
-        _scoped_lead(invoice.get("leadId"), current_user)
-    except HTTPException as error:
-        # A CEO can clean up orphan invoices after the linked lead has been
-        # permanently removed. Other users still need the lead scope check.
-        if current_user.get("role") != "CEO" or error.status_code != 404:
-            raise
+    if invoice.get("leadId"):
+        try:
+            _scoped_lead(invoice.get("leadId"), current_user)
+        except HTTPException as error:
+            # A CEO can clean up orphan invoices after the linked lead has been
+            # permanently removed. Other users still need the lead scope check.
+            if current_user.get("role") != "CEO" or error.status_code != 404:
+                raise
+    elif invoice.get("manualInvoice"):
+        _scoped_manual_invoice(invoice, current_user)
+    else:
+        raise HTTPException(status_code=404, detail="Invoice not found")
     invoice_lines = list(db.invoiceLines.find({"invoiceId": invoice["_id"]}))
     payments = list(db.payments.find({"invoiceId": invoice["_id"]}))
     archive_record(
@@ -362,23 +502,33 @@ def get_all_invoices(current_user = Depends(get_current_user)):
     user_country = _country_key(current_user.get("country"))
     is_global = current_user["role"] == "CEO" or user_country in ("global", "all")
     expected_currency = {"australia": "AUD", "india": "INR"}.get(user_country)
-    if not is_global and not user_country:
+    if not is_global and not user_country and not current_user.get("activeBranchId"):
         return []
     invoice_query = {}
     if current_user.get("activeBranchId"):
         visible_lead_ids = [lead["_id"] for lead in db.leads.find(get_lead_scope_query(current_user), {"_id": 1})]
-        if not visible_lead_ids:
-            return []
-        invoice_query["leadId"] = {"$in": visible_lead_ids}
+        active_branch_id = str(current_user["activeBranchId"])
+        branch_values = [active_branch_id]
+        if ObjectId.is_valid(active_branch_id):
+            branch_values.append(ObjectId(active_branch_id))
+        invoice_query = {"$or": [
+            {"leadId": {"$in": visible_lead_ids}},
+            {"manualInvoice": True, "$or": [
+                {"branchId": {"$in": branch_values}},
+                {"branchIds": {"$in": branch_values}},
+            ]},
+        ]}
     invoice_query = apply_financial_year(invoice_query, current_user, "createdAt")
     cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
     invs = []
     leads_by_id = {}
     for inv in cursor:
         lead_id = inv.get("leadId")
-        if lead_id not in leads_by_id:
-            leads_by_id[lead_id] = db.leads.find_one({"_id": lead_id}, {"fullName": 1, "firstName": 1, "lastName": 1, "branchId": 1, "country": 1}) or {}
-        lead = leads_by_id[lead_id]
+        lead = {}
+        if lead_id:
+            if lead_id not in leads_by_id:
+                leads_by_id[lead_id] = db.leads.find_one({"_id": lead_id}, {"fullName": 1, "firstName": 1, "lastName": 1, "branchId": 1, "country": 1}) or {}
+            lead = leads_by_id[lead_id]
         issuer_country = inv.get("issuerCountry")
         if not issuer_country:
             issuer_country = _issuer_country_for_lead(lead)
@@ -388,7 +538,7 @@ def get_all_invoices(current_user = Depends(get_current_user)):
             if expected_currency and str(inv.get("currency", "")).strip().upper() != expected_currency:
                 continue
         inv["issuerCountry"] = issuer_country
-        inv["clientName"] = lead.get("fullName") or " ".join(filter(None, (lead.get("firstName"), lead.get("lastName")))) or "Unknown client"
+        inv["clientName"] = inv.get("clientName") or lead.get("fullName") or " ".join(filter(None, (lead.get("firstName"), lead.get("lastName")))) or "Unknown client"
         invs.append(_serialise_invoice(inv))
     return invs
 
@@ -526,13 +676,19 @@ def get_lead_invoices(lead_id: str, service_index: int | None = Query(None, alia
 
 @router.post("/invoices/{invoice_id}/payments")
 def add_payment(invoice_id: str, payment: PaymentCreate, current_user = Depends(get_current_user)):
-    invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
-    if not invoice:
-        raise HTTPException(status_code=404, detail="Invoice not found")
-    _scoped_lead(invoice.get("leadId"), current_user)
+    if current_user.get("role") != "CEO" and not user_has_permission(current_user, "finance", "payment"):
+        raise HTTPException(status_code=403, detail="You do not have permission to record payments.")
+    invoice = _scoped_invoice(invoice_id, current_user)
         
     if invoice["status"] == "VOID":
         raise HTTPException(status_code=400, detail="Cannot pay void invoice")
+    if float(payment.amount) <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be greater than zero")
+    refunded = sum(max(0, float(item.get("amount") or 0)) for item in invoice.get("refunds") or [] if isinstance(item, dict))
+    effective_total = max(0, float(invoice.get("totalAmount", 0)) - refunded)
+    remaining = max(0, effective_total - float(invoice.get("paidAmount", 0)))
+    if float(payment.amount) > remaining:
+        raise HTTPException(status_code=400, detail="Payment cannot exceed the remaining invoice balance")
         
     pay_dict = {
         "invoiceId": ObjectId(invoice_id),
@@ -547,7 +703,7 @@ def add_payment(invoice_id: str, payment: PaymentCreate, current_user = Depends(
     
     new_paid = invoice.get("paidAmount", 0) + payment.amount
     status = "PARTIAL"
-    if new_paid >= invoice["totalAmount"]:
+    if effective_total > 0 and new_paid >= effective_total:
         status = "PAID"
         
     db.invoices.update_one({"_id": ObjectId(invoice_id)}, {
@@ -562,12 +718,18 @@ def add_payment(invoice_id: str, payment: PaymentCreate, current_user = Depends(
 
 @router.get("/invoices/{invoice_id}/pdf")
 def download_invoice_pdf(invoice_id: str, inline: bool = False, current_user = Depends(get_current_user)):
-    invoice = db.invoices.find_one({"_id": ObjectId(invoice_id)})
-    if not invoice:
-        raise HTTPException(status_code=404, detail="Invoice not found")
-        
-    lead = _scoped_lead(invoice.get("leadId"), current_user)
-    invoice["issuerCountry"] = invoice.get("issuerCountry") or _issuer_country_for_lead(lead)
+    invoice = _scoped_invoice(invoice_id, current_user)
+    if invoice.get("leadId"):
+        lead = db.leads.find_one({"_id": invoice["leadId"]})
+        if not lead:
+            raise HTTPException(status_code=404, detail="Invoice client not found")
+    else:
+        lead = {
+            "fullName": invoice.get("clientName") or "Client",
+            "email": invoice.get("clientEmail") or "",
+            "phone": invoice.get("clientPhone") or "",
+        }
+    invoice["issuerCountry"] = invoice.get("issuerCountry") or invoice.get("country") or _issuer_country_for_lead(lead)
     lines = list(db.invoiceLines.find({"invoiceId": ObjectId(invoice_id)}).sort("sortOrder", 1))
     
     pdf_buffer = generate_invoice_pdf(invoice, lead, lines)

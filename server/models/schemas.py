@@ -557,6 +557,17 @@ class InvoiceCreate(BaseModel):
     serviceIndex: Optional[int] = None
     model_config = {"extra": "ignore"}
 
+class ManualInvoiceCreate(BaseModel):
+    clientName: str = Field(min_length=1, max_length=180)
+    clientEmail: Optional[str] = Field(default=None, max_length=254)
+    clientPhone: Optional[str] = Field(default=None, max_length=60)
+    country: str = Field(min_length=1, max_length=100)
+    currency: str = Field(min_length=3, max_length=3)
+    dueDate: str
+    notes: Optional[str] = Field(default=None, max_length=5000)
+    lines: List[InvoiceLine] = Field(min_length=1, max_length=100)
+    model_config = {"extra": "ignore"}
+
 class InvoiceUpdate(BaseModel):
     dueDate: Optional[str] = None
     currency: Optional[str] = None
