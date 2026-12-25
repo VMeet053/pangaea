@@ -207,14 +207,14 @@ export default function Finance() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="min-w-0 space-y-6">
+      <div className="space-y-4">
         <div>
           <h2 className="text-2xl font-bold text-pangaea-deep">Finance Hub</h2>
           <p className="mt-1 text-sm text-slate-500">Invoice totals reflect refunds; refunds do not add to the pending balance.</p>
         </div>
-        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end">
-          <label className="block w-full text-sm font-medium text-slate-700 sm:w-64">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+          <label className="block w-full text-sm font-medium text-slate-700 sm:max-w-80 sm:flex-1">
             Country
             <select aria-label="Filter invoices by country" value={selectedCountry} onChange={event => setSelectedCountry(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
               <option value="">All countries</option>
@@ -224,7 +224,7 @@ export default function Finance() {
               {selectedCountry || 'All countries'} · {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'} · {filteredLeadPayments.length} lead payment{filteredLeadPayments.length === 1 ? '' : 's'}
             </span>
           </label>
-          {canCreateInvoices && <button type="button" onClick={openManualInvoice} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sky-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-sky-800"><Plus className="h-4 w-4" /> Manual Invoice</button>}
+          {canCreateInvoices && <button type="button" onClick={openManualInvoice} className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-sky-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-sky-800 sm:mt-6 sm:w-auto"><Plus className="h-4 w-4" /> Manual Invoice</button>}
         </div>
       </div>
 
@@ -256,18 +256,18 @@ export default function Finance() {
 
       {paymentInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"><form onSubmit={savePayment} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h3 className="text-lg font-bold text-slate-900">Record payment</h3><p className="mt-1 text-sm text-slate-500">{paymentInvoice.number} · remaining {paymentInvoice.currency} {Math.max(0, adjustedInvoiceTotal(paymentInvoice) - Number(paymentInvoice.paidAmount || 0)).toFixed(2)}</p><label className="mt-4 block text-sm font-medium text-slate-700">Amount *<input required min="0.01" max={Math.max(0, adjustedInvoiceTotal(paymentInvoice) - Number(paymentInvoice.paidAmount || 0))} step="0.01" type="number" value={paymentForm.amount} onChange={event => setPaymentForm({ ...paymentForm, amount: event.target.value })} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label><label className="mt-3 block text-sm font-medium text-slate-700">Method<select value={paymentForm.method} onChange={event => setPaymentForm({ ...paymentForm, method: event.target.value })} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option>Bank Transfer</option><option>Cash</option><option>Card</option><option>Other</option></select></label><label className="mt-3 block text-sm font-medium text-slate-700">Reference<input value={paymentForm.reference} onChange={event => setPaymentForm({ ...paymentForm, reference: event.target.value })} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5" /></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setPaymentInvoice(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button><button disabled={paymentSaving} className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{paymentSaving ? 'Saving...' : 'Save payment'}</button></div></form></div>}
 
-      <section aria-label="Finance summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <article className="rounded-xl border border-sky-100 bg-white p-5 shadow-sm">
+      <section aria-label="Finance summary" className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <article className="min-w-0 rounded-xl border border-sky-100 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-3"><span className="rounded-lg bg-sky-50 p-2 text-sky-700"><Landmark className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Total Invoiced</h3></div>
           <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalInvoiced)}</div>
           <p className="mt-2 text-xs text-slate-500">Across {activeInvoices.length} active invoice{activeInvoices.length === 1 ? '' : 's'}</p>
         </article>
-        <article className="rounded-xl border border-emerald-100 bg-white p-5 shadow-sm">
+        <article className="min-w-0 rounded-xl border border-emerald-100 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-3"><span className="rounded-lg bg-emerald-50 p-2 text-emerald-700"><CircleDollarSign className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Total Paid</h3></div>
           <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPaid)}</div>
           <p className="mt-2 text-xs text-slate-500">Invoice and lead payments, less recorded refunds</p>
         </article>
-        <article className="rounded-xl border border-amber-100 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-1">
+        <article className="min-w-0 rounded-xl border border-amber-100 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-1">
           <div className="flex items-center gap-3"><span className="rounded-lg bg-amber-50 p-2 text-amber-700"><Clock3 className="h-5 w-5" /></span><h3 className="text-sm font-semibold text-slate-600">Pending Balance</h3></div>
           <div className="mt-4 min-h-7">{loading ? <span className="text-slate-400">Loading…</span> : amountLines(totalPending)}</div>
           <p className="mt-2 text-xs text-slate-500">Outstanding across {pendingInvoiceCount} invoice{pendingInvoiceCount === 1 ? '' : 's'}</p>
