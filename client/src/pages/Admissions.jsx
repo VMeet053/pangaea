@@ -7,7 +7,7 @@ import { useAuth } from '../lib/AuthContext';
 
 const EMPTY_FILTERS = { query: '', college: '', from: '', to: '' };
 const ADMISSION_QUALIFICATIONS = ['Doctoral Degree (PhD)', "Master's Degree (Research)", "Master's Degree", "Bachelor's Degree", 'Diploma Degree', 'Trade Course', 'Certificate IV', 'Certificate III', 'ELICOS Course', 'Professional Year'];
-const ADMISSION_SERVICE_TYPES = ['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'Other'];
+const ADMISSION_SERVICE_TYPES = ['Student Visa', 'Visitor Visa', 'PR Visa', 'Work Permit', 'Skills assessment', 'English Exams', 'Admission', 'Other'];
 const ADMISSION_STATUSES = [
   { value: 'Active', label: 'Active Admissions' },
   { value: 'Offer Received', label: 'Offer Received' },
