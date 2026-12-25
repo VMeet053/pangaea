@@ -1,36 +1,5 @@
 /* client/src/pages/ManageDirectors.css */
 
-.manage-directors-header {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 2rem;
-}
-
-.manage-directors-icon-wrapper {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.manage-directors-title {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #0f172a;
-  margin: 0;
-}
-
-.manage-directors-subtitle {
-  color: #64748b;
-  font-size: 0.875rem;
-  margin: 0;
-}
-
 .manage-directors-action-msg {
   background: #f0fdf4;
   border: 1px solid #86efac;

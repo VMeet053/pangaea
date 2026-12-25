@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Globe, Users, UserCheck, UserX, AlertCircle, Trash2, MapPin, Building2 } from 'lucide-react';
+import { Users, UserCheck, UserX, AlertCircle, Trash2, MapPin, Building2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageDirectors.css';
@@ -95,17 +95,6 @@ export default function ManageDirectors() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="manage-directors-header">
-        <div className="manage-directors-icon-wrapper">
-          <Globe size={20} color="white" />
-        </div>
-        <div>
-          <h1 className="manage-directors-title">Directors</h1>
-          <p className="manage-directors-subtitle">{isCEO ? 'All directors across countries' : `Directors in ${user?.country || 'your assigned branch'}`} - {directors.length} total</p>
-        </div>
-      </div>
-
       {actionMsg.text && (
         <div className={`manage-directors-action-msg ${actionMsg.type}`}>
           {actionMsg.text}
