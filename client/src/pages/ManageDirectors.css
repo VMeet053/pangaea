@@ -142,6 +142,16 @@
   color: #64748b;
 }
 
+.manage-directors-info-city {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+  color: #0369a1;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .manage-directors-info-google {
   font-size: 0.75rem;
   color: #0ea5e9;

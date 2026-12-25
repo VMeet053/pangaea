@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Globe, Users, UserCheck, UserX, AlertCircle, Trash2 } from 'lucide-react';
+import { Globe, Users, UserCheck, UserX, AlertCircle, Trash2, MapPin } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageDirectors.css';
@@ -190,6 +190,7 @@ export default function ManageDirectors() {
                           🏢 {d.branchName}
                         </div>
                       )}
+                      {d.branchCity && <div className="manage-directors-info-city"><MapPin size={13} /> {d.branchCity}</div>}
                       {d.googleId && <div className="manage-directors-info-google">🔐 Google linked</div>}
                     </div>
                   </div>

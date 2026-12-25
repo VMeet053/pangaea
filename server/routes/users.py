@@ -333,6 +333,7 @@ def list_directors(current_user=Depends(get_current_user)):
         if u.get("branchId"):
             branch = db.branches.find_one({"_id": ObjectId(u["branchId"])})
             u["branchName"] = branch["name"] if branch else "Unknown"
+            u["branchCity"] = branch.get("city", "") if branch else ""
         directors.append(u)
     return directors
 
