@@ -142,14 +142,20 @@
   color: #64748b;
 }
 
-.manage-directors-info-city {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  margin-top: 0.2rem;
+.manage-directors-location {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
   color: #0369a1;
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+.manage-directors-location span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 
 .manage-directors-info-google {

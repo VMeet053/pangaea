@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Globe, Users, UserCheck, UserX, AlertCircle, Trash2, MapPin } from 'lucide-react';
+import { Globe, Users, UserCheck, UserX, AlertCircle, Trash2, MapPin, Building2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
 import './ManageDirectors.css';
@@ -185,12 +185,12 @@ export default function ManageDirectors() {
                     <div>
                       <div className="manage-directors-info-name">{d.name}</div>
                       <div className="manage-directors-info-email">{d.email}</div>
-                      {d.branchName && (
-                        <div style={{ fontSize: '0.8rem', color: '#0284c7', fontWeight: 600, marginTop: '0.2rem' }}>
-                          🏢 {d.branchName}
+                      {(d.branchAssignments?.length ? d.branchAssignments : d.branchName || d.branchCity ? [{ name: d.branchName, city: d.branchCity }] : []).map((branch, index) => (
+                        <div className="manage-directors-location" key={branch.id || `${branch.name}-${branch.city}-${index}`}>
+                          {branch.name && <span><Building2 size={13} /> {branch.name}</span>}
+                          {branch.city && <span><MapPin size={13} /> {branch.city}</span>}
                         </div>
-                      )}
-                      {d.branchCity && <div className="manage-directors-info-city"><MapPin size={13} /> {d.branchCity}</div>}
+                      ))}
                       {d.googleId && <div className="manage-directors-info-google">🔐 Google linked</div>}
                     </div>
                   </div>

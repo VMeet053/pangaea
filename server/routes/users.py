@@ -315,25 +315,64 @@ def list_directors(current_user=Depends(get_current_user)):
     if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="CEO access required")
 
-    query = {"role": "DIRECTOR"}
+    director_role_ids = [role["_id"] for role in db.accessRoles.find({"baseRole": "DIRECTOR"}, {"_id": 1})]
+    director_conditions = [{"role": "DIRECTOR"}]
+    if director_role_ids:
+        director_conditions.append({"accessRoleId": {"$in": director_role_ids}})
+    query = {"$or": director_conditions}
     if current_user.get("activeBranchId"):
         branch_id = current_user["activeBranchId"]
-        query["branchId"] = {"$in": [ObjectId(str(branch_id)), str(branch_id)]}
+        branch_values = [str(branch_id)]
+        if ObjectId.is_valid(str(branch_id)):
+            branch_values.append(ObjectId(str(branch_id)))
+        query = {"$and": [query, {"$or": [
+            {"branchId": {"$in": branch_values}},
+            {"branchIds": {"$in": branch_values}},
+        ]}]}
     elif current_user["role"] != "CEO":
+        assigned_branch_ids = current_user.get("branchIds") or []
         if current_user.get("branchId"):
-            query["branchId"] = current_user["branchId"]
+            assigned_branch_ids = [*assigned_branch_ids, current_user["branchId"]]
+        branch_values = []
+        for branch_id in assigned_branch_ids:
+            branch_values.append(str(branch_id))
+            if ObjectId.is_valid(str(branch_id)):
+                branch_values.append(ObjectId(str(branch_id)))
+        if branch_values:
+            query = {"$and": [query, {"$or": [
+                {"branchId": {"$in": branch_values}},
+                {"branchIds": {"$in": branch_values}},
+            ]}]}
         elif current_user.get("country"):
-            query["country"] = current_user["country"]
+            query = {"$and": [query, {"country": current_user["country"]}]}
         else:
-            query["_id"] = current_user["_id"]
+            query = {"$and": [query, {"_id": current_user["_id"]}]}
     cursor = db.users.find(query, USER_LIST_PROJECTION).sort("createdAt", -1)
     directors = []
     for u in cursor:
         u = _serialize(u)
+        assigned_branch_ids = u.get("branchIds") or []
         if u.get("branchId"):
-            branch = db.branches.find_one({"_id": ObjectId(u["branchId"])})
-            u["branchName"] = branch["name"] if branch else "Unknown"
-            u["branchCity"] = branch.get("city", "") if branch else ""
+            assigned_branch_ids = [*assigned_branch_ids, u["branchId"]]
+        branch_assignments = []
+        seen_branch_ids = set()
+        for branch_id in assigned_branch_ids:
+            branch_id = str(branch_id)
+            if not branch_id or branch_id in seen_branch_ids or not ObjectId.is_valid(branch_id):
+                continue
+            seen_branch_ids.add(branch_id)
+            branch = db.branches.find_one({"_id": ObjectId(branch_id), "isDeleted": {"$ne": True}})
+            if branch:
+                branch_assignments.append({
+                    "id": branch_id,
+                    "name": branch.get("name") or "Branch",
+                    "city": branch.get("city") or "",
+                    "country": branch.get("country") or "",
+                })
+        if branch_assignments:
+            u["branchAssignments"] = branch_assignments
+            u["branchName"] = branch_assignments[0]["name"]
+            u["branchCity"] = branch_assignments[0]["city"]
         directors.append(u)
     return directors
 
