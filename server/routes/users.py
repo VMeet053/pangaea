@@ -315,8 +315,15 @@ def list_directors(current_user=Depends(get_current_user)):
     if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="CEO access required")
 
-    director_role_ids = [role["_id"] for role in db.accessRoles.find({"baseRole": "DIRECTOR"}, {"_id": 1})]
-    director_conditions = [{"role": "DIRECTOR"}]
+    director_role_ids = [role["_id"] for role in db.accessRoles.find({"$or": [
+        {"baseRole": "DIRECTOR"},
+        {"name": {"$regex": "director", "$options": "i"}},
+    ]}, {"_id": 1})]
+    director_conditions = [
+        {"role": "DIRECTOR"},
+        {"roleName": {"$regex": "director", "$options": "i"}},
+        {"accessRoleName": {"$regex": "director", "$options": "i"}},
+    ]
     if director_role_ids:
         director_conditions.append({"accessRoleId": {"$in": director_role_ids}})
     query = {"$or": director_conditions}
