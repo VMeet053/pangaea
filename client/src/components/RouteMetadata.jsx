@@ -51,6 +51,7 @@ const ROUTE_METADATA = [
   [/^\/tasks\/?$/, 'Tasks', 'Review assigned CRM tasks and follow-up work.'],
   [/^\/announcements\/?$/, 'Announcements', 'Review and manage internal CRM announcements.'],
   [/^\/executive\/?$/, 'Company Tree', 'View the company reporting tree.'],
+  [/^\/executive\/leadership\/?$/, 'Executive', 'View company leaders above the director level.'],
   [/^\/hr\/?$/, 'HR management', 'Manage staff and human-resources records.'],
   [/^\/colleges-courses\/?$/, 'Colleges and courses', 'Search and manage colleges and course information.'],
   [/^\/branches\/?$/, 'Branches', 'Manage CRM branch locations and details.'],

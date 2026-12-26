@@ -42,6 +42,7 @@ const ClientPortal = lazy(() => import('./pages/ClientPortal'));
 const Tasks = lazy(() => import('./pages/Tasks'));
 const Announcements = lazy(() => import('./pages/Announcements'));
 const Executive = lazy(() => import('./pages/Executive'));
+const ExecutiveLeaders = lazy(() => import('./pages/ExecutiveLeaders'));
 const HR = lazy(() => import('./pages/HR'));
 const Appointments = lazy(() => import('./pages/Appointments'));
 const Trash = lazy(() => import('./pages/Trash'));
@@ -116,6 +117,7 @@ function App() {
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/announcements" element={<Announcements />} />
               <Route path="/executive" element={<Executive />} />
+              <Route path="/executive/leadership" element={<ExecutiveLeaders />} />
               <Route path="/appointments" element={<Appointments />} />
               <Route path="/finance/payment-scheduler" element={<FinanceRecords kind="schedule" />} />
               <Route path="/finance/refunds" element={<FinanceRecords kind="refund" />} />
