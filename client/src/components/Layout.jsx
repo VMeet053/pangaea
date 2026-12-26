@@ -381,7 +381,7 @@ export default function Layout() {
       roles: ['CEO', 'DIRECTOR', 'BRANCH_ADMIN', 'ADMIN', 'HR'],
     },
     {
-      name: 'Executive',
+      name: 'Company Tree',
       path: '/executive',
       icon: Award,
       module: 'executive',
