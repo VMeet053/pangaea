@@ -56,6 +56,8 @@ class AccessUserCreate(BaseModel):
 
 
 class AccessUserUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    email: str | None = None
     roleId: str | None = None
     branchId: str | None = None
     branchIds: list[str] | None = None
@@ -63,6 +65,20 @@ class AccessUserUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=8, max_length=128)
     isActive: bool | None = None
     masterAdmin: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value):
+        if value is not None:
+            value = value.strip()
+            if len(value) < 2:
+                raise ValueError("Name must contain at least 2 characters.")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def clean_email(cls, value):
+        return _validate_email(value) if value is not None else value
 
     @field_validator("password")
     @classmethod
@@ -442,6 +458,12 @@ def update_access_user(user_id: str, payload: AccessUserUpdate, current_user=Dep
 
     updates = {"updatedAt": datetime.now(timezone.utc)}
     unset = {}
+    if payload.name is not None:
+        updates["name"] = payload.name
+    if payload.email is not None:
+        if db.users.find_one({"email": payload.email, "_id": {"$ne": target_id}}, {"_id": 1}):
+            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        updates["email"] = payload.email
     if payload.masterAdmin:
         updates.update({"role": "MASTER_ADMIN", "systemRole": "MASTER_ADMIN", "branchId": None, "branchIds": [], "country": None})
         for field in ("accessRoleId", "accessRoleName", "permissions", "individualPermissions"):
