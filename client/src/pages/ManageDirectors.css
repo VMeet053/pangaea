@@ -106,6 +106,13 @@
   color: #0f172a;
 }
 
+.manage-directors-info-role {
+  margin-top: 0.1rem;
+  color: #4f46e5;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .manage-directors-info-email {
   font-size: 0.8rem;
   color: #64748b;

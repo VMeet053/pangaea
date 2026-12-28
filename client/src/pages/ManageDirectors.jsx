@@ -21,10 +21,37 @@ export default function ManageDirectors() {
 
   const fetchDirectors = async () => {
     try {
-      const res = await axios.get('/api/users/directors', { withCredentials: true });
-      setDirectors(res.data);
-    } catch (err) {
-      console.error(err);
+      const [accountsResult, treeResult] = await Promise.all([
+        axios.get('/api/users/directors', { withCredentials: true }).catch(error => {
+          console.error(error);
+          return { data: [] };
+        }),
+        axios.get('/api/executives', { withCredentials: true }).catch(error => {
+          console.error(error);
+          return { data: [] };
+        }),
+      ]);
+      const accountDirectors = Array.isArray(accountsResult.data) ? accountsResult.data : [];
+      const treeDirectors = (Array.isArray(treeResult.data) ? treeResult.data : []).filter(person => /\bdirector\b/i.test(person.title || ''));
+      const normalized = value => String(value || '').trim().toLowerCase();
+      const matchedTreeIds = new Set();
+      const enrichedAccounts = accountDirectors.map(account => {
+        const treePerson = treeDirectors.find(person => (
+          normalized(account.email) && normalized(account.email) === normalized(person.email)
+        ) || normalized(account.name) === normalized(person.name));
+        if (treePerson) matchedTreeIds.add(treePerson._id);
+        return treePerson ? { ...account, companyTitle: treePerson.title } : account;
+      });
+      const chartOnlyDirectors = treeDirectors
+        .filter(person => !matchedTreeIds.has(person._id))
+        .map(person => ({
+          ...person,
+          _id: `company-tree-${person._id}`,
+          companyTitle: person.title,
+          companyTreeOnly: true,
+          isActive: true,
+        }));
+      setDirectors([...enrichedAccounts, ...chartOnlyDirectors]);
     } finally {
       setLoading(false);
     }
@@ -87,7 +114,7 @@ export default function ManageDirectors() {
 
   // Group by country
   const byCountry = directorPagination.pageItems.reduce((acc, d) => {
-    const c = d.country || 'Unassigned';
+    const c = d.country || (d.companyTreeOnly ? 'Company Tree' : 'Unassigned');
     if (!acc[c]) acc[c] = [];
     acc[c].push(d);
     return acc;
@@ -173,6 +200,7 @@ export default function ManageDirectors() {
                     </div>
                     <div>
                       <div className="manage-directors-info-name">{d.name}</div>
+                      {d.companyTitle && <div className="manage-directors-info-role">{d.companyTitle}</div>}
                       <div className="manage-directors-info-email">{d.email}</div>
                       {(d.branchAssignments?.length ? d.branchAssignments : d.branchName || d.branchCity ? [{ name: d.branchName, city: d.branchCity }] : []).map((branch, index) => (
                         <div className="manage-directors-location" key={branch.id || `${branch.name}-${branch.city}-${index}`}>
@@ -185,16 +213,16 @@ export default function ManageDirectors() {
                   </div>
                   <div className="manage-directors-card-right">
                     <span className={`manage-directors-status-badge ${d.isActive !== false ? 'active' : 'inactive'}`}>
-                      {d.isActive !== false ? 'Active' : 'Inactive'}
+                      {d.companyTreeOnly ? 'Company Tree' : d.isActive !== false ? 'Active' : 'Inactive'}
                     </span>
-                    {canEditDirectors && <button
+                    {!d.companyTreeOnly && canEditDirectors && <button
                       onClick={() => toggleActive(d._id, d.isActive !== false)}
                       title={d.isActive !== false ? 'Deactivate' : 'Activate'}
                       className="manage-directors-action-btn"
                     >
                       {d.isActive !== false ? <UserX size={16} /> : <UserCheck size={16} />}
                     </button>}
-                    {canDeleteDirectors && (deleteConfirm === d._id ? (
+                    {!d.companyTreeOnly && canDeleteDirectors && (deleteConfirm === d._id ? (
                       <div className="manage-directors-delete-confirm">
                         <span>Delete?</span>
                         <button className="manage-directors-confirm-yes" onClick={() => deleteDirector(d._id)}>Yes</button>
