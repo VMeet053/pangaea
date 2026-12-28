@@ -22,10 +22,41 @@ export default function ManageBranchAdmins() {
 
   const fetchAdmins = async () => {
     try {
-      const res = await axios.get('/api/users/branch-admins', { withCredentials: true });
-      setAdmins(res.data);
-    } catch (err) {
-      console.error(err);
+      const [accountsResult, treeResult] = await Promise.all([
+        axios.get('/api/users/branch-admins', { withCredentials: true }).catch(error => {
+          console.error(error);
+          return { data: [] };
+        }),
+        axios.get('/api/executives', { withCredentials: true }).catch(error => {
+          console.error(error);
+          return { data: [] };
+        }),
+      ]);
+      const accountAdmins = Array.isArray(accountsResult.data) ? accountsResult.data : [];
+      const treeAdmins = (Array.isArray(treeResult.data) ? treeResult.data : []).filter(person => /\bbranch\s+admin(?:istrator)?\b/i.test(person.title || ''));
+      const normalized = value => String(value || '').trim().toLowerCase();
+      const matchedTreeIds = new Set();
+      const enrichedAccounts = accountAdmins.map(account => {
+        const treePerson = treeAdmins.find(person => (
+          normalized(account.email) && normalized(account.email) === normalized(person.email)
+        ) || normalized(account.name) === normalized(person.name));
+        if (treePerson) matchedTreeIds.add(treePerson._id);
+        return treePerson ? { ...account, companyTitle: treePerson.title } : account;
+      });
+      const chartOnlyAdmins = treeAdmins
+        .filter(person => !matchedTreeIds.has(person._id))
+        .map(person => {
+          const branchMatch = (person.title || '').match(/\(([^)]+)\)/) || (person.title || '').match(/branch\s+admin(?:istrator)?\s*[-:]\s*(.+)$/i);
+          return {
+            ...person,
+            _id: `company-tree-${person._id}`,
+            companyTitle: person.title,
+            companyTreeOnly: true,
+            branchName: branchMatch?.[1]?.trim() || '',
+            isActive: true,
+          };
+        });
+      setAdmins([...enrichedAccounts, ...chartOnlyAdmins]);
     } finally {
       setLoading(false);
     }
@@ -184,6 +215,7 @@ export default function ManageBranchAdmins() {
                 </div>
                 <div>
                   <div className="manage-admins-info-name">{admin.name}</div>
+                  {admin.companyTitle && <div className="manage-admins-info-role">{admin.companyTitle}</div>}
                   <div className="manage-admins-info-email">{admin.email}</div>
                   <div className="manage-admins-info-badges">
                     {admin.branchName && (
@@ -204,16 +236,16 @@ export default function ManageBranchAdmins() {
               </div>
               <div className="manage-admins-card-right">
                 <span className={`manage-admins-status-badge ${admin.isActive !== false ? 'active' : 'inactive'}`}>
-                  {admin.isActive !== false ? 'Active' : 'Inactive'}
+                  {admin.companyTreeOnly ? 'Company Tree' : admin.isActive !== false ? 'Active' : 'Inactive'}
                 </span>
-                {canEditBranchAdmins && <button
+                {!admin.companyTreeOnly && canEditBranchAdmins && <button
                   onClick={() => toggleActive(admin._id, admin.isActive !== false)}
                   title={admin.isActive !== false ? 'Deactivate' : 'Activate'}
                   className="manage-admins-action-btn"
                 >
                   {admin.isActive !== false ? <UserX size={16} /> : <UserCheck size={16} />}
                 </button>}
-                {canDeleteBranchAdmins && (deleteConfirm === admin._id ? (
+                {!admin.companyTreeOnly && canDeleteBranchAdmins && (deleteConfirm === admin._id ? (
                   <div className="manage-admins-delete-confirm">
                     <span>Delete?</span>
                     <button className="manage-admins-confirm-yes" onClick={() => deleteBranchAdmin(admin._id)}>Yes</button>
