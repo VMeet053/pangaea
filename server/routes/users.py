@@ -312,7 +312,9 @@ def list_assignable_users_for_lead(lead_id: str, current_user=Depends(get_curren
 @router.get("/directors")
 def list_directors(current_user=Depends(get_current_user)):
     """CEO only — list all Directors."""
-    if current_user["role"] != "CEO" and not current_user.get("accessRoleId"):
+    role_values = {str(current_user.get(field) or "").strip().upper() for field in ("role", "systemRole")}
+    is_ceo = "CEO" in role_values
+    if not is_ceo and not current_user.get("accessRoleId"):
         raise HTTPException(status_code=403, detail="CEO access required")
 
     director_role_ids = [role["_id"] for role in db.accessRoles.find({"$or": [
@@ -327,7 +329,7 @@ def list_directors(current_user=Depends(get_current_user)):
     if director_role_ids:
         director_conditions.append({"accessRoleId": {"$in": director_role_ids}})
     query = {"$or": director_conditions}
-    if current_user.get("activeBranchId"):
+    if current_user.get("activeBranchId") and not is_ceo:
         branch_id = current_user["activeBranchId"]
         branch_values = [str(branch_id)]
         if ObjectId.is_valid(str(branch_id)):
@@ -336,7 +338,7 @@ def list_directors(current_user=Depends(get_current_user)):
             {"branchId": {"$in": branch_values}},
             {"branchIds": {"$in": branch_values}},
         ]}]}
-    elif current_user["role"] != "CEO":
+    elif not is_ceo:
         assigned_branch_ids = current_user.get("branchIds") or []
         if current_user.get("branchId"):
             assigned_branch_ids = [*assigned_branch_ids, current_user["branchId"]]
