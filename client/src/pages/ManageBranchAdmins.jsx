@@ -33,13 +33,20 @@ export default function ManageBranchAdmins() {
         }),
       ]);
       const accountAdmins = Array.isArray(accountsResult.data) ? accountsResult.data : [];
-      const treeAdmins = (Array.isArray(treeResult.data) ? treeResult.data : []).filter(person => /\bbranch\s+admin(?:istrator)?\b/i.test(person.title || ''));
+      const treePeople = Array.isArray(treeResult.data) ? treeResult.data : [];
+      const isBranchAdminTitle = person => /\bbranch\s+admin(?:istrator)?\b/i.test(person.title || '');
+      const treeAdmins = treePeople.filter(isBranchAdminTitle);
       const normalized = value => String(value || '').trim().toLowerCase();
+      const normalizedName = value => normalized(value).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+      const matchesTreePerson = (account, person) => normalized(account.email) && normalized(person.email)
+        ? normalized(account.email) === normalized(person.email)
+        : normalizedName(account.name) === normalizedName(person.name);
+      const visibleAccountAdmins = accountAdmins.filter(account => !treePeople.some(person => (
+        !isBranchAdminTitle(person) && matchesTreePerson(account, person)
+      )));
       const matchedTreeIds = new Set();
-      const enrichedAccounts = accountAdmins.map(account => {
-        const treePerson = treeAdmins.find(person => (
-          normalized(account.email) && normalized(account.email) === normalized(person.email)
-        ) || normalized(account.name) === normalized(person.name));
+      const enrichedAccounts = visibleAccountAdmins.map(account => {
+        const treePerson = treeAdmins.find(person => matchesTreePerson(account, person));
         if (treePerson) matchedTreeIds.add(treePerson._id);
         return treePerson ? { ...account, companyTitle: treePerson.title } : account;
       });
