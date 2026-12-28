@@ -18,6 +18,13 @@
   flex-shrink: 0;
 }
 
+.manage-admins-heading-content {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
 .manage-admins-title {
   font-size: 1.5rem;
   font-weight: 700;

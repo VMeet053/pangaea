@@ -133,7 +133,7 @@ export default function ManageBranchAdmins() {
         <div className="manage-admins-icon-wrapper">
           <Building2 size={20} color="white" />
         </div>
-        <div>
+        <div className="manage-admins-heading-content">
           <h1 className="manage-admins-title">Branch Admins</h1>
           <p className="manage-admins-subtitle">
             {isCEO ? 'All branch admins globally' : `Branch admins in ${user?.country || 'your assigned branch'}`} — {admins.length} total
