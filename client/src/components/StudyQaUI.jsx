@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { getDetail, studyError, option } from '../lib/studyqa';
 
 export const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900';
@@ -28,7 +28,7 @@ export function StudyCard({ item, kind = 'programs', match, onDetail, onBrowse }
   const location = [textName(program.university), program.city, textName(program.country || program.provider_country)].filter(Boolean).join(' · ');
   return <article className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
     {match && <span className="inline-block rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-800">{match.bucket} · score {Math.round(Number(match.score || 0) * 100)}/100</span>}
-    <h3 className="font-bold text-slate-900">{program.name || 'Study option'}</h3>
+    <h3 className="font-bold text-slate-900">{program.url ? <a href={program.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{program.name || 'Study option'}</a> : program.name || 'Study option'}</h3>
     {location && <p className="text-sm text-slate-600">{location}</p>}
     {program.level && <p className="text-sm text-slate-600">{textName(program.level)}{program.duration_months ? ' · ' + program.duration_months + ' months' : ''}</p>}
     {detailKind === 'programs' && <p className="text-sm text-slate-600"><Tuition tuition={program.tuition} /></p>}
@@ -38,7 +38,6 @@ export function StudyCard({ item, kind = 'programs', match, onDetail, onBrowse }
     <div className="flex flex-wrap gap-3 pt-1">
       {kind === 'universities' && onBrowse && !program.closed && <button type="button" onClick={() => onBrowse(program)} className="text-sm font-semibold text-sky-700 hover:underline">View programmes</button>}
       {program.id != null && <button type="button" onClick={() => onDetail(detailKind, program.id)} className="text-sm font-semibold text-sky-700 hover:underline">View details</button>}
-      {program.url && <a href={program.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-sky-700 hover:underline">StudyQA page <ExternalLink size={14} /></a>}
     </div>
   </article>;
 }
@@ -57,12 +56,12 @@ export function StudyDetails({ detail, close }) {
     kind === 'countries' ? ['name','programs','universities','tuition','deadline_months','languages','top_universities'] : ['age','pay','includes','description'];
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={close}>
     <section role="dialog" aria-modal="true" aria-label="StudyQA details" onClick={e => e.stopPropagation()} className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
-      <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-bold text-slate-900">{data?.name || 'StudyQA details'}</h2><button type="button" aria-label="Close details" onClick={close}><X size={20} /></button></div>
+      <div className="flex items-start justify-between gap-3"><h2 className="text-xl font-bold text-slate-900">{data?.url ? <a href={data.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{data.name || 'StudyQA details'}</a> : data?.name || 'StudyQA details'}</h2><button type="button" aria-label="Close details" onClick={close}><X size={20} /></button></div>
       {loading && <p className="mt-3 text-sm">Loading details.</p>}
       {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
       {data && <><dl className="mt-4 space-y-3">{keys.filter(key => data[key] != null && data[key] !== '').map(key => <div key={key}><dt className="text-xs font-bold uppercase text-slate-500">{key.replace(/_/g, ' ')}</dt><dd className="mt-1 whitespace-pre-line break-words text-sm text-slate-700">{displayValue(data[key])}</dd></div>)}</dl>
         <p className="mt-4 text-xs text-slate-500">Confirm current fees and entry requirements with the institution.</p>
-        {data.url && <a href={data.url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-sky-700">StudyQA page <ExternalLink size={14} /></a>}</>}
+        </>}
     </section>
   </div>;
 }
