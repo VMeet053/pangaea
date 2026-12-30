@@ -1,0 +1,61 @@
+.layout-theme-toggle {
+  display: inline-grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  place-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0369a1;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.layout-theme-toggle:hover {
+  border-color: #38bdf8;
+  background: #f0f9ff;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111b29;
+  --card: #1d2b3b;
+  --ink: #e2e8f0;
+}
+
+:root[data-theme="dark"] .layout-theme-toggle {
+  background: #26384b;
+  border-color: #49627a;
+  color: #7dd3fc;
+}
+
+:root[data-theme="dark"] .layout-theme-toggle:hover {
+  background: #31475d;
+}
+
+/* Surfaces supplied directly by page components. */
+:root[data-theme="dark"] :is([style*="background-color: white"], [style*="background-color: #fff;"], [style*="background-color: #ffffff"], [style*="background: white"], [style*="background: #fff;"], [style*="background: #ffffff"]) {
+  background-color: #1d2b3b !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] :is(input, select, textarea) {
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] :is([style*="color: #0f172a"], [style*="color: #0c4a6e"], [style*="color: #1e293b"], [style*="color: #334155"]) {
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] :is([style*="color: #64748b"], [style*="color: #94a3b8"], [style*="color: #475569"]) {
+  color: #b4c3d4 !important;
+}
+
+@media (max-width: 480px) {
+  .layout-theme-toggle {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+}

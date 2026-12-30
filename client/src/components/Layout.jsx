@@ -3,7 +3,7 @@ import { Outlet, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { getCurrentFinancialYear, useAuth } from '../lib/AuthContext';
 import {
-  LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check, Crown,
+  LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check, Crown, Sun, Moon,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
   ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MessageCircle, Sparkles, Search
 } from 'lucide-react';
@@ -47,6 +47,23 @@ export default function Layout() {
         ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` - ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}`
         : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard';
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  useEffect(() => {
+    const syncTheme = event => {
+      if (event.key !== 'crm-theme' && event.key !== null) return;
+      const nextTheme = event.newValue === 'dark' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = nextTheme;
+      setTheme(nextTheme);
+    };
+    window.addEventListener('storage', syncTheme);
+    return () => window.removeEventListener('storage', syncTheme);
+  }, []);
+  const toggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = nextTheme;
+    setTheme(nextTheme);
+    try { localStorage.setItem('crm-theme', nextTheme); } catch { /* Theme still applies to this tab. */ }
+  };
   const [eoiExpanded, setEoiExpanded] = useState(location.pathname.startsWith('/eoi'));
   const [leadsExpanded, setLeadsExpanded] = useState(location.pathname.startsWith('/leads') || location.pathname.startsWith('/client-leads'));
   const [financeExpanded, setFinanceExpanded] = useState(location.pathname.startsWith('/finance'));
@@ -639,6 +656,17 @@ export default function Layout() {
             </h2>
           </div>
           <div className="layout-header-right">
+            <button
+              type="button"
+              className="layout-theme-toggle"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              aria-label="Dark mode"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={toggleTheme}
+            >
+              {theme === 'dark' ? <Moon size={19} aria-hidden="true" /> : <Sun size={19} aria-hidden="true" />}
+            </button>
             <div className="layout-financial-year-switcher">
               <span className="layout-financial-year-icon" aria-hidden="true"><Calendar size={16} /></span>
               <label className="layout-financial-year-copy">
