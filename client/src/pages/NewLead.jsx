@@ -9,6 +9,8 @@ import { SKILLS_ASSESSMENT_BODIES, TRA_SECURITY_QUESTIONS, getAssessmentServiceT
 import { ADMISSION_COURSE_LEVELS, getAdmissionSubCourses, requiresAdmissionSubCourse } from '../lib/admissionCourses';
 
 const ENGLISH_EXAMS = ['PTE Academic', 'IELTS Academic', 'IELTS General Training', 'TOEFL iBT', 'LANGUAGECERT Academic'];
+const uploadCategories = ['Identity', 'Academic', 'English Test', 'Financial', 'Application', 'Visa', 'Client Agreement', 'Payment Agreement', 'Other'];
+const uploadExtensions = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'gif', 'xlsx', 'xls'];
 const serviceCountryOptions = countries => [...new Map([
   ...(countries || []),
   ...defaultCountries,
@@ -113,6 +115,22 @@ export default function NewLead() {
   const [activeTab, setActiveTab] = useState(0);
   const [isEmployer, setIsEmployer] = useState(false);
   const [clientAgreement, setClientAgreement] = useState(null);
+  const [leadFiles, setLeadFiles] = useState([]);
+  const [fileError, setFileError] = useState('');
+  const [createdLeadId, setCreatedLeadId] = useState('');
+  const createdLeadRef = useRef('');
+  const completedUploads = useRef(new Set());
+  const fileSequence = useRef(0);
+
+  const addLeadFiles = (event, category) => {
+    const files = Array.from(event.target.files || []);
+    const valid = file => uploadExtensions.includes(file.name.split('.').pop().toLowerCase()) && file.size <= 10 * 1024 * 1024;
+    const rejected = files.filter(file => !valid(file));
+    setFileError(rejected.length ? `Unsupported or over 10 MB: ${rejected.map(file => file.name).join(', ')}` : '');
+    const additions = files.filter(valid).map(file => ({ id: ++fileSequence.current, file, category }));
+    setLeadFiles(current => [...current, ...additions]);
+    event.target.value = '';
+  };
   const [paymentDetails, setPaymentDetails] = useState({
     tokenAmount: '', tokenDueDate: '', visaGrantAmount: '', visaGrantDueDate: '',
     paymentCurrency: '', remainingAmount: '', remainingDueDate: '',
@@ -817,8 +835,9 @@ export default function NewLead() {
   };
 
   const handleSave = async () => {
-    // Validate all tabs up to current
-    for (let i = 0; i <= activeTab; i++) {
+    // A lead submitted with documents must include the required lead details.
+    const lastTab = searchParams.get('documents') === '1' || tabs[activeTab]?.name === 'Documents' ? tabs.length - 1 : activeTab;
+    for (let i = 0; i <= lastTab; i++) {
       if (!validateTab(i)) {
         setActiveTab(i);
         setGlobalError('Please fill all required fields correctly.');
@@ -888,30 +907,51 @@ export default function NewLead() {
     }
 
     try {
-      const res = await axios.post('/api/leads', payload, { params: { module } });
+      let leadId = createdLeadRef.current;
+      if (!leadId) {
+        const { data } = await axios.post('/api/leads', payload, { params: { module } });
+        leadId = data.id;
+        createdLeadRef.current = leadId;
+        setCreatedLeadId(leadId);
+      }
       for (const kind of ['client', 'payment']) {
-        const file = kind === 'client' && clientAgreement ? clientAgreement : await createAgreementFile(kind);
+        const uploadKey = `agreement-${kind}`;
+        if (completedUploads.current.has(uploadKey)) continue;
         const title = kind === 'client' ? 'Client Agreement' : 'Payment Agreement';
+        if (leadFiles.some(item => item.category === title)) continue;
+        const file = kind === 'client' && clientAgreement ? clientAgreement : await createAgreementFile(kind);
         const agreementData = new FormData();
         agreementData.append('name', title);
         agreementData.append('category', title);
         agreementData.append('file', file);
-        await axios.post(`/api/documents/lead/${res.data.id}`, agreementData, { params: { module } });
+        await axios.post(`/api/documents/lead/${leadId}`, agreementData, { params: { module } });
+        completedUploads.current.add(uploadKey);
+      }
+      for (const { id, file, category } of leadFiles) {
+        const uploadKey = `file-${id}`;
+        if (completedUploads.current.has(uploadKey)) continue;
+        const data = new FormData();
+        data.append('file', file);
+        data.append('name', file.name);
+        data.append('category', category);
+        data.append('serviceIndex', '0');
+        await axios.post(`/api/documents/lead/${leadId}`, data, { params: { module } });
+        completedUploads.current.add(uploadKey);
       }
       if (module === 'tra') {
-        navigate(`/tra/${res.data.id}?serviceType=TRA&workspace=TRA`);
+        navigate(`/tra/${leadId}?serviceType=TRA&workspace=TRA`);
       } else if (module === 'skill_assessment') {
         const serviceIndex = (payload.services || []).findIndex(service => {
           const body = service.skillsAssessmentBody || service.assessmentBody || service.mainAssessment;
           return String(service.serviceType || '').toLowerCase().includes('skill assessment')
             || (String(service.serviceType || '').toUpperCase() === 'TRA' && body && !isTraAssessmentBody(body));
         });
-        navigate(`/skill-assessment/${res.data.id}${serviceIndex >= 0 ? `?serviceIndex=${serviceIndex}` : ''}`);
+        navigate(`/skill-assessment/${leadId}${serviceIndex >= 0 ? `?serviceIndex=${serviceIndex}` : ''}`);
       } else {
-        navigate(`/leads/${res.data.id}`);
+        navigate(`/leads/${leadId}`);
       }
     } catch (err) {
-      setGlobalError(parseErrorDetail(err.response?.data?.detail) || 'Failed to create lead or upload the Client Agreement');
+      setGlobalError(parseErrorDetail(err.response?.data?.detail) || (createdLeadRef.current ? 'A document could not be uploaded. Retry the remaining uploads.' : 'Failed to create lead.'));
     } finally {
       setLoading(false);
     }
@@ -924,6 +964,7 @@ export default function NewLead() {
     { name: 'Secondary Applicant', icon: Users },
     { name: 'Client Agreement', icon: FileText },
     { name: 'Payment Agreement', icon: FileText },
+    { name: 'Documents', icon: Upload },
   ];
 
   const employerTabs = [
@@ -932,6 +973,7 @@ export default function NewLead() {
     { name: 'Service Info', icon: Briefcase },
     { name: 'Client Agreement', icon: FileText },
     { name: 'Payment Agreement', icon: FileText },
+    { name: 'Documents', icon: Upload },
   ];
 
   const tabs = isEmployer ? employerTabs : individualTabs;
@@ -940,6 +982,42 @@ export default function NewLead() {
     `mt-1 block w-full rounded-lg border py-2.5 px-3 text-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500 bg-white ${errors[errorKey] ? 'border-red-500 bg-red-50' : 'border-slate-300'
     }`;
   const labelClass = "block text-xs font-semibold text-slate-500 mb-0.5";
+
+  const documentPicker = <section className="space-y-4 rounded-xl border border-sky-200 bg-sky-50/40 p-4 sm:p-5">
+    <div>
+      <h3 className="flex items-center gap-2 font-bold text-sky-900"><Upload size={19} /> Lead documents</h3>
+      <p className="mt-1 text-sm text-slate-600">Choose files for each category. They will upload when the lead is saved. PDF, Word, Excel and image files up to 10 MB each are supported.</p>
+    </div>
+    {fileError && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{fileError}</p>}
+    <div className="grid gap-3 sm:grid-cols-2">
+      {uploadCategories.map(category => <div key={category} className="rounded-lg border border-slate-200 bg-white p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-semibold text-slate-700">{category} documents</span>
+          <label className="cursor-pointer rounded-md border border-sky-200 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50">
+            + Add files
+            <input type="file" multiple accept={uploadExtensions.map(extension => `.${extension}`).join(',')} className="sr-only" onChange={event => addLeadFiles(event, category)} />
+          </label>
+        </div>
+        {leadFiles.filter(item => item.category === category).map(item => <div key={item.id} className="mt-2 flex items-center gap-2 text-xs text-slate-600">
+          <FileText size={14} className="shrink-0 text-sky-700" />
+          <span className="min-w-0 flex-1 break-all">{item.file.name}</span>
+          <button type="button" aria-label={`Remove ${item.file.name}`} onClick={() => setLeadFiles(current => current.filter(file => file.id !== item.id))} className="text-rose-700 hover:underline">Remove</button>
+        </div>)}
+      </div>)}
+    </div>
+  </section>;
+
+  if (createdLeadId) return <div className="mx-auto max-w-xl space-y-4 rounded-xl border border-sky-200 bg-white p-6">
+    <h2 className="text-lg font-bold text-sky-900">Lead created</h2>
+    {loading ? <p className="text-sm text-slate-600">Uploading documents. Please keep this page open.</p> : <>
+      {globalError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{globalError}</p>}
+      <p className="text-sm text-slate-600">The lead has been saved. Retry to upload the remaining documents, or open the lead to manage them.</p>
+      <div className="flex flex-wrap gap-3">
+        <button type="button" onClick={handleSave} className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white">Retry uploads</button>
+        <button type="button" onClick={() => navigate(`/leads/${createdLeadId}?tab=documents`)} className="rounded-lg border border-sky-200 px-4 py-2 text-sm font-semibold text-sky-700">Open lead</button>
+      </div>
+    </>}
+  </div>;
 
   return (
     <div className="max-w-5xl mx-auto pb-20">
@@ -2069,6 +2147,8 @@ export default function NewLead() {
           </div>
         )}
       </div>
+
+      {(tabs[activeTab]?.name === 'Documents' || (searchParams.get('documents') === '1' && activeTab === 0)) && <div className="mt-5">{documentPicker}</div>}
 
       <div className="flex items-center mt-6 space-x-3">
         {activeTab > 0 && (
