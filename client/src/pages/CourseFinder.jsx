@@ -83,7 +83,7 @@ export default function CourseFinder() {
         })}
       </div>
       <div className="flex flex-wrap gap-3">
-        <button type="submit" disabled={busy} className="rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Search StudyQA</button>
+        <button type="submit" disabled={busy} className="rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Search</button>
         <button type="button" onClick={() => { setDraft(initial); setApplied({ ...initial }); setPage(1); }} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">Reset filters</button>
         {draft.country && <button type="button" onClick={() => details.open('countries', draft.country)} className="text-sm font-semibold text-sky-700 underline">Country overview</button>}
       </div>
