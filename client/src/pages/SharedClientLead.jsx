@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, LoaderCircle, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, FileText, LoaderCircle, ShieldCheck, Upload, X } from 'lucide-react';
 import axios from 'axios';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{40,64}$/;
+const documentCategories = ['Identity', 'Academic', 'English Test', 'Financial', 'Application', 'Visa', 'Other'];
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100';
 
 function FormField({ label, name, value, onChange, required = false, type = 'text', autoComplete, hint }) {
@@ -29,8 +30,9 @@ export default function SharedClientLead() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
-  const [identityFile, setIdentityFile] = useState(null);
-  const [supportingFiles, setSupportingFiles] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [documentError, setDocumentError] = useState('');
+  const documentSequence = useRef(0);
   const [answers, setAnswers] = useState({
     firstName: '', lastName: '', email: '', phoneCode: '+91', phoneNumber: '', gender: '', dateOfBirth: '', maritalStatus: '',
     passportNumber: '', countryOfPassport: '', passportIssueDate: '', passportExpiryDate: '', passportIssuePlace: '', placeOfBirth: '',
@@ -59,24 +61,39 @@ export default function SharedClientLead() {
   };
 
   const checkFile = file => {
+    if (!file.size) return 'Empty files cannot be uploaded.';
     const allowed = /\.(pdf|doc|docx|jpg|jpeg|png|gif|xlsx|xls)$/i.test(file.name);
     if (!allowed) return 'Use PDF, Word, Excel, JPG, PNG or GIF documents.';
     if (file.size > 10 * 1024 * 1024) return 'Each document must be 10 MB or smaller.';
     return '';
   };
 
+  const addDocuments = (event, category) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    const issue = files.map(checkFile).find(Boolean);
+    const total = [...documents.map(item => item.file), ...files].reduce((sum, file) => sum + file.size, 0);
+    if (issue || documents.length + files.length > 10 || total > 25 * 1024 * 1024) {
+      setDocumentError(issue || 'Upload up to 10 documents with a combined size of 25 MB or less.');
+      return;
+    }
+    setDocumentError('');
+    const additions = files.map(file => ({ id: ++documentSequence.current, file, category }));
+    setDocuments(current => [...current, ...additions]);
+  };
+
   const submit = async event => {
     event.preventDefault();
     setError('');
-    if (!identityFile) { setError('Upload your passport or identity document before submitting.'); return; }
-    const files = [identityFile, ...supportingFiles];
+    if (!documents.some(item => item.category === 'Identity')) { setError('Upload at least one identity or passport document before submitting.'); return; }
+    const files = documents.map(item => item.file);
     const total = files.reduce((sum, file) => sum + file.size, 0);
     if (files.length > 10 || total > 25 * 1024 * 1024) { setError('Upload up to 10 documents with a combined size of 25 MB or less.'); return; }
     for (const file of files) { const issue = checkFile(file); if (issue) { setError(`${file.name}: ${issue}`); return; } }
 
     const payload = new FormData();
     payload.append('answers', JSON.stringify(answers));
-    payload.append('categories', JSON.stringify(['Passport or identity document', ...supportingFiles.map(() => 'Supporting document')]));
+    payload.append('categories', JSON.stringify(documents.map(item => item.category)));
     files.forEach(file => payload.append('files', file));
     setSubmitting(true);
     try {
@@ -145,9 +162,27 @@ export default function SharedClientLead() {
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <h2 className="text-lg font-semibold text-slate-900">Documents</h2><p className="mt-1 text-sm leading-5 text-slate-500">Upload a clear passport or identity document. You can also include relevant supporting documents.</p>
-          <div className="mt-5 space-y-4"><label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Passport or identity document <span className="text-rose-700">*</span></span><input required type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.xlsx,.xls" onChange={event => { const file = event.target.files?.[0] || null; const issue = file && checkFile(file); if (issue) { setError(issue); event.target.value = ''; setIdentityFile(null); } else { setError(''); setIdentityFile(file); } }} className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-sky-100 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-sky-900" /><span className="block text-xs text-slate-500">PDF, Word, Excel, JPG, PNG or GIF · up to 10 MB each.</span></label>
-            <label className="block space-y-1.5"><span className="text-sm font-medium text-slate-700">Supporting documents (optional)</span><input multiple type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.xlsx,.xls" onChange={event => { const files = Array.from(event.target.files || []); const issue = files.map(checkFile).find(Boolean); if (issue) { setError(issue); event.target.value = ''; setSupportingFiles([]); } else { setError(''); setSupportingFiles(files); } }} className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-sky-100 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-sky-900" /></label>
+          <h2 className="text-lg font-semibold text-slate-900">Documents</h2>
+          <p className="mt-1 text-sm leading-5 text-slate-500">Add files under the matching category. At least one identity or passport document is required. Up to 10 files, 10 MB each and 25 MB in total.</p>
+          {documentError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{documentError}</p>}
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {documentCategories.map(category => {
+              const files = documents.filter(item => item.category === category);
+              return <div key={category} className="rounded-xl border border-slate-200 bg-slate-50/40 p-4">
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                  <span className="text-xs font-extrabold uppercase tracking-wide text-slate-600">{category} documents{category === 'Identity' && <span className="ml-1 text-rose-700">*</span>}</span>
+                  <label className="cursor-pointer rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-sky-700 shadow-sm hover:bg-sky-50 focus-within:ring-2 focus-within:ring-sky-500">
+                    <span className="inline-flex items-center gap-1"><Upload size={14} aria-hidden="true" /> Upload</span>
+                    <input type="file" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.xlsx,.xls" className="sr-only" aria-label={'Upload ' + category + ' documents'} onChange={event => addDocuments(event, category)} />
+                  </label>
+                </div>
+                {files.length ? <ul className="space-y-2">{files.map(item => <li key={item.id} className="flex items-start gap-2 text-sm">
+                  <FileText size={16} className="mt-0.5 shrink-0 text-sky-700" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 break-all text-slate-700">{item.file.name}</span>
+                  <button type="button" aria-label={'Remove ' + item.file.name} onClick={() => { setDocuments(current => current.filter(doc => doc.id !== item.id)); setDocumentError(''); }} className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 hover:underline"><X size={14} /> Remove</button>
+                </li>)}</ul> : <p className="py-1 text-sm italic text-slate-500">No documents added for this category</p>}
+              </div>;
+            })}
           </div>
         </section>
 

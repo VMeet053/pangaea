@@ -37,6 +37,7 @@ MAX_FILE_SIZE = 10 * 1024 * 1024
 INTAKE_DOCUMENT_CATEGORIES = {
     "Passport or identity document": "Identity",
     "Supporting document": "Other",
+    **{category: category for category in ("Identity", "Academic", "English Test", "Financial", "Application", "Visa", "Other")},
 }
 _INDEXES_READY = False
 _INDEXES_LOCK = threading.Lock()
@@ -283,7 +284,7 @@ async def submit_public_form(response: Response, answers: str = Form(...), categ
         extension = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
         if extension not in ALLOWED_FILE_EXTENSIONS:
             raise HTTPException(status_code=400, detail="Use PDF, Word, Excel, JPG, PNG or GIF documents.")
-        if category not in ("Passport or identity document", "Supporting document"):
+        if not isinstance(category, str) or category not in INTAKE_DOCUMENT_CATEGORIES:
             raise HTTPException(status_code=400, detail="A document category is invalid.")
         contents = await upload.read(MAX_FILE_SIZE + 1)
         if not contents or len(contents) > MAX_FILE_SIZE:
@@ -295,7 +296,7 @@ async def submit_public_form(response: Response, answers: str = Form(...), categ
             "name": filename[:240], "category": category, "size": len(contents),
             "encryptedContents": _fernet().encrypt(contents),
         })
-    if not any(doc["category"] == "Passport or identity document" for doc in prepared_documents):
+    if not any(INTAKE_DOCUMENT_CATEGORIES[doc["category"]] == "Identity" for doc in prepared_documents):
         raise HTTPException(status_code=422, detail="Upload a passport or identity document.")
 
     fs = gridfs.GridFS(db)
