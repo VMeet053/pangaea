@@ -5,7 +5,7 @@ import { getCurrentFinancialYear, useAuth } from '../lib/AuthContext';
 import { languageOptions, setLanguage, translateUi, useLanguage } from '../lib/uiLanguage.js';
 import {
   LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check, Crown, Sun, Moon, Languages,
-  UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
+  UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck, BookOpenText,
   ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MessageCircle, Sparkles, Search
 } from 'lucide-react';
 import './Layout.css';
@@ -13,6 +13,8 @@ import logo from "../../../public/logo/PP.png"
 import AppointmentReminder from './AppointmentReminder';
 import EoiAlertReminder from './EoiAlertReminder';
 import DocumentExpiryReminder from './DocumentExpiryReminder';
+
+const QuickGuideOverlay = React.lazy(() => import('./QuickGuideOverlay'));
 
 const isWindowsPlatform = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || navigator.platform || '');
 const stickyNotesUrl = isWindowsPlatform ? 'pangaea-sticky-notes:' : 'https://www.onenote.com/stickynotes';
@@ -73,6 +75,7 @@ export default function Layout() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [branchSwitcherOpen, setBranchSwitcherOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const shortcutsRef = useRef(null);
@@ -471,10 +474,16 @@ export default function Layout() {
       module: 'activity_logs',
       roles: ['CEO'],
     },
+    {
+      name: 'Quick Guide',
+      path: '/quick-guide',
+      icon: BookOpenText,
+      guideAvailable: true,
+    },
   ];
 
   const navItems = isMasterAdmin
-    ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable)
+    ? allNavItems.filter(item => item.masterAdminOnly || item.chatAvailable || item.guideAvailable)
     : allNavItems.filter(item => {
       if (item.masterAdminOnly) return false;
       // A user-specific permission matrix is the authority for assigned roles;
@@ -516,6 +525,12 @@ export default function Layout() {
         <nav className="layout-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
+            if (item.guideAvailable && isMasterAdmin) {
+              return <button key={item.path} type="button" className="layout-nav-link" style={{ width: '100%' }}
+                onClick={() => { setSidebarOpen(false); setGuideOpen(true); }}>
+                <Icon size={18} style={{ flexShrink: 0 }} />{item.name}
+              </button>;
+            }
             const isEoiRoute = location.pathname.startsWith('/eoi');
             const isTraRoute = location.pathname === '/tra' || location.pathname.startsWith('/tra/');
             const isActive = item.name === 'Company Tree'
@@ -851,9 +866,15 @@ export default function Layout() {
 
         {/* Page content */}
         <main className="layout-content">
-          <Outlet />
+          <Outlet context={{ guidePaths: navItems.flatMap(item => [item.path, ...(item.children || []).map(child => child.path)]) }} />
         </main>
       </div>
+      {guideOpen && <React.Suspense fallback={null}>
+        <QuickGuideOverlay
+          guidePaths={navItems.flatMap(item => [item.path, ...(item.children || []).map(child => child.path)])}
+          onClose={() => setGuideOpen(false)}
+        />
+      </React.Suspense>}
     </div>
   );
 }

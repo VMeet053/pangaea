@@ -61,6 +61,7 @@ const ROUTE_METADATA = [
   [/^\/create-account\/?$/, 'Create account', 'Create a CRM account and assign its scope.'],
   [/^\/trash\/?$/, 'Trash', 'Review deleted CRM records.'],
   [/^\/activity-logs\/?$/, 'Activity logs', 'Review CRM account and page activity.'],
+  [/^\/quick-guide\/?$/, 'Quick Guide', 'Read step-by-step instructions for using the CRM.'],
   [/^\/profile\/?$/, 'My profile', 'View and update your CRM profile and security settings.'],
 ];
 

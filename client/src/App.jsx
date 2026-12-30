@@ -47,6 +47,7 @@ const HR = lazy(() => import('./pages/HR'));
 const Appointments = lazy(() => import('./pages/Appointments'));
 const Trash = lazy(() => import('./pages/Trash'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
+const QuickGuide = lazy(() => import('./pages/QuickGuide'));
 const Eoi = lazy(() => import('./pages/Eoi'));
 const EoiTracking = lazy(() => import('./pages/EoiTracking'));
 const Admissions = lazy(() => import('./pages/Admissions'));
@@ -119,6 +120,7 @@ function App() {
               <Route path="/executive" element={<Executive />} />
               <Route path="/executive/leadership" element={<ExecutiveLeaders />} />
               <Route path="/appointments" element={<Appointments />} />
+              <Route path="/quick-guide" element={<QuickGuide />} />
               <Route path="/finance/payment-scheduler" element={<FinanceRecords kind="schedule" />} />
               <Route path="/finance/refunds" element={<FinanceRecords kind="refund" />} />
               <Route path="/eligibility-check" element={<EligibilityCheck />} />

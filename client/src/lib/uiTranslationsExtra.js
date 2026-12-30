@@ -901,4 +901,28 @@ View history|इतिहास देखें|ઇતિહાસ જુઓ
 Save document|दस्तावेज़ सहेजें|દસ્તાવેજ સાચવો
 Upload document|दस्तावेज़ अपलोड करें|દસ્તાવેજ અપલોડ કરો
 Download document|दस्तावेज़ डाउनलोड करें|દસ્તાવેજ ડાઉનલોડ કરો
+Quick Guide|त्वरित मार्गदर्शिका|ઝડપી માર્ગદર્શિકા
+CRM help centre|CRM सहायता केंद्र|CRM મદદ કેન્દ્ર
+Start guide|मार्गदर्शिका शुरू करें|માર્ગદર્શિકા શરૂ કરો
+Search guide|मार्गदर्शिका खोजें|માર્ગદર્શિકા શોધો
+Search modules, actions or steps...|मॉड्यूल, कार्य या चरण खोजें...|મોડ્યુલ, ક્રિયા અથવા પગલાં શોધો...
+Category|श्रेणी|શ્રેણી
+All categories|सभी श्रेणियाँ|બધી શ્રેણીઓ
+No guide found|कोई मार्गदर्शिका नहीं मिली|કોઈ માર્ગદર્શિકા મળી નથી
+Clear filters|फ़िल्टर साफ़ करें|ફિલ્ટર સાફ કરો
+Step-by-step instructions|चरण-दर-चरण निर्देश|પગલુંવાર સૂચનાઓ
+Helpful tip|उपयोगी सुझाव|ઉપયોગી સૂચન
+Open page|पेज खोलें|પેજ ખોલો
+Mark all read|सभी पढ़े हुए चिह्नित करें|બધું વાંચેલ તરીકે નોંધો
+Previous topic|पिछला विषय|પાછલો વિષય
+Next topic|अगला विषय|આગલો વિષય
+Close guide|मार्गदर्शिका बंद करें|માર્ગદર્શિકા બંધ કરો
+Getting started|शुरुआत|શરૂઆત
+Common workflows|सामान्य कार्यप्रवाह|સામાન્ય કામગીરી
+Clients and daily work|क्लाइंट और दैनिक कार्य|ક્લાયન્ટ અને દૈનિક કામ
+Admissions and eligibility|प्रवेश और पात्रता|પ્રવેશ અને પાત્રતા
+Immigration and assessments|इमिग्रेशन और मूल्यांकन|ઇમિગ્રેશન અને મૂલ્યાંકન
+Forms and resources|फ़ॉर्म और संसाधन|ફોર્મ અને સંસાધનો
+People and operations|लोग और संचालन|લોકો અને કામગીરી
+Lead transfer|लीड स्थानांतरण|લીડ ટ્રાન્સફર
 `.trim();
