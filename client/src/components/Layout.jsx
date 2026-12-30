@@ -656,17 +656,6 @@ export default function Layout() {
             </h2>
           </div>
           <div className="layout-header-right">
-            <button
-              type="button"
-              className="layout-theme-toggle"
-              role="switch"
-              aria-checked={theme === 'dark'}
-              aria-label="Dark mode"
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              onClick={toggleTheme}
-            >
-              {theme === 'dark' ? <Moon size={19} aria-hidden="true" /> : <Sun size={19} aria-hidden="true" />}
-            </button>
             <div className="layout-financial-year-switcher">
               <span className="layout-financial-year-icon" aria-hidden="true"><Calendar size={16} /></span>
               <label className="layout-financial-year-copy">
@@ -791,6 +780,17 @@ export default function Layout() {
                 </p>}
               </div>}
             </div>}
+            <button
+              type="button"
+              className="layout-theme-toggle"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              aria-label="Dark mode"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={toggleTheme}
+            >
+              {theme === 'dark' ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
+            </button>
             {!isMasterAdmin && canSeeAnnouncements && <Link
               to="/announcements"
               className="layout-announcement-trigger"
