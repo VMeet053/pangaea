@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { getCurrentFinancialYear, useAuth } from '../lib/AuthContext';
+import { languageOptions, setLanguage, translateUi, useLanguage } from '../lib/uiLanguage.js';
 import {
-  LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check, Crown, Sun, Moon,
+  LayoutDashboard, Users, FileText, Calendar, LogOut, History, Check, Crown, Sun, Moon, Languages,
   UserPlus, Globe, Building2, Shield, Menu, User, Plane, FolderCheck,
   ClipboardList, HeartHandshake, CalendarClock, Award, Trash2, ChevronDown, ChevronRight, Activity, ShieldCheck, Bell, Settings2, GraduationCap, BookOpen, Megaphone, Link2, MessageCircle, Sparkles, Search
 } from 'lucide-react';
@@ -47,6 +48,7 @@ export default function Layout() {
         ? `EOI${location.pathname === '/eoi' ? ' Overview' : ` - ${location.pathname.split('/')[2]?.replace(/-/g, ' ') || 'PDF uploads'}`}`
         : location.pathname.split('/')[1]?.replace(/-/g, ' ') || 'Dashboard';
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const language = useLanguage();
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   useEffect(() => {
     const syncTheme = event => {
@@ -780,6 +782,20 @@ export default function Layout() {
                 </p>}
               </div>}
             </div>}
+            <label className="layout-language-switcher">
+              <Languages size={18} aria-hidden="true" />
+              <select
+                data-no-translate
+                aria-label={translateUi('Select language')}
+                title={translateUi('Select language')}
+                value={language}
+                onChange={event => setLanguage(event.target.value)}
+              >
+                {languageOptions.map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
               className="layout-theme-toggle"

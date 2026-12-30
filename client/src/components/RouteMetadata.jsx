@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { translateUi, useLanguage } from '../lib/uiLanguage.js';
 
 const ROUTE_METADATA = [
   [/^\/login\/?$/, 'Sign in', 'Secure sign in to the Pangaea Pathways CRM.'],
@@ -75,18 +76,19 @@ function setMetaContent(name, content) {
 
 export default function RouteMetadata() {
   const { pathname } = useLocation();
+  const language = useLanguage();
 
   useEffect(() => {
     const normalizedPath = pathname.replace(/\/+$/, '') || '/';
     const [, pageTitle, description] = ROUTE_METADATA.find(([pattern]) => pattern.test(normalizedPath))
       || [null, 'Pangaea Pathways CRM', 'Secure client and case management workspace for Pangaea Pathways.'];
 
-    document.title = `${pageTitle} | Pangaea Pathways CRM`;
+    document.title = `${translateUi(pageTitle)} | Pangaea Pathways CRM`;
     setMetaContent('description', description);
     // CRM routes contain private client and account data and must not be indexed.
     setMetaContent('robots', 'noindex, nofollow, noarchive');
     setMetaContent('googlebot', 'noindex, nofollow, noarchive');
-  }, [pathname]);
+  }, [pathname, language]);
 
   return null;
 }

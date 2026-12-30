@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createHash } from 'node:crypto'
+import uiLanguageBabel from './ui-language-babel.js'
 
 const desktopUiVersion = {
   name: 'pangaea-desktop-ui-version',
@@ -26,7 +27,7 @@ const desktopUiVersion = {
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), desktopUiVersion],
+  plugins: [react({ babel: { plugins: [uiLanguageBabel] } }), desktopUiVersion],
   server: {
     port: 3000,
     proxy: {
