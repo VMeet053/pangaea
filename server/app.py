@@ -43,6 +43,7 @@ from routes.audit_logs import router as audit_logs_router
 from routes.eoi import router as eoi_router
 from routes.eoi_tracking import router as eoi_tracking_router
 from routes.colleges import router as colleges_router, eligibility_router
+from routes.studyqa import router as studyqa_router
 from routes.announcements import router as announcements_router
 from routes.access_control import router as access_control_router
 from routes.lead_forms import router as lead_forms_router
@@ -156,6 +157,7 @@ app.include_router(eoi_router)
 app.include_router(eoi_tracking_router)
 app.include_router(colleges_router)
 app.include_router(eligibility_router)
+app.include_router(studyqa_router)
 app.include_router(announcements_router)
 app.include_router(access_control_router)
 app.include_router(lead_forms_router)
