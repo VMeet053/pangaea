@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, BookOpen, BookOpenText, Check, ChevronRight, Lightbulb, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Lightbulb, Search, X } from 'lucide-react';
 import { guideSections } from '../data/quickGuideContent';
 import './QuickGuide.css';
 
@@ -122,17 +122,6 @@ export default function QuickGuide({ guidePaths: providedPaths, onOpenPage }) {
 
   return (
     <div className="quick-guide-page">
-      <header className="quick-guide-hero">
-        <div className="quick-guide-hero-icon"><BookOpenText size={28} /></div>
-        <div className="quick-guide-hero-copy">
-          <p className="quick-guide-eyebrow">CRM help centre</p>
-          <h1>Quick Guide</h1>
-          <p>Learn how to use the CRM with simple English instructions, one step at a time.</p>
-        </div>
-        <button className="quick-guide-primary" type="button" onClick={() => setSelectedId(entries[0].id)}>
-          <BookOpen size={17} /> Start guide
-        </button>
-      </header>
       <div className="quick-guide-controls">
         <div className="quick-guide-search">
           <Search size={19} aria-hidden="true" />
