@@ -17,6 +17,7 @@ from utils.financial_year import apply_financial_year
 from middleware.auth import get_current_user
 from utils.db import db
 from utils.eoi_duplicates import find_pdf_duplicate, find_tracking_duplicate
+from utils.eoi_pdf_fields import extract_form_fields, is_signature_payload
 from utils.trash import archive_eoi_record
 
 
@@ -283,11 +284,7 @@ def _read_pdf(contents, filename):
         if len(reader.pages) > MAX_PDF_PAGES:
             raise HTTPException(status_code=400, detail="This PDF has more than 100 pages. Please upload the EOI document by itself.")
         pages = [{"page": index + 1, "text": (page.extract_text() or "").strip()} for index, page in enumerate(reader.pages)]
-        pdf_fields = []
-        for name, field in (reader.get_fields() or {}).items():
-            value = field.get("/V")
-            if value is not None and str(value).strip() and str(value).strip() not in {"/Off", "/None"}:
-                pdf_fields.append({"label": str(name), "value": str(value).strip()})
+        pdf_fields = extract_form_fields(reader.get_fields())
         return pages, pdf_fields
     except HTTPException:
         raise
@@ -357,6 +354,8 @@ async def save_eoi_record(
         parsed_fields = json.loads(fields)
         if not isinstance(parsed_fields, list):
             raise ValueError("Fields must be a list")
+        # Older review forms may still contain a PDF signature dictionary as text.
+        parsed_fields = [item for item in parsed_fields if not (isinstance(item, dict) and is_signature_payload(item.get("value")))]
         safe_fields = [field.model_dump() for field in [EoiField(**item) for item in parsed_fields]]
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=400, detail="The extracted EOI fields are invalid.") from exc

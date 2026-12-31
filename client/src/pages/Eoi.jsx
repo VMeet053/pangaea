@@ -68,9 +68,28 @@ function toDisplayLabel(label) {
   return cleanLine(friendlyName.replace(/[_*]+/g, ' ').replace(/\s+/g, ' ')).replace(/\b\w/g, letter => letter.toUpperCase());
 }
 
+function isSignaturePayload(value) {
+  return typeof value === 'string' && value.includes('/Sig') && (value.includes('/Contents') || value.includes('/SubFilter'));
+}
+
+function prepareReviewFields(fields) {
+  const encoder = new TextEncoder();
+  const result = [];
+  let bytes = 2;
+  for (const field of fields) {
+    if (!field.label || typeof field.value !== 'string' || !field.value || isSignaturePayload(field.value) || field.value.length > 20000) continue;
+    const clean = { ...field, label: field.label.slice(0, 200) };
+    const size = encoder.encode(JSON.stringify(clean)).length + 1;
+    if (result.length >= 1000 || bytes + size > 1800000) continue;
+    result.push(clean);
+    bytes += size;
+  }
+  return result;
+}
+
 function extractFields(pages, pdfFormFields = []) {
   const fields = pdfFormFields
-    .filter(field => field.label && field.value)
+    .filter(field => field.label && field.value && !isSignaturePayload(field.value))
     .map((field, index) => ({ id: `pdf-field-${index}`, label: toDisplayLabel(field.label), value: field.value, page: null }));
 
   pages.forEach(({ page, text }) => {
@@ -108,12 +127,18 @@ function extractFields(pages, pdfFormFields = []) {
   });
 
   const seen = new Map();
-  return fields.filter((field, index) => fields.findIndex(candidate => candidate.label.toLowerCase() === field.label.toLowerCase() && candidate.value === field.value && candidate.page === field.page) === index).map(field => {
+  const unique = new Set();
+  return prepareReviewFields(fields.filter(field => {
+    const key = JSON.stringify([field.label.toLowerCase(), field.value, field.page]);
+    if (unique.has(key)) return false;
+    unique.add(key);
+    return true;
+  }).map(field => {
     const normalized = field.label.toLowerCase();
     const count = (seen.get(normalized) || 0) + 1;
     seen.set(normalized, count);
     return count > 1 ? { ...field, label: `${field.label} (${count})` } : field;
-  });
+  }));
 }
 
 export default function Eoi() {
@@ -217,9 +242,10 @@ export default function Eoi() {
     if (!sourceFile || !document) return;
     setSaving(true);
     setError('');
+    setNotice('');
     const formData = new FormData();
     formData.append('file', sourceFile);
-    formData.append('fields', JSON.stringify(fields));
+    formData.append('fields', JSON.stringify(prepareReviewFields(fields)));
     formData.append('page_count', String(document.pageCount || 0));
     try {
       const response = await axios.post('/api/eoi/records', formData);
@@ -274,7 +300,7 @@ export default function Eoi() {
       setDocument(null);
       setSourceFile(null);
       setSelectedRecord(record);
-      setFields(record.fields || []);
+      setFields(prepareReviewFields(record.fields || []));
       requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (openError) {
       setError(openError.response?.data?.detail || 'Could not open this EOI record.');
@@ -287,8 +313,9 @@ export default function Eoi() {
     if (!selectedRecord) return;
     setUpdating(true);
     setError('');
+    setNotice('');
     try {
-      const response = await axios.put(`/api/eoi/records/${selectedRecord._id}`, { fields });
+      const response = await axios.put(`/api/eoi/records/${selectedRecord._id}`, { fields: prepareReviewFields(fields) });
       setSelectedRecord(response.data);
       setFields(response.data.fields || []);
       let trackingSynced = false;
@@ -552,6 +579,7 @@ function EoiFields({ fields, pages, onChange }) {
   });
   const generalFields = groups.get('PDF form fields') || [];
   return <div className="space-y-6 p-5 sm:p-6">
+    <p className="text-xs text-slate-500">Signature data is omitted from editable fields. Large forms may show a limited set of editable fields. The original PDF and full extracted page text remain available.</p>
     {generalFields.length > 0 && <section><h3 className="mb-3 border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">PDF form fields</h3><div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">{generalFields.map(field => <EoiField key={field.id} field={field} onChange={onChange} />)}</div></section>}
     {!fields.length && <p className="rounded-lg bg-sky-50 px-4 py-3 text-sm text-sky-900">The PDF did not expose separate labeled values. Every page’s complete extracted content is included below in the form.</p>}
     {pages.length ? pages.map((page, index) => {
@@ -567,7 +595,7 @@ function EoiFields({ fields, pages, onChange }) {
 }
 
 function EoiField({ field, onChange }) {
-  return <label className="block min-w-0"><span className="mb-1.5 block truncate text-xs font-semibold uppercase tracking-wide text-slate-600">{field.label}</span>{field.value.length > 100 ? <textarea rows={3} value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /> : <input type="text" value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" />}</label>;
+  return <label className="block min-w-0"><span className="mb-1.5 block truncate text-xs font-semibold uppercase tracking-wide text-slate-600">{field.label}</span>{field.value.length > 100 ? <textarea rows={3} maxLength={20000} value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" /> : <input type="text" maxLength={20000} value={field.value} onChange={event => onChange(field.id, event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-600 focus:ring-2 focus:ring-sky-100" />}</label>;
 }
 
 function PdfPreview({ file, url }) {
