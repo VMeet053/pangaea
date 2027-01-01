@@ -61,17 +61,6 @@ export const AuthProvider = ({ children }) => {
     checkAuth();
   }, []);
 
-  const ensureAttendanceClockIn = async () => {
-    try {
-      await axios.post('/api/hr/attendance/clock-in?source=session_restore', {}, { withCredentials: true });
-    } catch (error) {
-      const detail = error.response?.data?.detail || '';
-      if (!String(detail).toLowerCase().includes('already clocked in')) {
-        console.error('Automatic attendance clock-in failed:', error);
-      }
-    }
-  };
-
   const checkAuth = async () => {
     try {
       const [res, branchResponse] = await Promise.all([
@@ -81,11 +70,6 @@ export const AuthProvider = ({ children }) => {
       const authenticatedUser = res.data;
       const branches = (Array.isArray(branchResponse?.data) ? branchResponse.data : [])
         .filter(branch => branch?._id && !branch.isDeleted);
-
-      // The API login flow also clocks in server-side. This idempotent call
-      // covers restored sessions and ensures the attendance page sees the
-      // record immediately after authentication completes.
-      await ensureAttendanceClockIn();
 
       const key = activeBranchStorageKey(authenticatedUser._id || authenticatedUser.id);
       const yearKey = financialYearStorageKey(authenticatedUser._id || authenticatedUser.id);
@@ -161,7 +145,8 @@ export const AuthProvider = ({ children }) => {
 
     // A user can leave the CRM open without making requests. Periodically
     // verify the cookie so a login from another PC signs this page out too.
-    const intervalId = window.setInterval(() => {
+    const refreshAuthenticatedUser = () => {
+      if (document.visibilityState === 'hidden') return;
       axios.get('/api/auth/me', { withCredentials: true })
         .then(response => setUser(currentUser => (
           JSON.stringify(currentUser) === JSON.stringify(response.data) ? currentUser : response.data
@@ -169,12 +154,15 @@ export const AuthProvider = ({ children }) => {
         .catch((error) => {
           if (error.response?.status === 401) expireSession();
         });
-    }, 15000);
+    };
+    const intervalId = window.setInterval(refreshAuthenticatedUser, 60000);
+    document.addEventListener('visibilitychange', refreshAuthenticatedUser);
 
     return () => {
       axios.interceptors.response.eject(interceptorId);
       axios.interceptors.request.eject(requestInterceptorId);
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshAuthenticatedUser);
     };
   }, [user, resourceCache]);
 

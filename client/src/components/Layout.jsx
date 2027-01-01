@@ -200,6 +200,7 @@ export default function Layout() {
     }
     let active = true;
     const refreshUnreadCount = () => {
+      if (document.visibilityState === 'hidden') return;
       axios.get('/api/announcements/unread-count')
         .then(response => { if (active) setAnnouncementUnreadCount(Number(response.data?.count) || 0); })
         .catch(() => {});
@@ -207,10 +208,12 @@ export default function Layout() {
     refreshUnreadCount();
     const interval = window.setInterval(refreshUnreadCount, 30000);
     window.addEventListener('announcements:updated', refreshUnreadCount);
+    document.addEventListener('visibilitychange', refreshUnreadCount);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener('announcements:updated', refreshUnreadCount);
+      document.removeEventListener('visibilitychange', refreshUnreadCount);
     };
   }, [user?._id, canSeeAnnouncements]);
 
@@ -221,19 +224,22 @@ export default function Layout() {
     }
     let active = true;
     const refreshUnreadCount = () => {
+      if (document.visibilityState === 'hidden') return;
       axios.get('/api/chat/unread-count', { withCredentials: true })
         .then(response => { if (active) setChatUnreadCount(Number(response.data?.count) || 0); })
         .catch(() => {});
     };
     refreshUnreadCount();
-    const interval = window.setInterval(refreshUnreadCount, 5000);
+    const interval = window.setInterval(refreshUnreadCount, 30000);
     window.addEventListener('chat:updated', refreshUnreadCount);
     window.addEventListener('focus', refreshUnreadCount);
+    document.addEventListener('visibilitychange', refreshUnreadCount);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener('chat:updated', refreshUnreadCount);
       window.removeEventListener('focus', refreshUnreadCount);
+      document.removeEventListener('visibilitychange', refreshUnreadCount);
     };
   }, [user?._id]);
 
