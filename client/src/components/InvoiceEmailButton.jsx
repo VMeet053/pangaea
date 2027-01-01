@@ -34,8 +34,9 @@ export default function InvoiceEmailButton({ invoice, className = '' }) {
 
   const onClick = event => {
     event.stopPropagation();
-    if (invoice.clientEmail || savedEmail) send('');
-    else { setEmail(''); setNeedsEmail(true); setNotice(null); }
+    setEmail(invoice.clientEmail || savedEmail || '');
+    setNeedsEmail(true);
+    setNotice(null);
   };
 
   return <>
@@ -47,7 +48,7 @@ export default function InvoiceEmailButton({ invoice, className = '' }) {
         <form role="dialog" aria-modal="true" aria-label="Enter client email" onSubmit={event => { event.preventDefault(); event.stopPropagation(); send(email.trim()); }}
           className="w-full max-w-sm rounded-xl bg-white p-5 text-slate-900 shadow-xl">
           <h3 className="text-lg font-semibold">Send invoice to client</h3>
-          <p className="mt-1 text-sm text-slate-600">Enter the client email for invoice {invoice.number}.</p>
+          <p className="mt-1 text-sm text-slate-600">Confirm or change the recipient for invoice {invoice.number}.</p>
           <label className="mt-4 block text-sm font-medium">Client email
             <input type="email" required autoFocus value={email} onChange={event => setEmail(event.target.value)} placeholder="client@example.com"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />

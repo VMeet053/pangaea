@@ -776,7 +776,7 @@ def send_invoice_email(invoice_id: str, request: InvoiceEmailRequest, current_us
     invoice = _scoped_invoice(invoice_id, current_user)
     lead, pdf_buffer = _invoice_pdf_data(invoice, invoice_id)
     saved_recipient = _invoice_client_email(invoice, lead)
-    recipient = saved_recipient or (str(request.email) if request.email else "")
+    recipient = str(request.email) if request.email else saved_recipient
     if not recipient:
         raise HTTPException(status_code=400, detail="Enter a valid client email before sending.")
     number = str(invoice.get("number") or "Invoice")
