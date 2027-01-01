@@ -3,6 +3,7 @@ import axios from 'axios';
 import { CircleDollarSign, Clock3, Download, Landmark, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 import { PaginationControls, useClientPagination } from '../components/ClientPagination';
+import InvoiceEmailButton from '../components/InvoiceEmailButton';
 
 const COUNTRY_LABELS = {
   au: 'Australia', aus: 'Australia', australia: 'Australia',
@@ -45,6 +46,7 @@ export default function Finance() {
   const canDeleteInvoices = isCEO || Boolean(user?.accessRoleId && hasPermission('finance', 'delete'));
   const canCreateInvoices = isCEO || Boolean(user?.accessRoleId && hasPermission('finance', 'entry'));
   const canRecordPayments = isCEO || Boolean(user?.accessRoleId && hasPermission('finance', 'payment'));
+  const canSendInvoices = canCreateInvoices || canRecordPayments || isCEO || Boolean(user?.accessRoleId && hasPermission('finance', 'edit'));
   const countriesByKey = new Map();
   [...branchCountries, ...invoices.map(invoiceCountry), ...leadPayments.map(payment => payment.country)]
     .map(countryLabel)
@@ -317,10 +319,11 @@ export default function Finance() {
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
                       <a onClick={e => e.stopPropagation()} href={invoiceUrl(record._id)} target="_blank" rel="noreferrer" className="text-sky-600 hover:text-sky-800 flex items-center">
                         <Download className="w-4 h-4 mr-1"/> PDF
                       </a>
+                      {canSendInvoices && <InvoiceEmailButton invoice={record} className="inline-flex items-center text-sky-600 hover:text-sky-800" />}
                       {canRecordPayments && record.status !== 'VOID' && Number(record.paidAmount || 0) < adjustedInvoiceTotal(record) && <button type="button" onClick={event => { event.stopPropagation(); setPaymentInvoice(record); setPaymentForm({ amount: '', method: 'Bank Transfer', reference: '' }); }} className="font-medium text-emerald-700 hover:text-emerald-900">Record payment</button>}
                       {canDeleteInvoices && <button type="button" onClick={event => handleDeleteInvoice(record, event)} disabled={Boolean(deletingInvoiceId)} title="Move invoice and any recorded payments to Trash" className="inline-flex items-center text-red-600 hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="mr-1 h-4 w-4" />{deletingInvoiceId === record._id ? 'Moving…' : 'Move to Trash'}</button>}
                       </div>

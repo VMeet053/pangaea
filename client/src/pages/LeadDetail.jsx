@@ -13,6 +13,7 @@ import {
   AlignLeft, AlignCenter, AlignRight, Undo2, Redo2, RemoveFormatting
 } from 'lucide-react';
 import FollowUpModal from '../components/FollowUpModal';
+import InvoiceEmailButton from '../components/InvoiceEmailButton';
 import ManualAgreementSignatureModal from '../components/ManualAgreementSignatureModal';
 import AustraliaCalculators from '../components/AustraliaCalculators';
 import { countries as defaultCountries } from '../lib/countries';
@@ -322,6 +323,7 @@ export default function LeadDetail() {
   const canCreateInvoices = isCEO || (hasIndividualAccess && hasPermission('finance', 'entry'));
   const canEditInvoices = isCEO || (hasIndividualAccess && hasPermission('finance', 'edit'));
   const canRecordPayments = isCEO || (hasIndividualAccess && hasPermission('finance', 'payment'));
+  const canSendInvoices = canCreateInvoices || canEditInvoices || canRecordPayments;
   const canDeleteInvoices = isCEO || Boolean(user?.accessRoleId && hasPermission('finance', 'delete'));
   const canDeleteDocuments = isCEO || Boolean(user?.accessRoleId && (hasPermission('documents', 'delete') || hasPermission(editModule, 'delete')));
   const editModuleQuery = editModule === 'leads' ? '' : `?module=${editModule}`;
@@ -3179,6 +3181,7 @@ export default function LeadDetail() {
                               {inv.description}
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium relative">
+                              {canSendInvoices && <InvoiceEmailButton invoice={inv} className="mr-2 inline-flex items-center rounded-lg px-2 py-1 text-sky-700 hover:bg-sky-50" />}
                               <a
                                 href={`/api/finance/invoices/${inv._id}/pdf?inline=true`}
                                 target="_blank"

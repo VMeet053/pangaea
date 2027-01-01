@@ -4,7 +4,9 @@ from bson import ObjectId
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
+from base64 import b64encode
+from html import escape
 from utils.db import db
 from middleware.auth import get_current_user, get_lead_scope_query
 from models.schemas import InvoiceCreate, InvoiceUpdate, ManualInvoiceCreate, PaymentCreate
@@ -13,6 +15,8 @@ from utils.trash import archive_record
 from utils.financial_year import apply_financial_year
 from utils.service_scope import service_scoped_query, validate_service_index
 from utils.permissions import user_has_permission
+from utils.email_utils import send_reminder_email
+from utils.lead_email import registered_email
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
@@ -31,6 +35,10 @@ class RefundCreate(BaseModel):
     date: date
     reason: str = Field(min_length=1, max_length=1000)
     reference: str = Field(default="", max_length=200)
+
+
+class InvoiceEmailRequest(BaseModel):
+    email: EmailStr | None = None
 
 
 def _money(value):
@@ -155,6 +163,20 @@ def _serialise_invoice(inv):
     inv["lines"] = _invoice_lines(inv["_id"])
     inv["description"] = " + ".join(line["description"] for line in inv["lines"] if line["description"]) or "No description"
     return inv
+
+def _invoice_client_email(invoice, lead=None):
+    if invoice.get("leadId"):
+        if lead is None:
+            lead = db.leads.find_one({"_id": invoice["leadId"]}) or {}
+        try:
+            return registered_email(lead)
+        except HTTPException:
+            pass
+    try:
+        return registered_email({"email": invoice.get("deliveryEmail") or invoice.get("clientEmail") or ""})
+    except HTTPException:
+        return ""
+
 
 def _issuer_country_for_lead(lead):
     """Use the owning branch country; fall back to the lead address for legacy records."""
@@ -527,7 +549,7 @@ def get_all_invoices(current_user = Depends(get_current_user)):
         lead = {}
         if lead_id:
             if lead_id not in leads_by_id:
-                leads_by_id[lead_id] = db.leads.find_one({"_id": lead_id}, {"fullName": 1, "firstName": 1, "lastName": 1, "branchId": 1, "country": 1}) or {}
+                leads_by_id[lead_id] = db.leads.find_one({"_id": lead_id}, {"fullName": 1, "firstName": 1, "lastName": 1, "branchId": 1, "country": 1, "email": 1, "emailAddresses": 1}) or {}
             lead = leads_by_id[lead_id]
         issuer_country = inv.get("issuerCountry")
         if not issuer_country:
@@ -539,6 +561,7 @@ def get_all_invoices(current_user = Depends(get_current_user)):
                 continue
         inv["issuerCountry"] = issuer_country
         inv["clientName"] = inv.get("clientName") or lead.get("fullName") or " ".join(filter(None, (lead.get("firstName"), lead.get("lastName")))) or "Unknown client"
+        inv["clientEmail"] = _invoice_client_email(inv, lead)
         invs.append(_serialise_invoice(inv))
     return invs
 
@@ -671,6 +694,7 @@ def get_lead_invoices(lead_id: str, service_index: int | None = Query(None, alia
     cursor = db.invoices.find(invoice_query).sort("createdAt", -1)
     invs = []
     for inv in cursor:
+        inv["clientEmail"] = _invoice_client_email(inv, lead)
         invs.append(_serialise_invoice(inv))
     return invs
 
@@ -716,9 +740,7 @@ def add_payment(invoice_id: str, payment: PaymentCreate, current_user = Depends(
     
     return {"message": "Payment recorded"}
 
-@router.get("/invoices/{invoice_id}/pdf")
-def download_invoice_pdf(invoice_id: str, inline: bool = False, current_user = Depends(get_current_user)):
-    invoice = _scoped_invoice(invoice_id, current_user)
+def _invoice_pdf_data(invoice, invoice_id):
     if invoice.get("leadId"):
         lead = db.leads.find_one({"_id": invoice["leadId"]})
         if not lead:
@@ -726,16 +748,46 @@ def download_invoice_pdf(invoice_id: str, inline: bool = False, current_user = D
     else:
         lead = {
             "fullName": invoice.get("clientName") or "Client",
-            "email": invoice.get("clientEmail") or "",
+            "email": invoice.get("deliveryEmail") or invoice.get("clientEmail") or "",
             "phone": invoice.get("clientPhone") or "",
         }
     invoice["issuerCountry"] = invoice.get("issuerCountry") or invoice.get("country") or _issuer_country_for_lead(lead)
     lines = list(db.invoiceLines.find({"invoiceId": ObjectId(invoice_id)}).sort("sortOrder", 1))
     
-    pdf_buffer = generate_invoice_pdf(invoice, lead, lines)
-    
+    return lead, generate_invoice_pdf(invoice, lead, lines)
+
+
+@router.get("/invoices/{invoice_id}/pdf")
+def download_invoice_pdf(invoice_id: str, inline: bool = False, current_user = Depends(get_current_user)):
+    invoice = _scoped_invoice(invoice_id, current_user)
+    _, pdf_buffer = _invoice_pdf_data(invoice, invoice_id)
     return StreamingResponse(
         pdf_buffer, 
         media_type="application/pdf", 
         headers={"Content-Disposition": ('inline' if inline else 'attachment') + f"; filename={invoice['number']}.pdf"}
     )
+
+@router.post("/invoices/{invoice_id}/send-email")
+def send_invoice_email(invoice_id: str, request: InvoiceEmailRequest, current_user=Depends(get_current_user)):
+    if current_user.get("role") != "CEO" and not any(
+        user_has_permission(current_user, "finance", action) for action in ("entry", "edit", "payment")
+    ):
+        raise HTTPException(status_code=403, detail="You do not have permission to send invoices.")
+    invoice = _scoped_invoice(invoice_id, current_user)
+    lead, pdf_buffer = _invoice_pdf_data(invoice, invoice_id)
+    saved_recipient = _invoice_client_email(invoice, lead)
+    recipient = saved_recipient or (str(request.email) if request.email else "")
+    if not recipient:
+        raise HTTPException(status_code=400, detail="Enter a valid client email before sending.")
+    number = str(invoice.get("number") or "Invoice")
+    name = lead.get("fullName") or "Client"
+    subject = f"Invoice {number} - Pangaea Pathways"
+    message = f"Hello {name},\n\nPlease find invoice {number} attached.\n\nBest regards,\nPangaea Pathways"
+    html = "<p>" + escape(message).replace("\n", "<br>") + "</p>"
+    attachment = [{"filename": f"{number}.pdf", "content": b64encode(pdf_buffer.getvalue()).decode("ascii")}]
+    if not saved_recipient:
+        db.invoices.update_one({"_id": invoice["_id"]}, {"$set": {"deliveryEmail": recipient}})
+    sent, _ = send_reminder_email(recipient, subject, html, message, attachments=attachment)
+    if not sent:
+        raise HTTPException(status_code=502, detail="Email delivery was not confirmed. Check the email provider before retrying.")
+    return {"message": "Invoice email accepted for delivery.", "recipientEmail": recipient}
