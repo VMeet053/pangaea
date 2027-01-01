@@ -47,7 +47,7 @@ def visitor_visa_checklist_email(client_name, attachment_name, application_type=
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px 0">
 <!--[if mso]><table role="presentation" width="680" align="center"><tr><td><![endif]-->
 <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:680px;background-color:#ffffff;border:1px solid #d8e3ee">
-<tr><td style="padding:0;font-size:0;line-height:0"><img src="{ASSET_BASE}/header.png" width="680" alt="Pangaea Pathways document checklist" style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>
+<tr><td style="padding:20px 7%;border-bottom:3px solid #173b63"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="font-size:18px;font-weight:bold;letter-spacing:1px;color:#173b63">PANGAEA PATHWAYS</td><td align="right" style="font-size:12px;color:#52677f">Education &nbsp; | &nbsp; Migration &nbsp; | &nbsp; Contact Us</td></tr></table></td></tr>
 <tr><td style="padding:26px 7% 14px;background-color:#eaf3fb"><h1 style="margin:0 0 7px;font-size:27px;line-height:1.25;color:#173b63">Document Checklist</h1><p style="margin:0 0 7px;font-size:14px;font-weight:bold;color:#12608f">Your application starts here.</p><p style="margin:0;font-size:14px;line-height:1.6">Please review the checklist and prepare the required documents for your application.</p></td></tr>
 <tr><td style="padding:20px 7% 0">
 <h2 style="margin:0 0 10px;font-size:18px;line-height:1.5;color:#134779">Dear {escape(client_name)},</h2>
