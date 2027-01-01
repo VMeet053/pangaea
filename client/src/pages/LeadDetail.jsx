@@ -795,11 +795,17 @@ export default function LeadDetail() {
         reminderType,
         recipientEmail,
         pendingItems,
+        applicationType: reminderType === 'DOCUMENT_CHECKLIST' ? [
+          activeServiceField('preferredVisa'), activeServiceField('currentVisaType'), activeServiceField('visaType'),
+          activeServiceField('serviceType'), activeServiceField('productLine'),
+          activeClientField('currentVisaType'), activeClientField('preferredVisa'), activeClientField('visaType'),
+          activeClientField('serviceType'), activeClientField('productLine'),
+        ].map(value => String(value || '').trim()).find(value => value && !['other', 'unknown'].includes(value.toLowerCase())) || 'application' : undefined,
         attachmentName: reminderType === 'DOCUMENT_CHECKLIST' ? checklistPdf.name : undefined,
         attachmentContent: reminderType === 'DOCUMENT_CHECKLIST' ? attachmentContent : undefined,
         feeDetails: reminderType === 'FEE_REMINDER' ? feeReminderDetails : undefined,
       });
-      const reminderName = reminderType === 'FEE_REMINDER' ? 'Fee reminder' : reminderType === 'DOCUMENT_CHECKLIST' ? 'Visitor Visa document checklist' : 'Document reminder';
+      const reminderName = reminderType === 'FEE_REMINDER' ? 'Fee reminder' : reminderType === 'DOCUMENT_CHECKLIST' ? 'Document checklist' : 'Document reminder';
       alert(`${reminderName} accepted for delivery to ${response.data.recipientEmail}.`);
     } catch (error) {
       alert(error.response?.data?.detail || error.message || 'Reminder email could not be sent.');
@@ -2249,9 +2255,9 @@ export default function LeadDetail() {
                     <div className="mt-3 space-y-2">
                       {reminderType === 'DOCUMENT_CHECKLIST' ? (
                         <div className="rounded-lg border border-slate-200 bg-white px-3 py-3">
-                          <label htmlFor="visitor-visa-checklist-upload" className="mb-2 block text-xs font-semibold text-slate-700">Upload checklist PDF</label>
+                          <label htmlFor="document-checklist-upload" className="mb-2 block text-xs font-semibold text-slate-700">Upload document checklist PDF</label>
                           <input
-                            id="visitor-visa-checklist-upload"
+                            id="document-checklist-upload"
                             type="file"
                             accept=".pdf,application/pdf"
                             disabled={isSendingReminder}
@@ -2273,8 +2279,8 @@ export default function LeadDetail() {
                             className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-sky-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-sky-800 hover:file:bg-sky-200"
                           />
                           {checklistPdfError && <p className="mt-2 text-xs text-rose-600">{checklistPdfError}</p>}
-                          {checklistPdf && <p className="mt-2 break-all text-xs text-slate-600">Selected PDF: <span className="font-semibold">{checklistPdf.name}</span><br />Email subject: <span className="font-semibold">{checklistPdf.name}</span></p>}
-                          <p className="mt-2 text-[11px] text-slate-500">Select a PDF manually (maximum 3 MB). It will not be attached until you choose a file and send the email.</p>
+                          {checklistPdf && <p className="mt-2 break-all text-xs text-slate-600">Email attachment: <span className="font-semibold">{checklistPdf.name}</span></p>}
+                          <p className="mt-2 text-[11px] text-slate-500">Choose the client’s checklist PDF to attach (maximum 3 MB). The email will use the Document Checklist format.</p>
                         </div>
                       ) : (
                         <>

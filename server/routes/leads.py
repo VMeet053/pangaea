@@ -1964,7 +1964,14 @@ def send_client_reminder(lead_id: str, payload: dict, current_user=Depends(get_c
         html_content = pending_documents_email(client_name, items)
     elif reminder_type == "DOCUMENT_CHECKLIST":
         from utils.reminder_template import visitor_visa_checklist_email
-        html_content, text_content = visitor_visa_checklist_email(client_name, attachment_filename)
+        application_type = str(payload.get("applicationType") or "").strip()
+        if not application_type:
+            application_type = next((str(lead.get(key) or "").strip() for key in (
+                "currentVisaType", "preferredVisa", "visaType", "serviceType", "productLine"
+            ) if str(lead.get(key) or "").strip().casefold() not in ("other", "unknown")), "application")
+        application_type = application_type[:160]
+        subject = f"Document Checklist for {application_type} - Pangaea Pathways"
+        html_content, text_content = visitor_visa_checklist_email(client_name, attachment_filename, application_type)
     else:
         from utils.fee_reminder_template import outstanding_fees_email
         selected_numbers = [item.split(":", 1)[0].strip() for item in items]

@@ -27,28 +27,51 @@ def pending_documents_email(client_name, items):
 </td></tr></table></body></html>'''
 
 
-def visitor_visa_checklist_email(client_name, attachment_name):
+def visitor_visa_checklist_email(client_name, attachment_name, application_type="application"):
+    client_name = str(client_name or "Client")
+    attachment_name = str(attachment_name or "Document checklist PDF")
+    application_type = str(application_type or "application")
+    instructions = [
+        "Ensure all documents are clear, complete and readable.",
+        "Provide documents in PDF format wherever possible.",
+        "Ensure all documents are valid and up to date.",
+    ]
+    instruction_rows = "".join(
+        f'<tr><td valign="top" style="padding:2px 9px 2px 0;color:#12608f;font-size:15px">&#8226;</td>'
+        f'<td style="padding:2px 0;font-size:14px;line-height:1.6;color:#173b63">{escape(item)}</td></tr>'
+        for item in instructions
+    )
     html_content = f'''<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;padding:0;background-color:#eef4f9;font-family:Arial,Helvetica,sans-serif;color:#173b63">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px 0">
 <!--[if mso]><table role="presentation" width="680" align="center"><tr><td><![endif]-->
 <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:680px;background-color:#ffffff;border:1px solid #d8e3ee">
-<tr><td style="padding:0;font-size:0;line-height:0"><img src="{ASSET_BASE}/header.png" width="680" alt="Pangaea Pathways - Australian Visitor Visa Subclass 600 Document Checklist" style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>
-<tr><td style="padding:28px 7% 0">
-<h2 style="margin:0 0 12px;font-size:19px;line-height:1.5;color:#134779">Dear {escape(client_name)},</h2>
-<p style="margin:0 0 18px;font-size:14px;line-height:1.8">Please find attached the complete document checklist for your Australian Visitor Visa (Subclass 600) application.</p>
-<p style="margin:0 0 18px;font-size:14px;line-height:1.8"><strong>Attachment:</strong> {escape(attachment_name)}</p>
+<tr><td style="padding:0;font-size:0;line-height:0"><img src="{ASSET_BASE}/header.png" width="680" alt="Pangaea Pathways document checklist" style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>
+<tr><td style="padding:26px 7% 14px;background-color:#eaf3fb"><h1 style="margin:0 0 7px;font-size:27px;line-height:1.25;color:#173b63">Document Checklist</h1><p style="margin:0 0 7px;font-size:14px;font-weight:bold;color:#12608f">Your application starts here.</p><p style="margin:0;font-size:14px;line-height:1.6">Please review the checklist and prepare the required documents for your application.</p></td></tr>
+<tr><td style="padding:20px 7% 0">
+<h2 style="margin:0 0 10px;font-size:18px;line-height:1.5;color:#134779">Dear {escape(client_name)},</h2>
+<p style="margin:0 0 9px;font-size:14px;line-height:1.7">Please find attached the document checklist for your {escape(application_type)}.</p>
+<p style="margin:0 0 14px;font-size:14px;line-height:1.7">Kindly review the checklist and provide all applicable documents at your earliest convenience.</p>
+<p style="margin:0 0 5px;font-size:14px;font-weight:bold">Important instructions:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:14px">{instruction_rows}</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border:1px solid #d4e2ef;border-radius:8px;background-color:#f2f7fc"><tr><td width="40" valign="middle" style="padding:11px 0 11px 13px;font-size:20px;color:#165586">&#128196;</td><td style="padding:10px 12px 10px 0;font-size:13px;line-height:1.55;color:#173b63"><strong>Attachment</strong><br>{escape(attachment_name)}</td></tr></table>
 </td></tr>
-<tr><td style="padding:26px 7% 24px;font-size:14px;line-height:1.7">Please contact us if you need assistance.<br><br>Regards,<br><strong>Pangaea Pathways</strong></td></tr>
+<tr><td style="padding:16px 7% 24px;font-size:14px;line-height:1.7">Should you require assistance, please feel free to contact us.<br><br>Kind regards,<br><strong>Pangaea Pathways Team</strong></td></tr>
 <tr><td style="padding:0;font-size:0;line-height:0;background-color:#103b65"><img src="{ASSET_BASE}/footer.png" width="680" alt="Pangaea Pathways - Education and Migration Consultancy. This email is confidential." style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>
 </table><!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>'''
     text_content = (
+        "Document Checklist\nYour application starts here.\n\n"
+        "Please review the checklist and prepare the required documents for your application.\n\n"
         f"Dear {client_name},\n\n"
-        "Please find attached the complete document checklist for your Australian Visitor Visa (Subclass 600) application.\n\n"
-        f"Attachment: {attachment_name}\n\n"
-        "Please contact us if you need assistance.\n\nRegards,\nPangaea Pathways"
+        f"Please find attached the document checklist for your {application_type}.\n"
+        "Kindly review the checklist and provide all applicable documents at your earliest convenience.\n\n"
+        "Important instructions:\n"
+        + "\n".join(f"- {item}" for item in instructions)
+        + f"\n\nAttachment\n{attachment_name}\n\n"
+        "Should you require assistance, please feel free to contact us.\n\n"
+        "Kind regards,\nPangaea Pathways Team"
     )
     return html_content, text_content
 
