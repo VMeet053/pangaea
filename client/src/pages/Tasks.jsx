@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
+import { userDisplayName } from '../lib/userDisplayName';
 import { useAuth } from '../lib/AuthContext';
 import { 
   CheckSquare, Plus, Search, Calendar, AlertCircle, 
@@ -472,7 +473,7 @@ export default function Tasks() {
                 >
                   <option value="">Select Employee...</option>
                   {users.map(u => (
-                    <option key={u._id} value={u._id}>{u.name} ({u.role})</option>
+                    <option key={u._id} value={u._id}>{userDisplayName(u)}</option>
                   ))}
                 </select>
               </div>

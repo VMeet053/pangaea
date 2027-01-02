@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { userDisplayName } from '../lib/userDisplayName';
 import { useAuth } from '../lib/AuthContext';
 import { ArrowRightLeft, Users, Building2, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -132,7 +133,7 @@ export default function LeadTransfer() {
             <select name="sourceUserId" value={formData.sourceUserId} onChange={handleChange} className="w-full border border-slate-300 rounded-lg py-2.5 px-3 text-sm focus:ring-sky-500 focus:border-sky-500 bg-white">
               <option value="">-- Select Source User --</option>
               {users.map(u => (
-                <option key={u._id} value={u._id}>{u.name} ({u.role})</option>
+                <option key={u._id} value={u._id}>{userDisplayName(u)}</option>
               ))}
             </select>
           </div>
@@ -160,7 +161,7 @@ export default function LeadTransfer() {
               <select name="destinationUserId" value={formData.destinationUserId} onChange={handleChange} className="w-full border border-slate-300 rounded-lg py-2.5 px-3 text-sm focus:ring-sky-500 focus:border-sky-500 bg-white">
                 <option value="">-- Select Destination User --</option>
                 {users.map(u => (
-                  <option key={u._id} value={u._id}>{u.name} ({u.role})</option>
+                  <option key={u._id} value={u._id}>{userDisplayName(u)}</option>
                 ))}
               </select>
             </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import { userDisplayName } from '../lib/userDisplayName';
 import { useAuth } from '../lib/AuthContext';
 import { getServiceLeadClientInfo } from '../lib/leadClientInfo';
 import {
@@ -4358,7 +4359,7 @@ export default function LeadDetail() {
                     <option value="">{loadingUsers ? 'Loading users...' : usersList.length ? 'Select User' : 'No active users available'}</option>
                     {usersList.map((usr) => (
                       <option key={usr._id} value={usr._id}>
-                        {usr.name || usr.email || 'User'}
+                        {userDisplayName(usr)}
                       </option>
                     ))}
                   </select>

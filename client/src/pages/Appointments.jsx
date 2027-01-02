@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { useAuth } from '../lib/AuthContext';
+import { userDisplayName } from '../lib/userDisplayName';
 import { 
   Calendar, Clock, Plus, Search, Filter, X, Check, Edit, Trash2, 
   MapPin, Video, Phone, CheckCircle2, AlertTriangle, HelpCircle, 
@@ -842,7 +843,7 @@ export default function Appointments() {
                   >
                     <option value="">-- Assign to Me --</option>
                     {users.map((u) => (
-                      <option key={u._id} value={u._id}>{u.name} ({u.role})</option>
+                      <option key={u._id} value={u._id}>{userDisplayName(u)}</option>
                     ))}
                   </select>
                 </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { History, RefreshCw } from 'lucide-react';
+import { userDisplayName } from '../lib/userDisplayName';
 
 const PAGE_SIZE = 50;
 
@@ -36,7 +37,7 @@ export default function AuditLogs() {
     <section className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-4">
       <label className="text-xs font-semibold text-slate-600">From date<input type="date" value={from} max={to || undefined} onChange={event => { setFrom(event.target.value); setPage(1); }} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-normal text-slate-900" /></label>
       <label className="text-xs font-semibold text-slate-600">To date<input type="date" value={to} min={from || undefined} onChange={event => { setTo(event.target.value); setPage(1); }} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-normal text-slate-900" /></label>
-      <label className="text-xs font-semibold text-slate-600">User<select value={userId} onChange={event => { setUserId(event.target.value); setPage(1); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900"><option value="all">All users</option>{data.users.map(user => <option key={user.id} value={user.id}>{user.name} · {user.role}</option>)}</select></label>
+      <label className="text-xs font-semibold text-slate-600">User<select value={userId} onChange={event => { setUserId(event.target.value); setPage(1); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900"><option value="all">All users</option>{data.users.map(user => <option key={user.id} value={user.id}>{userDisplayName(user)}</option>)}</select></label>
       <div className="flex items-end"><div className="w-full rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-600">{data.total || 0} events</div></div>
     </section>
 

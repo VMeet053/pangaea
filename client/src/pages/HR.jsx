@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
+import { userDisplayName } from '../lib/userDisplayName';
 import { useAuth } from '../lib/AuthContext';
 import { 
   Users, CheckCircle, XCircle, Calendar, Clock, 
@@ -143,9 +144,7 @@ export default function HR() {
     counts[employee.name] = (counts[employee.name] || 0) + 1;
     return counts;
   }, {});
-  const formatReportEmployee = employee => reportEmployeeNameCounts[employee.name || 'Unknown employee'] > 1 && employee.userId
-    ? `${employee.name || 'Unknown employee'} · ${employee.userId.slice(-6)}`
-    : employee.name || 'Unknown employee';
+  const formatReportEmployee = employee => userDisplayName(employee, 'Unknown employee');
   const reportAttendance = attendanceRecords
     .filter(record => (!reportUser || getEmployeeKey(record) === reportUser)
       && (!reportFromDate || (record.workDate || '') >= reportFromDate)

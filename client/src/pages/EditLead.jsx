@@ -2,6 +2,7 @@ import RejectedCountries from '../components/RejectedCountries';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { userDisplayName } from '../lib/userDisplayName';
 import { useAuth } from '../lib/AuthContext';
 import { getServiceLeadClientInfo } from '../lib/leadClientInfo';
 import { User, Phone, Briefcase, Users, X, Plus, Trash2, Building2 } from 'lucide-react';
@@ -1902,7 +1903,7 @@ export default function EditLead() {
                     <select value={srv.assignTo} onChange={(e) => handleServiceChange(idx, 'assignTo', e.target.value)} className={getInputClass(`service_${idx}_assignTo`)}>
                       <option value="">Select User</option>
                       {usersList.map(u => (
-                        <option key={u._id} value={u._id}>{u.name}</option>
+                        <option key={u._id} value={u._id}>{userDisplayName(u)}</option>
                       ))}
                     </select>
                   </div>

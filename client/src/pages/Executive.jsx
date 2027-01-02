@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { userDisplayName } from '../lib/userDisplayName';
 import { GitBranch, Mail, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { useAuth } from '../lib/AuthContext';
 import './Executive.css';
@@ -71,7 +72,7 @@ function ExecutiveForm({ form, setForm, editing, nodes, onClose, onSubmit, savin
           <label>Email <span>(optional)</span><input type="email" maxLength={254} value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} placeholder="name@example.com" /></label>
           <label>Reports to<select value={form.parentId} onChange={event => setForm({ ...form, parentId: event.target.value })}>
             <option value="">No manager (top level)</option>
-            {nodes.filter(node => !blockedParentIds.has(node._id)).map(node => <option key={node._id} value={node._id}>{node.name} · {node.title}</option>)}
+            {nodes.filter(node => !blockedParentIds.has(node._id)).map(node => <option key={node._id} value={node._id}>{userDisplayName(node)}</option>)}
           </select></label>
           {error && <p role="alert" className="executive-form-error">{error}</p>}
           <footer className="executive-modal-footer"><button type="button" className="executive-secondary-button" onClick={onClose}>Cancel</button><button className="executive-primary-button" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add to chart'}</button></footer>
